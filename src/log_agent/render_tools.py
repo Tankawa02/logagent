@@ -17,16 +17,20 @@ from .term import glyphs
 
 # 工具名 -> (类别, 友好中文名)，类别决定图标与颜色。
 _TOOL_META: dict[str, tuple[str, str]] = {
+    "list_log_files": ("log", "日志清单"),
     "log_overview": ("log", "日志概览"),
     "compare_windows": ("log", "窗口对比"),
+    "aggregate_logs": ("log", "聚合统计"),
     "read_log_chunk": ("log", "读取日志"),
     "search_logs": ("log", "搜索日志"),
     "trace_request": ("log", "追踪请求"),
+    "decode_value": ("other", "解码换算"),
     "list_code_files": ("code", "浏览源码"),
     "read_code_file": ("code", "读取源码"),
     "grep_code": ("code", "检索源码"),
     "recent_changes": ("code", "提交记录"),
     "show_commit": ("code", "查看提交"),
+    "diff_refs": ("code", "区间对比"),
     "blame_lines": ("code", "代码追溯"),
     "read_file": ("other", "读取文件"),
     "task": ("other", "委派子任务"),
@@ -40,7 +44,9 @@ _HINT_SUMMARIES = {
     "eof": "已到文件末尾",
     "empty": "内容为空",
     "empty_window": "时间窗口内无日志",
+    "empty_diff": "无文本差异",
     "no_timestamp": "无时间戳",
+    "unrecognized": "未能自动识别",
     "duplicate": "与之前的调用相同，未重复执行",
 }
 
@@ -121,9 +127,39 @@ def _tool_parts(name: str, args: dict[str, Any]) -> list[tuple[str, str]]:
         start = num("start_line", 1)
         count = num("num_lines", 200)
         parts.append((f"L{start}-{start + count - 1}", "accent"))
-    elif name == "search_logs":
+    elif name == "list_log_files":
+        paths = args.get("paths") or []
+        if paths:
+            parts.append((f"{len(paths)} 份日志", "muted"))
+    elif name == "aggregate_logs":
+        if arg("mode"):
+            parts.append((arg("mode"), "accent"))
+        target_field = arg("field") or arg("extract_regex")
+        if target_field:
+            parts.append((_clip(target_field, 28), "accent"))
+        if arg("group_by"):
+            parts.append((f"by {arg('group_by')}", "muted"))
         if arg("path"):
             parts.append((_path_name(arg("path")), "muted"))
+        elif args.get("paths"):
+            parts.append((f"{len(args['paths'])} 份日志", "muted"))
+        if window():
+            parts.append((window(), "muted"))
+    elif name == "decode_value":
+        if arg("mode") and arg("mode") != "auto":
+            parts.append((arg("mode"), "accent"))
+        if arg("value"):
+            parts.append((_clip(arg("value"), 28), "muted"))
+    elif name == "search_logs":
+        paths = args.get("paths") or []
+        if isinstance(paths, str):
+            paths = [paths]
+        if arg("path"):
+            parts.append((_path_name(arg("path")), "muted"))
+        elif len(paths) == 1:
+            parts.append((_path_name(paths[0]), "muted"))
+        elif paths:
+            parts.append((f"{len(paths)} 份日志", "muted"))
         if arg("pattern"):
             parts.append((f'"{_clip(arg("pattern"))}"', "accent"))
         if search_flags():
@@ -174,6 +210,16 @@ def _tool_parts(name: str, args: dict[str, Any]) -> list[tuple[str, str]]:
             parts.append((_clip(arg("commit"), 16), "accent"))
         if arg("path"):
             parts.append((_clip(arg("path"), 32), "accent"))
+        if arg("code_dir"):
+            parts.append((_path_name(arg("code_dir")), "muted"))
+    elif name == "diff_refs":
+        span = f"{arg('base')}..{arg('head') or 'HEAD'}" if arg("base") else ""
+        if span:
+            parts.append((_clip(span, 28), "accent"))
+        if arg("path"):
+            parts.append((_clip(arg("path"), 32), "accent"))
+        if args.get("stat_only"):
+            parts.append(("stat", "muted"))
         if arg("code_dir"):
             parts.append((_path_name(arg("code_dir")), "muted"))
     elif name == "blame_lines":
@@ -231,8 +277,25 @@ def _summarize_meta(name: str, meta: dict[str, Any]) -> str:
         return f"{summary}{sep}新出现 {new} 类" if new else summary
     if name == "read_log_chunk":
         return f"{meta['end'] - meta['start'] + 1} 行"
+    if name == "list_log_files":
+        return f"{meta.get('readable', 0)}/{meta.get('count', 0)} 份日志"
+    if name == "aggregate_logs":
+        mode = meta.get("mode")
+        if mode == "top_values":
+            return f"提取 {meta.get('extracted', 0):,} 条{sep}{meta.get('unique', 0):,} 项"
+        if mode == "numeric_stats":
+            groups = meta.get("groups", 1)
+            base = f"统计 {meta.get('extracted', 0):,} 条"
+            return f"{base}{sep}{groups} 组" if groups > 1 else base
+        if mode == "time_series":
+            return f"{meta.get('extracted', 0):,} 条{sep}{meta.get('buckets', 0)} 个时段"
+        return f"提取 {meta.get('extracted', 0):,} 条"
+    if name == "decode_value":
+        return str(meta.get("mode") or "已解码")
     if name == "search_logs":
-        return f"命中 {meta.get('hits', 0)}{'+' if meta.get('truncated') else ''} 行"
+        hits = f"命中 {meta.get('hits', 0)}{'+' if meta.get('truncated') else ''} 行"
+        total = meta.get("total_files", 1)
+        return f"{hits}{sep}{meta.get('files', 0)}/{total} 份日志" if total > 1 else hits
     if name == "trace_request":
         hits = f"命中 {meta.get('hits', 0)}{'+' if meta.get('truncated') else ''} 行"
         total = meta.get("total_files", 1)
@@ -250,6 +313,10 @@ def _summarize_meta(name: str, meta: dict[str, Any]) -> str:
         return f"{meta['commits']}{more} 个提交{sep}最近 {str(meta.get('newest', ''))[:16]}"
     if name == "show_commit":
         return f"{meta.get('files', 0)} 个文件{sep}+{meta.get('additions', 0)} -{meta.get('deletions', 0)}"
+    if name == "diff_refs":
+        commits = meta.get("commits")
+        head = f"{meta.get('files', 0)} 个文件{sep}+{meta.get('additions', 0)} -{meta.get('deletions', 0)}"
+        return f"{commits} 个提交{sep}{head}" if commits is not None else head
     if name == "blame_lines":
         newest = str(meta.get("newest", ""))[:16]
         text = f"{meta.get('commits', 0)} 个提交" + (f"{sep}最近 {newest}" if newest else "")

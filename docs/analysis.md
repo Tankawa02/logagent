@@ -74,6 +74,13 @@ JSON `schema_version: 2` 保留原有 `report`、`logs`、`code`、`settings`、
 | `recent_changes` | 某段时间内的提交（`git log`），附改动文件与增删行数，可按路径过滤 |
 | `blame_lines` | 源码某几行最后一次由哪个提交修改（`git blame`，针对 HEAD 版本；工作区与 HEAD 不同时会提示行号可能对不上） |
 | `show_commit` | 某个提交的说明与 diff（`git show`），合并提交显示相对第一父提交的改动 |
+| `diff_refs` | 对比两个提交 / 分支 / tag 之间的区间变更（`git diff`），支持 `stat_only=True` 先看改动文件清单再按路径看 diff |
+
+此外，针对多日志与结构化统计场景，内置只读工具还包括：
+- `list_log_files`：列出当前会话全部已登记日志文件（含压缩包解压出的文件）、大小、编码与 gzip 状态；
+- `search_logs`：支持单路径 `path` 或多路径 `paths` 跨多份日志一次检索；
+- `aggregate_logs`：按 JSON 点路径、logfmt 键或正则分组做 `top_values`（Top-N 与首见行号）、`numeric_stats`（min / avg / p50 / p95 / p99 / max，支持 `group_by` 和 ms/s 单位自动归一）和 `time_series`（时间桶趋势）；
+- `decode_value`：纯确定性换算 Unix / ISO 时间戳，以及解码 JWT、Base64（含 gzip+base64）、URL、Unicode 转义与 Hex。
 
 典型链路：日志确定问题从 14:02 开始 → `recent_changes` 查之前 1～3 天的提交 → 对栈帧指向的行 `blame_lines`
 → 可疑提交 `show_commit` 看改动。提交时间按 `--timezone` 显示，便于和日志直接对比；

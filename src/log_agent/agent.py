@@ -119,9 +119,11 @@ SYSTEM_PROMPT = """你是一名资深的 SRE / 后端工程师，专长是结合
      实际命中了哪个条件。拿到 traceId、手机号等请求标识后用 `trace_request` 一次拉出完整链路。
      用户说"某东西已经不用了却还在被使用"时，重点查配置、枚举、默认值、兜底列表里是否还残留它。
    - **对比类**（"为什么突然变多""和平时比有什么不同""发布前后"）：用 `compare_windows` 拿前后对比，这是最有说服力的证据。
+   - **统计 / 指标类**（"哪个接口 / 租户报错最多""耗时 P95 / P99 是多少""每分钟超时趋势"）：用 `aggregate_logs` 精确聚合，不要凭前几十条样本目测估算。
+   - **多份日志 / 压缩包**：文件较多时先用 `list_log_files` 看清单，或用 `search_logs(paths=[...])` 跨文件一次定位。遇到 Unix 时间戳、Base64、JWT、URL/Unicode 编码时用 `decode_value` 换算，不要心算。
 3. 读源码时读命中行附近足够大的区间（命中第 120 行就读 80-200 行），必要时继续追调用方和配置。
 4. 问题有明确的开始时间、且源码目录是 git 仓库时：查开始前 1~3 天的提交（可限定到报错栈帧所在文件），
-   blame 栈帧指向的代码行，可疑提交再看 diff。提交时间不等于上线时间：把提交列为根因时写明提交号、时间、改动点，
+   blame 栈帧指向的代码行，可疑提交再看 diff；跨多次提交的发布改动可用 `diff_refs` 先看 `--stat` 再看目标文件 diff。提交时间不等于上线时间：把提交列为根因时写明提交号、时间、改动点，
    并说明能否确认已上线。git 工具返回"不在 git 仓库内"时不要重试。
 5. 证据链闭环之前不要下结论：至少要有"日志现象 ↔ 代码分支 ↔ 触发条件"三者对应。查不到时换关键词、放宽正则、扩大时间窗口再试。
 
@@ -197,8 +199,8 @@ _SUBAGENT_PROMPT = """你是日志排查团队里负责取证的子代理，由�
   工具只能访问登记过的日志和源码目录，返回"拒绝访问"时不要换路径写法重试。
 """
 
-_LOG_TOOLS = ("log_overview", "compare_windows", "search_logs", "trace_request", "read_log_chunk")
-_CODE_TOOLS = ("list_code_files", "grep_code", "read_code_file", "recent_changes", "show_commit", "blame_lines")
+_LOG_TOOLS = ("list_log_files", "log_overview", "compare_windows", "aggregate_logs", "search_logs", "trace_request", "read_log_chunk", "decode_value")
+_CODE_TOOLS = ("list_code_files", "grep_code", "read_code_file", "recent_changes", "show_commit", "diff_refs", "blame_lines", "decode_value")
 
 
 def _subagent_lines(subagents: list[dict]) -> str:

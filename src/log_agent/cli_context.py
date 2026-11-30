@@ -15,10 +15,16 @@ def _build_context_message(log_paths: list[str], code_paths: list[str], question
     if len(log_paths) == 1:
         lines.append(f"日志文件路径：{log_paths[0]}")
     else:
-        lines.append(
-            f"共提供了 {len(log_paths)} 份日志，请先分别调用 log_overview；"
-            "追同一个请求时可用 trace_request 一次传入全部路径，按时间合并各日志：",
-        )
+        if len(log_paths) > 8:
+            lines.append(
+                f"共提供了 {len(log_paths)} 份日志，可先用 list_log_files 看清单，用 search_logs(paths=[...]) 跨文件检索或按需对重点文件调用 log_overview；"
+                "追同一个请求时可用 trace_request 一次传入全部路径，按时间合并各日志：",
+            )
+        else:
+            lines.append(
+                f"共提供了 {len(log_paths)} 份日志，请先分别调用 log_overview（也可用 search_logs(paths=[...]) 跨文件搜索）；"
+                "追同一个请求时可用 trace_request 一次传入全部路径，按时间合并各日志：",
+            )
         lines.extend(f"  {i}. {p}" for i, p in enumerate(log_paths, start=1))
 
     if code_paths:
