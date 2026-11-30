@@ -219,7 +219,7 @@ def test_command_display_order(monkeypatch: pytest.MonkeyPatch) -> None:
 
     expected = [
         '/help', '/history', '/show', '/settings', '/window', '/baseline',
-        '/remove-log', '/sources', '/stats', '/copy', '/add-log', '/add-code',
+        '/remove-log', '/sources', '/mcp', '/stats', '/copy', '/add-log', '/add-code',
         '/new', '/save', '/save-brief', '/save-ticket', '/retry',
         '/remember', '/memory', '/forget', '/exit', '/quit',
     ]
