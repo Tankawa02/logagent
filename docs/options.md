@@ -4,8 +4,10 @@
 
 | 参数 | 简写 | 说明 |
 |------|------|------|
-| `--log` | `-l` | 日志文件（必填，可重复、支持通配符 / `.gz` / `-`） |
+| `--log` | `-l` | 日志文件（可重复、支持通配符 / `.gz` / `.zip` / `.tar.gz` / `-`；启用 MCP 时可省略） |
 | `--code` | `-c` | 源码目录（可选，可重复） |
+| `--mcp` | | 指定要启用的 MCP 服务名（可重复或逗号分隔，覆盖配置默认值；传 `none` 禁用全部 MCP），见 [MCP 扩展](mcp.md) |
+| `--no-mcp` | | 本次禁用全部已配置的 MCP 服务（analyze / chat） |
 | `--skills` | | 额外的 skill 目录（可重复），见 [Skills（排查手册）](memory-and-skills.md#skills排查手册) |
 | `--question` | `-q` | 想让 agent 回答的具体问题（analyze） |
 | `--view` | | 导出用途：`brief` 速览、`detailed` 详细分析（默认）、`ticket` 工单（analyze） |

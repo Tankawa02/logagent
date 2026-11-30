@@ -20,5 +20,6 @@
   `api_key = "xxx"`），`password = os.environ[...]`、`${TOKEN}` 这类引用不改动。规则无法覆盖所有业务字段，高敏数据建议改用本地模型。
 - Web 界面（`log-agent serve`）默认只监听本机并要求访问令牌；分享链接只读、可过期可撤销、库里只存哈希，
   只能读取该会话登记过的日志与源码目录，内容始终脱敏。详见 [Web 界面](web.md#访问控制与安全)。
-- 网页「设置」保存的 API Key 写在 `~/.log-agent/credentials.toml`，权限 0600、原子写入，和可能被复制或提交的 `config.toml` 分开存放；
+- 网页「设置」保存的 API Key 与 MCP 密钥写在 `~/.log-agent/credentials.toml`，权限 0600、原子写入，和可能被复制或提交的 `config.toml` 分开存放；
   接口只返回 `sk-…abcd` 这样的掩码，从不回传完整 Key。设置接口只对本人开放，修改要求访问令牌和防跨站请求头，分享链接无法访问。
+- 外部 MCP 数据源（见 [MCP 扩展](mcp.md)）默认开启 `read_only = true`（自动拦截 `destructiveHint=true`、`readOnlyHint=false` 及疑似写/执行操作的工具，并支持 `strict_read_only`、`allow_tools` / `deny_tools` 精细过滤）；所有 MCP 返回文本同样经过默认脱敏与字符数截断，并在系统提示词中声明为不可信外部数据。

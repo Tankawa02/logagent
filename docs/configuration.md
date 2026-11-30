@@ -127,7 +127,7 @@ verbose = true
   也可以用环境变量 `LOG_AGENT_CONFIG` 直接指定文件。
 - 优先级：命令行参数 > 环境变量（`LOG_AGENT_MODEL`、`OPENAI_BASE_URL` 等）> 配置文件 > 内置默认值。
 - 支持的键：`model`、`base_url`、`code`、`encoding`、`timezone`、`no_redact`、`max_steps`、`verbose`、`timeout`、`max_retries`、
-  `memory`、`skills`、模型分层的 `subagent_model` / `post_model` / `fallback_models`（见下文）、排查经验的 `experience` / `experience_reflection`，
+  `memory`、`skills`、`[mcp]` / `[mcp.servers.<name>]`（见 [MCP 扩展](mcp.md)）、模型分层的 `subagent_model` / `post_model` / `fallback_models`（见下文）、排查经验的 `experience` / `experience_reflection`，
   以及 analyze / chat 使用的 `db`、analyze 专用的 `no_save`。写错的键会给出提示并忽略。
 - 排查经验（见[长期记忆与 Skills](memory-and-skills.md#排查经验自我进化)）：`experience = false` 关闭经验注入，
   `experience_reflection = true` 开启每轮结束后的在线复盘（默认关闭，网页设置页也能切换）。
