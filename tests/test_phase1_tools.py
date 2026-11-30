@@ -117,7 +117,8 @@ def test_aggregate_logs_logfmt_and_regex(tmp_path: Path) -> None:
 
 
 def test_decode_value_modes_and_redaction() -> None:
-    with override_timezone("Asia/Shanghai"), redact.override_enabled(True):
+    # Windows CI 未安装 tzdata，单测统一使用固定偏移 +08:00（与 docs/options.md 约定一致）
+    with override_timezone("+08:00"), redact.override_enabled(True):
         # Unix ms -> +08:00
         ts = decode_value("1764501900123")
         assert ts.status == "ok" and ts.meta["mode"] == "timestamp"
