@@ -13,12 +13,14 @@ function fakeLayout(el: HTMLElement, { scrollHeight, clientHeight }: { scrollHei
   }) as typeof el.scrollTo
 }
 
-function Scroller({ tick }: { tick: number }) {
+function Scroller({ tick, active = true }: { tick: number; active?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
-  const { atBottom } = useStickToBottom(ref, [tick])
+  const { atBottom } = useStickToBottom(ref, [tick], { active })
   return (
     <div>
-      <div ref={ref} data-testid="scroller" />
+      <div ref={ref} data-testid="scroller">
+        <div data-testid="content" />
+      </div>
       <span>{atBottom ? 'bottom' : 'reading'}</span>
     </div>
   )
@@ -46,6 +48,59 @@ describe('useStickToBottom', () => {
     expect(screen.getByText('bottom')).toBeTruthy()
     rerender(<Scroller tick={3} />)
     expect(el.scrollTop).toBe(1000)
+  })
+
+  it('does not yank scroll to bottom on width reflow or inactive height growth', () => {
+    let cb: ResizeObserverCallback | null = null
+    const OriginalRO = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      constructor(fn: ResizeObserverCallback) {
+        cb = fn
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+
+    try {
+      const { rerender } = render(<Scroller tick={0} active={false} />)
+      const el = screen.getByTestId('scroller')
+      const content = screen.getByTestId('content')
+      let scrollHeight = 200
+      Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => scrollHeight })
+      Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => 200 })
+      content.getBoundingClientRect = () => ({ width: 800 }) as DOMRect
+      el.scrollTop = 0
+
+      // 宽度缩小引起文本折行增高（如打开右侧面板）：不拉到底部
+      scrollHeight = 500
+      act(() => {
+        cb?.([{ contentRect: { width: 420 } } as ResizeObserverEntry], {} as ResizeObserver)
+      })
+      expect(el.scrollTop).toBe(0)
+      expect(screen.getByText('reading')).toBeTruthy()
+
+      // 恢复贴底后，active=false 时高度变化不拉到底部
+      el.scrollTop = 450
+      fireEvent.scroll(el)
+      scrollHeight = 700
+      act(() => {
+        cb?.([{ contentRect: { width: 420 } } as ResizeObserverEntry], {} as ResizeObserver)
+      })
+      expect(el.scrollTop).toBe(450)
+
+      // active=true（流式输出中）且宽度不变时，高度增长自动跟随到底部
+      rerender(<Scroller tick={0} active={true} />)
+      el.scrollTop = 650
+      fireEvent.scroll(el)
+      scrollHeight = 900
+      act(() => {
+        cb?.([{ contentRect: { width: 420 } } as ResizeObserverEntry], {} as ResizeObserver)
+      })
+      expect(el.scrollTop).toBe(900)
+    } finally {
+      globalThis.ResizeObserver = OriginalRO
+    }
   })
 })
 

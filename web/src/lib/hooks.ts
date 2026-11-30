@@ -9,9 +9,12 @@ const STICK_THRESHOLD = 80
 /**
  * 只有用户本来就停在底部附近时才跟随新内容滚动；往上翻看时不打扰，
  * 由调用方根据 `atBottom` 显示「回到最新」。
+ * 仅因容器变窄（例如展开右侧面板或拖拽分栏）引起文本折行增高时，不强制拉到底部，以免把当前阅读的内容顶出视野。
  */
-export function useStickToBottom(ref: RefObject<HTMLElement | null>, deps: unknown[]) {
+export function useStickToBottom(ref: RefObject<HTMLElement | null>, deps: unknown[], { active = true }: { active?: boolean } = {}) {
   const pinned = useRef(true)
+  const activeRef = useRef(active)
+  activeRef.current = active
   const [atBottom, setAtBottom] = useState(true)
 
   useEffect(() => {
@@ -32,13 +35,22 @@ export function useStickToBottom(ref: RefObject<HTMLElement | null>, deps: unkno
   }, deps) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 流式回答在 memo 过的子组件里逐帧变长，父组件的 deps 不会变：直接盯内容高度。
-  // ResizeObserver 在布局之后、绘制之前回调，跟随滚动不会闪一帧
+  // ResizeObserver 在布局之后、绘制之前回调，跟随滚动不会闪一帧；宽度变化引发的折行重排除外。
   useEffect(() => {
     const el = ref.current
     const content = el?.firstElementChild
     if (!el || !content || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => {
-      if (pinned.current) el.scrollTop = el.scrollHeight
+    let lastWidth = content.getBoundingClientRect().width
+    const observer = new ResizeObserver((entries) => {
+      const nextWidth = entries[0]?.contentRect.width ?? content.getBoundingClientRect().width
+      if (Math.abs(nextWidth - lastWidth) > 1) {
+        lastWidth = nextWidth
+        const near = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_THRESHOLD
+        pinned.current = near
+        setAtBottom(near)
+        return
+      }
+      if (activeRef.current && pinned.current) el.scrollTop = el.scrollHeight
     })
     observer.observe(content)
     return () => observer.disconnect()

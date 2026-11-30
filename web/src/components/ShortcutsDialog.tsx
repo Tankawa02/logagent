@@ -58,10 +58,10 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
         tabIndex={-1}
         onKeyDown={onKeyDown}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md space-y-4 rounded-2xl border border-zinc-200 bg-white p-5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
+        className="w-full max-w-md animate-dialog-in space-y-4 rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-xl motion-reduce:animate-none"
       >
         <div className="flex items-center justify-between">
-          <h2 id="shortcuts-title" className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+          <h2 id="shortcuts-title" className="text-base font-semibold text-foreground">
             键盘快捷键
           </h2>
           <Button variant="ghost" onClick={onClose} aria-label="关闭">
@@ -70,16 +70,16 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
         </div>
         {GROUPS.map((group) => (
           <section key={group.title} className="space-y-1.5">
-            <h3 className="text-xs font-medium text-zinc-500 dark:text-zinc-400">{group.title}</h3>
-            <dl className="divide-y divide-zinc-100 dark:divide-zinc-800">
+            <h3 className="text-xs font-medium text-muted-foreground">{group.title}</h3>
+            <dl className="divide-y divide-border">
               {group.items.map(([keys, label]) => (
                 <div key={label} className="flex items-center justify-between gap-4 py-1.5 text-sm">
-                  <dt className="text-zinc-700 dark:text-zinc-300">{label}</dt>
+                  <dt className="text-foreground/85">{label}</dt>
                   <dd className="flex shrink-0 gap-1">
                     {keys.map((key) => (
                       <kbd
                         key={key}
-                        className="min-w-6 rounded-md border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-center font-sans text-xs text-zinc-600 shadow-xs dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                        className="min-w-6 rounded-md border border-border bg-muted px-1.5 py-0.5 text-center font-sans text-xs text-muted-foreground shadow-xs"
                       >
                         {key}
                       </kbd>

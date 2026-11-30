@@ -407,7 +407,9 @@ export function ChatPanel({
     return () => clearTimeout(timer)
   }, [session]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const { atBottom, scrollToBottom } = useStickToBottom(scroller, [messages, tools.length, isLoading, phase, memory.data?.pending.length])
+  const { atBottom, scrollToBottom } = useStickToBottom(scroller, [messages, tools.length, isLoading, phase, memory.data?.pending.length], {
+    active: isLoading,
+  })
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()

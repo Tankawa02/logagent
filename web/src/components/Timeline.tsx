@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { formatRange, formatWidth, stampParts } from '../lib/format'
+import { formatRange, stampParts } from '../lib/format'
 import type { Bucket, Timeline as TimelineData } from '../lib/types'
 
 const HEIGHT = 150
@@ -38,6 +38,7 @@ export function TimelineChart({
   const [ref, width] = useWidth<HTMLDivElement>()
   const [mode, setMode] = useState<Mode>('all')
   const [hover, setHover] = useState<number | null>(null)
+  const [kbFocus, setKbFocus] = useState(false)
   const buckets = data.buckets
   const n = buckets.length
 
@@ -72,33 +73,36 @@ export function TimelineChart({
   const barWidth = width / n
   const gap = barWidth > 4 ? 1 : 0
   const y = (value: number) => (value / max) * plot
-  const active = hover ?? selected
+  // 浮层只在鼠标悬停或键盘切换时出现，避免默认选中尖峰时常驻遮挡柱顶
+  const tooltipIndex = hover ?? (kbFocus ? selected : null)
+  const announced = kbFocus && selected !== null ? buckets[selected] : null
 
   function onKey(event: KeyboardEvent) {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
     event.preventDefault()
+    setKbFocus(true)
     const current = selected ?? (event.key === 'ArrowLeft' ? n : -1)
     onSelect(Math.max(0, Math.min(n - 1, current + (event.key === 'ArrowLeft' ? -1 : 1))))
   }
 
   return (
     <div className="px-4 pb-3 pt-2">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <div className="flex flex-wrap items-center gap-3">
           <Legend color="bg-red-500" label={`ERROR ${data.totals.error.toLocaleString()}`} />
           <Legend color="bg-amber-400" label={`WARN ${data.totals.warn.toLocaleString()}`} />
           {mode === 'all' && <Legend color="bg-zinc-300 dark:bg-zinc-600" label={`全部 ${data.totals.events.toLocaleString()}`} />}
-          <span>
-            每格 {formatWidth(data.bucket_seconds)} · 时区 {data.timezone}
-          </span>
         </div>
-        <div className="inline-flex rounded-md border border-zinc-200 p-0.5 dark:border-zinc-700">
+        <div role="group" aria-label="时间线显示模式" className="inline-flex rounded-lg bg-muted p-0.5">
           {(['all', 'errors'] as const).map((value) => (
             <button
               key={value}
               type="button"
+              aria-pressed={mode === value}
               onClick={() => setMode(value)}
-              className={`rounded px-2 py-0.5 ${mode === value ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900' : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'}`}
+              className={`rounded-md px-2 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                mode === value ? 'bg-card font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              }`}
             >
               {value === 'all' ? '全部日志' : '只看错误'}
             </button>
@@ -107,15 +111,21 @@ export function TimelineChart({
       </div>
 
       <div ref={ref} className="relative w-full select-none" onMouseLeave={() => setHover(null)}>
+        <div className="sr-only" aria-live="polite">
+          {announced
+            ? `${formatRange(announced.start, announced.end, data.time_only)}，ERROR ${announced.error}，WARN ${announced.warn}，共 ${announced.total}${announced.spike ? '，错误尖峰' : ''}`
+            : ''}
+        </div>
         {width > 0 && (
           <svg
             width={width}
             height={HEIGHT}
             role="img"
-            aria-label="错误时间线，点击柱子查看该时段详情"
+            aria-label="错误时间线，点击柱子或使用左右方向键查看该时段详情"
             tabIndex={0}
             onKeyDown={onKey}
-            className="block outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+            onBlur={() => setKbFocus(false)}
+            className="block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {[0.5, 1].map((f) => (
               <line
@@ -134,7 +144,15 @@ export function TimelineChart({
               const otherH = mode === 'all' ? y(Math.max(0, b.total - b.error - b.warn)) : 0
               const base = TOP + plot
               return (
-                <g key={i} onMouseEnter={() => setHover(i)} onClick={() => onSelect(i)} className="cursor-pointer">
+                <g
+                  key={i}
+                  onMouseEnter={() => {
+                    setKbFocus(false)
+                    setHover(i)
+                  }}
+                  onClick={() => onSelect(i)}
+                  className="cursor-pointer"
+                >
                   <rect
                     x={x}
                     y={TOP}
@@ -198,22 +216,22 @@ export function TimelineChart({
             ))}
           </svg>
         )}
-        {active !== null && buckets[active] && width > 0 && (
+        {tooltipIndex !== null && buckets[tooltipIndex] && width > 0 && (
           <div
-            className="pointer-events-none absolute top-0 z-10 rounded-md border border-zinc-200 bg-white/95 px-2 py-1 text-xs shadow-md dark:border-zinc-700 dark:bg-zinc-900/95"
+            className="pointer-events-none absolute bottom-full z-20 mb-1.5 rounded-lg border border-border bg-popover/95 px-2.5 py-1.5 text-xs text-popover-foreground shadow-md backdrop-blur-xs"
             style={{
-              left: Math.min(Math.max(active * barWidth + barWidth / 2 - 90, 0), Math.max(width - 180, 0)),
-              width: 180,
+              left: Math.min(Math.max(tooltipIndex * barWidth + barWidth / 2 - 96, 0), Math.max(width - 192, 0)),
+              width: Math.min(192, width),
             }}
           >
-            <div className="font-medium text-zinc-800 dark:text-zinc-100">
-              {formatRange(buckets[active].start, buckets[active].end, data.time_only)}
+            <div className="font-medium text-foreground">
+              {formatRange(buckets[tooltipIndex].start, buckets[tooltipIndex].end, data.time_only)}
             </div>
-            <div className="text-zinc-600 dark:text-zinc-300">
-              <span className="text-red-600 dark:text-red-400">ERROR {buckets[active].error}</span> · WARN {buckets[active].warn} · 共{' '}
-              {buckets[active].total}
+            <div className="text-muted-foreground">
+              <span className="text-red-600 dark:text-red-400">ERROR {buckets[tooltipIndex].error}</span> · WARN{' '}
+              {buckets[tooltipIndex].warn} · 共 {buckets[tooltipIndex].total}
             </div>
-            {buckets[active].spike && <div className="text-red-600 dark:text-red-400">错误尖峰 · 点击查看并追问</div>}
+            {buckets[tooltipIndex].spike && <div className="text-red-600 dark:text-red-400">错误尖峰 · 点击查看并追问</div>}
           </div>
         )}
       </div>
