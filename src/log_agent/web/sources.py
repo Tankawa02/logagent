@@ -110,11 +110,15 @@ def _log_lines(path: Path, lo: int, hi: int, redact: bool, encoding: str | None)
     if redact:
         # One streaming scan per file version, storing only PEM intervals. The
         # LogFile cache invalidates on changes and its sparse line index is reused.
+        # Byte-oriented files without "PRIVATE KEY-----" skip decoding and regexes.
         with log.scan_lock:
             key = "web-private-key-ranges"
             if key not in log.scan_cache:
-                with closing(log.iter_lines(1)) as it:
-                    log.scan_cache[key] = private_key_ranges(it)
+                if log.contains_ascii_bytes(b"PRIVATE KEY-----"):
+                    with closing(log.iter_lines(1)) as it:
+                        log.scan_cache[key] = private_key_ranges(it)
+                else:
+                    log.scan_cache[key] = []
             ranges = log.scan_cache[key]
     lines: dict[int, str] = {}
     more = False

@@ -28,6 +28,7 @@ from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import SystemMessage
 
 from . import redact
+from .db import connect_db, is_schema_ready, mark_schema_ready
 
 MODES = ("suggest", "explicit", "off")
 DEFAULT_MODE = "suggest"
@@ -223,11 +224,13 @@ class MemoryStore:
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
-        # 渲染器在后台线程里跑 agent，中间件会在那里读记忆；写入只发生在两轮之间的主线程，不会并发
-        self.conn = sqlite3.connect(str(path), check_same_thread=False)
-        with self.conn:
-            self.conn.executescript(_SCHEMA)
-        self._migrate_candidate_index()
+        # 渲染器在后台线程里跑 agent，中间件会在那里读记忆；启用 WAL 与 busy_timeout 降低并发锁冲突
+        self.conn = connect_db(path, check_same_thread=False)
+        if not is_schema_ready(self.conn, "memory"):
+            with self.conn:
+                self.conn.executescript(_SCHEMA)
+            self._migrate_candidate_index()
+            mark_schema_ready(self.conn, "memory")
         self._purge()
 
     def _migrate_candidate_index(self) -> None:
@@ -460,12 +463,25 @@ class MemoryStore:
 
     def _purge(self) -> None:
         now = _now()
+        cutoff = _ts(now - CANDIDATE_TTL)
+        now_ts = _ts(now)
+        # 先只读检查是否存在过期记录，避免纯读请求（如 Web 查记忆）无故获取写锁
+        has_expired_candidate = self.conn.execute(
+            "SELECT 1 FROM memory_candidates WHERE last_seen < ? AND signal = 'mention' LIMIT 1", (cutoff,)
+        ).fetchone()
+        has_expired_rejection = self.conn.execute(
+            "SELECT 1 FROM memory_rejections WHERE until IS NOT NULL AND until <= ? LIMIT 1", (now_ts,)
+        ).fetchone()
+        if not has_expired_candidate and not has_expired_rejection:
+            return
         with self.conn:
             # 只出现过一次、没有强信号的候选到期作废；冷却期结束的拒绝记录也清掉
-            self.conn.execute(
-                "DELETE FROM memory_candidates WHERE last_seen < ? AND signal = 'mention'", (_ts(now - CANDIDATE_TTL),)
-            )
-            self.conn.execute("DELETE FROM memory_rejections WHERE until IS NOT NULL AND until <= ?", (_ts(now),))
+            if has_expired_candidate:
+                self.conn.execute(
+                    "DELETE FROM memory_candidates WHERE last_seen < ? AND signal = 'mention'", (cutoff,)
+                )
+            if has_expired_rejection:
+                self.conn.execute("DELETE FROM memory_rejections WHERE until IS NOT NULL AND until <= ?", (now_ts,))
 
     # ---- 元数据 -------------------------------------------------------------
 

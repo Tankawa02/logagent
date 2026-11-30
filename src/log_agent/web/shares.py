@@ -12,6 +12,8 @@ import sqlite3
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 
+from ..db import is_schema_ready, mark_schema_ready
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS log_agent_shares (
     id TEXT PRIMARY KEY,
@@ -49,9 +51,11 @@ class Share:
 class ShareStore:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
-        with self.conn:
-            self.conn.execute(_SCHEMA)
-            self.conn.execute("CREATE INDEX IF NOT EXISTS log_agent_shares_name ON log_agent_shares(name)")
+        if not is_schema_ready(self.conn, "shares"):
+            with self.conn:
+                self.conn.execute(_SCHEMA)
+                self.conn.execute("CREATE INDEX IF NOT EXISTS log_agent_shares_name ON log_agent_shares(name)")
+            mark_schema_ready(self.conn, "shares")
 
     def create(self, name: str, ttl_hours: float | None) -> tuple[Share, str]:
         token = secrets.token_urlsafe(24)

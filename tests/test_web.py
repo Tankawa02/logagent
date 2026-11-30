@@ -746,12 +746,13 @@ def test_chat_busy_and_unavailable(demo) -> None:
     db, *_ = demo
     assert client_for(db).post(f"/api/sessions/{SESSION}/chat", json={"question": "x"}, headers=WRITE).status_code == 503
     client = client_for(db, agent_factory=cli._web_agent_factory)
-    assert runner.TURN_LOCK.acquire(blocking=False)
+    lock = runner.session_lock(SESSION)
+    assert lock.acquire(blocking=False)
     try:
         response = client.post(f"/api/sessions/{SESSION}/chat", json={"question": "x"}, headers=WRITE)
         assert response.status_code == 409
     finally:
-        runner.TURN_LOCK.release()
+        lock.release()
 
 
 def test_chat_reports_missing_logs(demo) -> None:
@@ -1077,7 +1078,8 @@ def test_web_turn_restores_global_settings(demo, monkeypatch, failure) -> None:
     before = (logfile._forced_encoding, timefilter.default_timezone(), timefilter.default_window(), redact.is_enabled())
 
     def build(**kwargs):
-        assert logfile._forced_encoding is None
+        assert logfile.forced_encoding() is None
+        assert logfile._forced_encoding == 'gb18030'  # 不污染进程级全局变量
         assert redact.is_enabled()
         if failure:
             raise RuntimeError('build failed')
@@ -1362,3 +1364,179 @@ def test_chat_sends_pending_note_and_retry_prefix_then_clears(demo, scripted_age
         store = SessionStore(conn)
         assert "pending_note" not in store.get(SESSION).settings
         assert store.last_turn(SESSION)["question"] == "再看一次"
+
+
+def test_concurrent_turns_across_different_sessions_are_isolated(tmp_path: Path, code_repo: Path, monkeypatch) -> None:
+    """不同会话可以并发执行，且各自的时区、脱敏开关、访问范围通过 ContextVar 完全隔离。"""
+    import threading
+
+    from log_agent import logfile, redact, scope, timefilter
+    from log_agent.render import TurnResult
+
+    log_a = spike_log(tmp_path / "a.log")
+    log_b = spike_log(tmp_path / "b.log")
+    db = tmp_path / "sessions.db"
+    seed_session(db, log_a, code_repo, name="sess-a")
+    seed_session(db, log_b, code_repo, name="sess-b")
+    with sqlite3.connect(str(db)) as conn:
+        store = SessionStore(conn)
+        store.touch("sess-a", [str(log_a)], [str(code_repo)], "m", {"timezone": "+08:00", "no_redact": False})
+        store.touch("sess-b", [str(log_b)], [], "m", {"timezone": "-05:00", "no_redact": True, "encoding": "utf-8"})
+
+    barrier = threading.Barrier(2, timeout=5)
+    observed: dict[str, tuple] = {}
+    obs_lock = threading.Lock()
+
+    def build(**kwargs):
+        barrier.wait()  # 若仍用全局单锁这里会超时
+        cur_scope = scope.current_scope()
+        assert cur_scope is not None
+        snap = (
+            str(timefilter.default_timezone()),
+            logfile.forced_encoding(),
+            redact.is_enabled(),
+            sorted(p.name for p in cur_scope.logs),
+        )
+        with obs_lock:
+            observed["sess-a" if "a.log" in snap[3] else "sess-b"] = snap
+        return object()
+
+    monkeypatch.setattr(runner.WebStreamRenderer, "run", lambda *a, **kw: TurnResult(report="done"))
+    client = client_for(db, agent_factory=build)
+    statuses: dict[str, int] = {}
+
+    def ask(name: str) -> None:
+        with client.stream("POST", f"/api/sessions/{name}/chat", json={"question": "q"}, headers=WRITE) as resp:
+            statuses[name] = resp.status_code
+            sse_events(resp)
+
+    t1 = threading.Thread(target=ask, args=("sess-a",))
+    t2 = threading.Thread(target=ask, args=("sess-b",))
+    t1.start()
+    t2.start()
+    t1.join(timeout=10)
+    t2.join(timeout=10)
+    assert statuses == {"sess-a": 200, "sess-b": 200}
+    assert observed["sess-a"] == ("UTC+08:00", None, True, ["a.log"])
+    assert observed["sess-b"] == ("UTC-05:00", "utf-8", False, ["b.log"])
+
+
+def test_web_renderer_is_silent_without_live_thread(demo, monkeypatch) -> None:
+    import threading
+
+    from log_agent import render, term
+
+    db, log, code = demo
+    live_called = []
+    monkeypatch.setattr(render, "Live", lambda *a, **kw: live_called.append(True))
+    quiet_before = term.console.quiet
+    model = ScriptedChatModel(script=[AIMessage(content=report_text(log))])
+    graph = agent_module.build_agent(model=model)
+    events: list[dict] = []
+    renderer = runner.WebStreamRenderer(events.append, threading.Event(), redact_owner=True)
+    result = renderer.run(graph, {"messages": [{"role": "user", "content": "hi"}]})
+    assert result.ok and result.report
+    assert live_called == []
+    assert term.console.quiet is quiet_before
+
+
+def test_source_prescan_skips_full_decode_without_private_keys(tmp_path: Path, monkeypatch) -> None:
+    from log_agent.logfile import LogFile
+    from log_agent.web.sources import read_context
+
+    log = tmp_path / "clean.log"
+    log.write_text("".join(f"2026-06-09 10:00:00 INFO ok {i}\n" for i in range(1, 200)), encoding="utf-8")
+    starts: list[int] = []
+    real_iter = LogFile.iter_lines
+
+    def tracked(self, start_line=1):
+        starts.append(start_line)
+        yield from real_iter(self, start_line)
+
+    monkeypatch.setattr(LogFile, "iter_lines", tracked)
+    data = read_context([str(log)], [], log.name, 50, before=2, after=2)
+    assert [row["n"] for row in data["lines"]] == [48, 49, 50, 51, 52]
+    assert starts == [48]  # 未触发全文件从第 1 行解码扫私钥
+
+
+def test_session_detail_turn_briefs_avoid_decoding_report_bodies(demo, monkeypatch) -> None:
+    from log_agent import sessions
+    from log_agent.web.app import _turn_brief
+
+    db, *_ = demo
+    with sqlite3.connect(str(db)) as conn:
+        store = SessionStore(conn)
+        expected = {**_turn_brief(1, store.turn(SESSION, 1)), "attachments": [], "feedback": None}
+
+    original_loads = json.loads
+
+    def guarded(raw, *args, **kwargs):
+        if isinstance(raw, str):
+            assert '"report"' not in raw, "session_detail must not decode full turn report payloads"
+        return original_loads(raw, *args, **kwargs)
+
+    monkeypatch.setattr(sessions.json, "loads", guarded)
+    detail = client_for(db).get(f"/api/sessions/{SESSION}", headers=OWNER).json()
+    assert detail["turn_list"] == [expected]
+
+
+def test_https_cookie_secure_and_immutable_assets_cache(demo, tmp_path: Path, monkeypatch) -> None:
+    from log_agent.web import app as web_app
+
+    db, *_ = demo
+    # HTTPS 场景（反代或 public_url 为 https://）应带 Secure Cookie
+    https_client = client_for(db, public_url="https://logs.example.com")
+    resp = https_client.get(f"/sessions/{SESSION}?token={TOKEN}", follow_redirects=False)
+    assert resp.status_code == 303
+    assert "secure" in resp.headers["set-cookie"].lower()
+
+    forwarded_client = client_for(db)
+    resp2 = forwarded_client.get(
+        f"/sessions/{SESSION}?token={TOKEN}",
+        headers={"X-Forwarded-Proto": "https"},
+        follow_redirects=False,
+    )
+    assert resp2.status_code == 303 and "secure" in resp2.headers["set-cookie"].lower()
+
+    # 带哈希的 /assets/* 静态资源返回 immutable 强缓存头
+    static = tmp_path / "static"
+    (static / "assets").mkdir(parents=True)
+    (static / "assets" / "app-abc123.js").write_text("console.log(1)\n", encoding="utf-8")
+    (static / "theme-init.js").write_text("// init\n", encoding="utf-8")
+    monkeypatch.setattr(web_app, "STATIC_DIR", static)
+    client = client_for(db)
+    asset_resp = client.get("/assets/app-abc123.js")
+    assert asset_resp.status_code == 200
+    assert "immutable" in asset_resp.headers.get("cache-control", "")
+    root_js = client.get("/theme-init.js")
+    assert root_js.status_code == 200
+    assert "immutable" not in root_js.headers.get("cache-control", "")
+
+
+def test_sqlite_wal_and_readonly_memory_open(tmp_path: Path) -> None:
+    from log_agent.db import connect_db
+    from log_agent.memory import MemoryStore
+
+    db_file = tmp_path / "sessions.db"
+    conn = connect_db(db_file)
+    try:
+        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+        timeout = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+        assert mode.lower() == "wal"
+        assert timeout >= 10_000
+    finally:
+        conn.close()
+
+    # 记忆库已初始化且无过期记录时，再次打开不产生写事务（data_version / total_changes 为 0）
+    mem_path = tmp_path / "memory.db"
+    first = MemoryStore(mem_path)
+    first.add("先给结论", "preference", None)
+    first.close()
+
+    second = MemoryStore(mem_path)
+    try:
+        assert second.conn.total_changes == 0
+        assert len(second.memories()) == 1
+    finally:
+        second.close()
+

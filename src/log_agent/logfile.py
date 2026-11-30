@@ -11,7 +11,10 @@ import gzip
 import io
 import os
 import threading
+from collections import OrderedDict
 from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,8 +30,18 @@ HIT_LINE_CHARS = 2000
 
 _SNIFF_BYTES = 64 * 1024
 
-# 用户通过 --encoding 或 LOG_AGENT_ENCODING 强制指定时生效
+# 用户通过 --encoding 或 LOG_AGENT_ENCODING 强制指定时生效；Web 会话通过 ContextVar 隔离覆盖
 _forced_encoding: str | None = os.environ.get("LOG_AGENT_ENCODING") or None
+_UNSET: Any = object()
+_forced_encoding_ctx: ContextVar[Any] = ContextVar("log_agent_forced_encoding", default=_UNSET)
+
+# 分块二进制预检大小（用于私钥预检等快速跳过）
+_PRESCAN_CHUNK_BYTES = 1024 * 1024
+
+
+def forced_encoding() -> str | None:
+    value = _forced_encoding_ctx.get()
+    return _forced_encoding if value is _UNSET else value
 
 
 def set_forced_encoding(encoding: str | None) -> None:
@@ -36,7 +49,18 @@ def set_forced_encoding(encoding: str | None) -> None:
     if encoding:
         codecs.lookup(encoding)  # 非法编码名立刻报错，而不是等到读文件时
     _forced_encoding = encoding or None
-    _CACHE.clear()
+
+
+@contextmanager
+def override_forced_encoding(encoding: str | None) -> Iterator[None]:
+    """在当前执行上下文中覆盖强制编码，不影响其他并发会话与全局默认值。"""
+    if encoding:
+        codecs.lookup(encoding)
+    token = _forced_encoding_ctx.set(encoding or None)
+    try:
+        yield
+    finally:
+        _forced_encoding_ctx.reset(token)
 
 
 def _is_gzip(path: Path) -> bool:
@@ -152,6 +176,47 @@ class LogFile:
                     yield lineno, line.rstrip("\r\n")
             self.total_lines = lineno
 
+    def iter_lines_matching(self, start_line: int, needle: bytes) -> Iterator[tuple[int, str]]:
+        """字节级预筛：只对包含 needle 的行解码并产出 (行号, 文本)，同时顺路补全稀疏索引。"""
+        start_line = max(1, start_line)
+        if not self.byte_oriented:
+            yield from self._iter_text_mode(start_line)
+            return
+
+        with self.lock:
+            slot = min((start_line - 1) // INDEX_STEP, len(self.checkpoints) - 1)
+            offset = self.checkpoints[slot]
+        lineno = slot * INDEX_STEP + 1
+
+        with _open_binary(self.path, self.gz) as f:
+            f.seek(offset)
+            pos = offset
+            for raw in f:
+                if (lineno - 1) % INDEX_STEP == 0:
+                    slot = (lineno - 1) // INDEX_STEP
+                    with self.lock:
+                        if slot == len(self.checkpoints):
+                            self.checkpoints.append(pos)
+                pos += len(raw)
+                if lineno >= start_line and needle in raw:
+                    yield lineno, self._decode(raw)
+                lineno += 1
+            with self.lock:
+                self.total_lines = lineno - 1
+
+    def contains_ascii_bytes(self, marker: bytes) -> bool:
+        """快速分块检测原始字节流是否包含指定 ASCII 标记；UTF-16 等非字节流编码保守返回 True。"""
+        if not marker or not self.byte_oriented:
+            return True
+        overlap = max(0, len(marker) - 1)
+        tail = b""
+        with _open_binary(self.path, self.gz) as f:
+            while chunk := f.read(_PRESCAN_CHUNK_BYTES):
+                if marker in (tail + chunk):
+                    return True
+                tail = chunk[-overlap:] if overlap else b""
+        return False
+
     def count_lines(self) -> int:
         if self.total_lines is None:
             for _ in self.iter_lines(1):
@@ -159,8 +224,14 @@ class LogFile:
         return self.total_lines or 0
 
 
-_CACHE: dict[str, LogFile] = {}
+MAX_CACHE = 64
+_CACHE: OrderedDict[str, LogFile] = OrderedDict()
 _CACHE_LOCK = threading.Lock()
+
+
+def clear_cache() -> None:
+    with _CACHE_LOCK:
+        _CACHE.clear()
 
 
 def open_log(path: str | os.PathLike[str], encoding: str | None = None, *, ignore_global: bool = False) -> LogFile:
@@ -176,7 +247,7 @@ def open_log(path: str | os.PathLike[str], encoding: str | None = None, *, ignor
     if not p.is_file():
         raise FileNotFoundError(str(path))
     stat = p.stat()
-    forced = encoding or (None if ignore_global else _forced_encoding)
+    forced = encoding or (None if ignore_global else forced_encoding())
     if encoding:
         codecs.lookup(encoding)
     # 同一文件按不同强制编码打开时互不复用：行索引与扫描结果都依赖解码方式
@@ -188,6 +259,7 @@ def open_log(path: str | os.PathLike[str], encoding: str | None = None, *, ignor
     with _CACHE_LOCK:
         cached = _CACHE.get(key)
         if fresh(cached):
+            _CACHE.move_to_end(key)
             return cached
 
     gz = _is_gzip(p)
@@ -202,8 +274,12 @@ def open_log(path: str | os.PathLike[str], encoding: str | None = None, *, ignor
         # 并行子代理可能同时打开同一文件：谁先登记就用谁的，索引和扫描缓存才能共享
         cached = _CACHE.get(key)
         if fresh(cached):
+            _CACHE.move_to_end(key)
             return cached
         _CACHE[key] = log
+        _CACHE.move_to_end(key)
+        while len(_CACHE) > MAX_CACHE:
+            _CACHE.popitem(last=False)
     return log
 
 

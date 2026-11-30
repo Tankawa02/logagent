@@ -421,3 +421,39 @@ def test_suffix_lookup_has_no_file_count_cutoff(tmp_path: Path) -> None:
     target.write_text("x\n")
 
     assert SourceResolver([], [root]).resolve("zzz/Late.java:3") == ("code", target.resolve())
+
+
+def test_check_analysis_prefetches_multiple_short_code_names_in_single_walk(tmp_path: Path, monkeypatch) -> None:
+    import os
+
+    from log_agent import file_index
+
+    file_index.clear_cache()
+    root = tmp_path / "repo"
+    for sub, name in (("a", "Alpha.java"), ("b", "Beta.java"), ("c", "Gamma.java")):
+        (root / sub).mkdir(parents=True)
+        (root / sub / name).write_text(f"class {name[:-5]} {{}}\n", encoding="utf-8")
+    (root / "a" / "Unused.java").write_text("class Unused {}\n", encoding="utf-8")
+    monkeypatch.setattr(file_index, "_RACY_WINDOW_NS", 0)
+
+    root_scans = 0
+    real_scandir = os.scandir
+
+    def counting(p):
+        nonlocal root_scans
+        if str(p) == str(root.resolve()):
+            root_scans += 1
+        return real_scandir(p)
+
+    monkeypatch.setattr(file_index.os, "scandir", counting)
+    data = _analysis_with(
+        _ev("Alpha.java", 1, 1, "class Alpha {}"),
+        _ev("Beta.java", 1, 1, "class Beta {}"),
+        _ev("Gamma.java", 1, 1, "class Gamma {}"),
+    )
+    check = check_analysis(data, [], [root])
+    assert check is not None and check["status"] == "verified" and check["verified"] == 3
+    assert root_scans == 1  # 3 个短文件名合并成一次遍历
+    assert set(file_index._ROOTS[root.resolve()].names) == {"Alpha.java", "Beta.java", "Gamma.java"}
+    file_index.clear_cache()
+

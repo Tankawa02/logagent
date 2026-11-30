@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 from datetime import datetime
 from pathlib import Path
 
@@ -224,6 +223,7 @@ def export(
     db: Path = typer.Option(None, "--db", help="会话数据库路径"),
 ) -> None:
     """把会话里的一轮导出为评测案例；带上这一轮的反馈（有用 → 回归用例，根因不对 → 待补全的标准答案）。"""
+    from .db import connect_db
     from .evals import case_from_turn
     from .sessions import SessionStore, default_db_path
 
@@ -231,7 +231,7 @@ def export(
     if not path.exists():
         console.print(Text(f"{glyphs.fail} 会话数据库不存在：{path}", style="err"))
         raise typer.Exit(2)
-    conn = sqlite3.connect(str(path))
+    conn = connect_db(path)
     try:
         store = SessionStore(conn)
         number = turn or (store.get(session).turns if store.get(session) else 0)

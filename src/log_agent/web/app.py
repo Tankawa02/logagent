@@ -28,6 +28,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from pydantic import BaseModel, Field
 
 from .. import __version__
+from ..db import connect_db
 from ..evidence import SourceResolver
 from ..redact import mask_private_keys, redact_log
 from ..sessions import SessionInfo, SessionStore
@@ -82,7 +83,7 @@ class Scope:
 def _connect(config: WebConfig) -> Iterator[sqlite3.Connection]:
     if not config.db_path.exists():
         raise HTTPException(404, f"会话数据库不存在：{config.db_path}（先用 log-agent chat 产生会话）")
-    conn = sqlite3.connect(str(config.db_path), check_same_thread=False)
+    conn = connect_db(config.db_path, check_same_thread=False)
     try:
         yield conn
     finally:
@@ -396,7 +397,7 @@ def create_app(config: WebConfig) -> FastAPI:
                 raise HTTPException(400, f"模型列表里没有「{body.model.strip()}」，请从下拉列表中选择")
         name = new_session_name()
         config.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(config.db_path), check_same_thread=False)
+        conn = connect_db(config.db_path, check_same_thread=False)
         try:
             store = SessionStore(conn)
             store.touch(name, logs, code, model, settings)
@@ -529,9 +530,9 @@ def create_app(config: WebConfig) -> FastAPI:
 
     @app.delete("/api/sessions/{name}")
     def delete_session(scope: Scope = Depends(owner_scope)) -> dict[str, Any]:
-        from .runner import discard_live_run, get_live_run
+        from .runner import discard_live_run, discard_session_lock, get_live_run
 
-        # 正在跑的那一轮要先停下并收尾，否则它会一直占着分析锁，最后还往已删除的会话里存档
+        # 正在跑的那一轮要先停下并收尾，否则它会一直占着会话锁，最后还往已删除的会话里存档
         live = get_live_run(scope.name)
         if live is not None and not live.done:
             live.cancelled.set()
@@ -540,6 +541,7 @@ def create_app(config: WebConfig) -> FastAPI:
         with _connect(config) as conn:
             deleted = SessionStore(conn).delete(scope.name)
         discard_live_run(scope.name, live)
+        discard_session_lock(scope.name)
         return {"deleted": deleted}
 
     # ---- 分享链接管理（仅本人）---------------------------------------------
@@ -732,11 +734,18 @@ def create_app(config: WebConfig) -> FastAPI:
             if not secrets.compare_digest(token, config.token):
                 return HTMLResponse(_message_page("访问令牌不正确", "请使用 log-agent serve 启动时打印的完整链接。"), 401)
             response = RedirectResponse(target or "/", status_code=303)
-            response.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
+            forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+            secure = (
+                bool(config.public_url and config.public_url.lower().startswith("https://"))
+                or request.url.scheme == "https"
+                or forwarded_proto == "https"
+            )
+            response.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=secure, path="/")
             return response
         asset = (STATIC_DIR / path).resolve()
         if path and asset.is_file() and asset.is_relative_to(STATIC_DIR.resolve()):
-            return FileResponse(asset)
+            headers = {"Cache-Control": "public, max-age=31536000, immutable"} if path.startswith("assets/") else None
+            return FileResponse(asset, headers=headers)
         return _index()
 
     @app.exception_handler(HTTPException)
@@ -756,8 +765,8 @@ def _register_read_routes(router: APIRouter, dep, config: WebConfig) -> None:
     def session_detail(scope: Scope = Depends(dep)) -> dict[str, Any]:
         with _connect(config) as conn:
             store, info = _load(conn, scope.name)
-            # 对话页在历史问题下列出当时上传的附件（只有文件名、类型和大小）；侧边栏的概况用不到
-            turns = [{**_turn_brief(n, p), "attachments": p.get("attachments") or []} for n, p in store.history(scope.name)]
+            # 对话页在历史问题下列出当时上传的附件（只有文件名、类型和大小）；只用 SQLite json_extract 读摘要，不反序列化报告全文与完整 trace
+            turns = store.turn_briefs(scope.name)
             feedback = {} if scope.read_only else store.feedback(scope.name)
         for brief in turns:
             brief["feedback"] = feedback.get(brief["turn"])
@@ -863,10 +872,11 @@ def _question_from(body: Any) -> str:
 def _start_turn(config: WebConfig, info: SessionInfo, question: str, body: dict[str, Any],
                 attachments: list[Any] | None = None) -> StreamingResponse:
     from .attachments import describe
-    from .runner import TURN_LOCK, LiveRun, custom, register_live_run, run_turn
+    from .runner import LiveRun, custom, register_live_run, run_turn, session_lock
 
-    if not TURN_LOCK.acquire(blocking=False):
-        raise HTTPException(409, "已有一轮分析正在进行，请等它结束后再追问")
+    lock = session_lock(info.name)
+    if not lock.acquire(blocking=False):
+        raise HTTPException(409, "这个会话已有一轮分析正在进行，请等它结束后再追问")
     thread_id = str(body.get("threadId") or info.name)
     run_id = str(body.get("runId") or f"run-{uuid.uuid4().hex[:12]}")[:128]
     # 重答：存档里的问题保持原样，只在发给模型的消息前加上「重新核实」和用户的补充要求
@@ -898,7 +908,7 @@ def _start_turn(config: WebConfig, info: SessionInfo, question: str, body: dict[
         finally:
             # 先标记结束再放锁：任何能开始下一轮的人看到的都是已结束的状态
             live.finish()
-            TURN_LOCK.release()
+            lock.release()
 
     threading.Thread(target=work, name=f"log-agent-turn-{info.name}", daemon=True).start()
     return _live_stream(live)

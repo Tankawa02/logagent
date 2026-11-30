@@ -220,3 +220,47 @@ def test_grep_code(code_repo: Path, monkeypatch: pytest.MonkeyPatch, use_rg: boo
 
 def test_grep_code_no_match(code_repo: Path) -> None:
     assert tools.grep_code(str(code_repo), "definitely_absent_symbol").startswith("[提示]")
+
+
+def test_search_logs_literal_byte_fast_path_skips_unmatched_decodes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from log_agent.logfile import LogFile
+
+    # 同时验证 UTF-8 BOM 与 GBK
+    utf8_bom = tmp_path / "bom.log"
+    utf8_bom.write_bytes(b"\xef\xbb\xbf" + "".join(f"2026-06-09 10:00:00 INFO row={i}\n" for i in range(1, 51)).encode("utf-8"))
+    decoded: list[bytes] = []
+    real_decode = LogFile._decode
+
+    def tracked(self, raw: bytes) -> str:
+        decoded.append(raw)
+        return real_decode(self, raw)
+
+    monkeypatch.setattr(LogFile, "_decode", tracked)
+    out = tools.search_logs(str(utf8_bom), "row=42")
+    assert out.status == "ok" and "42: " in out
+    assert len(decoded) == 1  # 只解码了命中的那 1 行
+
+    gbk_log = tmp_path / "gbk.log"
+    gbk_log.write_bytes("普通日志\n订单超时 order=7788\n正常结束\n".encode("gbk"))
+    decoded.clear()
+    gbk_out = tools.search_logs(str(gbk_log), "订单超时", regex=False)
+    assert gbk_out.status == "ok" and "2: 订单超时 order=7788" in gbk_out
+    assert len(decoded) == 1
+
+
+@pytest.mark.parametrize("use_rg", [False, True])
+def test_grep_code_long_line_and_hidden_file_parity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, use_rg: bool) -> None:
+    if use_rg and not shutil.which("rg"):
+        pytest.skip("ripgrep 未安装")
+    if not use_rg:
+        monkeypatch.setenv("LOG_AGENT_NO_RG", "1")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".gitignore").write_text(".env\nignored.py\n", encoding="utf-8")
+    (repo / ".env").write_text("SERVICE_FLAG=needle_env\n", encoding="utf-8")
+    (repo / "long.py").write_text("x = '" + "a" * 1500 + " needle_long'\n", encoding="utf-8")
+    out_env = tools.grep_code(str(repo), "needle_env", regex=False)
+    assert out_env.status == "ok" and ".env:1:" in out_env
+    out_long = tools.grep_code(str(repo), "needle_long", regex=False)
+    assert out_long.status == "ok" and "long.py:1:" in out_long
+

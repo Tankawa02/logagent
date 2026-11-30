@@ -24,6 +24,8 @@ import {
 } from 'lucide-react'
 import {
   Fragment,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -33,7 +35,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react'
-import { ChatPanel, type AskRequest } from '../components/ChatPanel'
+import type { AskRequest } from '../components/ChatPanel'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -45,10 +47,13 @@ import {
 import { MobileNavButton } from '../components/TopBar'
 import { ReportView, evidenceTargets } from '../components/ReportView'
 import { TurnFeedbackBar } from '../components/TurnFeedbackBar'
-import { SessionSourcesDialog } from '../components/SessionSourcesDialog'
-import { SharePanel } from '../components/SharePanel'
 import { SourceViewer } from '../components/SourceViewer'
 import { TimelinePane } from '../components/TimelinePane'
+
+// 只在本人视图 / 触发对应弹窗时再加载，让只读分享页首屏不带上聊天 SDK 与本机文件浏览器
+const ChatPanel = lazy(() => import('../components/ChatPanel').then((m) => ({ default: m.ChatPanel })))
+const SessionSourcesDialog = lazy(() => import('../components/SessionSourcesDialog').then((m) => ({ default: m.SessionSourcesDialog })))
+const SharePanel = lazy(() => import('../components/SharePanel').then((m) => ({ default: m.SharePanel })))
 import { useToast } from '../components/Feedback'
 import { Badge, buttonClass, Empty, ErrorBox, PageSkeleton } from '../components/ui'
 import { api, scopeKey, type Scope } from '../lib/api'
@@ -66,7 +71,7 @@ export function Workspace({
 }: {
   scope: Scope
   search: WorkspaceSearch
-  setSearch: (next: WorkspaceSearch) => void
+  setSearch: (next: WorkspaceSearch | ((prev: WorkspaceSearch) => WorkspaceSearch)) => void
 }) {
   const client = useQueryClient()
   const [ask, setAsk] = useState<AskRequest | null>(null)
@@ -122,15 +127,13 @@ export function Workspace({
   const panels: Panel[] = canChat ? ['report', 'source', 'timeline'] : ['source', 'timeline']
   const panel = search.panel && panels.includes(search.panel) ? search.panel : undefined
 
-  function openPanel(next: Panel | undefined) {
-    setSearch({ ...search, panel: next })
-  }
+  const openPanel = useCallback((next: Panel | undefined) => setSearch((prev) => ({ ...prev, panel: next })), [setSearch])
 
   // 小屏上面板是全屏覆盖层：当成模态框处理（焦点移入、Tab 循环）；大屏是并排的侧栏，只响应 Esc
   const aside = useRef<HTMLElement>(null)
   const overlayPanel = !useMediaQuery('(min-width: 1024px)')
-  const closePanel = useCallback(() => setSearch({ ...search, panel: undefined }), [search, setSearch])
-  const jumpToTime = useCallback((at: string) => setSearch({ ...search, panel: 'timeline', at }), [search, setSearch])
+  const closePanel = useCallback(() => setSearch((prev) => ({ ...prev, panel: undefined })), [setSearch])
+  const jumpToTime = useCallback((at: string) => setSearch((prev) => ({ ...prev, panel: 'timeline', at })), [setSearch])
   const onAsideKey = useModal(aside, closePanel, { trap: overlayPanel, enabled: !!panel && overlayPanel })
   const row = useRef<HTMLDivElement>(null)
   const [panelWidth, startResize, onResizeKey, resetWidth] = usePanelWidth(row)
@@ -148,9 +151,32 @@ export function Workspace({
     return () => document.removeEventListener('keydown', onKey)
   }, [panel, overlayPanel, closePanel])
 
-  function openSource(next: SourceTarget) {
-    setSearch({ ...search, src: next.source, start: next.start, end: next.end, ev: next.evidenceKey, panel: 'source' })
-  }
+  const openSource = useCallback(
+    (next: SourceTarget) => {
+      setSearch((prev) => ({
+        ...prev,
+        src: next.source,
+        start: next.start,
+        end: next.end,
+        ev: next.evidenceKey,
+        panel: 'source',
+      }))
+    },
+    [setSearch],
+  )
+  const pickTurn = useCallback((n: number) => setSearch((prev) => ({ ...prev, turn: n, ev: undefined })), [setSearch])
+  const showTurnReport = useCallback(
+    (n: number) => setSearch((prev) => ({ ...prev, turn: n, panel: 'report', ev: undefined })),
+    [setSearch],
+  )
+  const onTurnSaved = useCallback(
+    (n: number) => {
+      void client.invalidateQueries({ queryKey: [...scopeKey(scope), 'session'] })
+      void client.invalidateQueries({ queryKey: ['sessions'] })
+      setSearch((prev) => ({ ...prev, turn: n, ev: undefined }))
+    },
+    [client, scope, setSearch],
+  )
 
   if (session.isLoading) return <PageSkeleton label="加载会话" />
   if (session.error || !session.data) {
@@ -168,14 +194,7 @@ export function Workspace({
 
   const info = session.data
   const report = (
-    <ReportPane
-      scope={scope}
-      info={info}
-      turnNumber={turnNumber}
-      activeEvidence={search.ev}
-      onPick={(n) => setSearch({ ...search, turn: n, ev: undefined })}
-      onOpen={openSource}
-    />
+    <ReportPane scope={scope} info={info} turnNumber={turnNumber} activeEvidence={search.ev} onPick={pickTurn} onOpen={openSource} />
   )
 
   return (
@@ -200,20 +219,18 @@ export function Workspace({
             {canChat && scope.kind === 'owner' && ((live.isPending && !live.isError) || !session.isFetchedAfterMount) ? (
               <PageSkeleton label="加载对话" />
             ) : canChat && scope.kind === 'owner' ? (
-              <ChatPanel
-                key={scope.name}
-                session={scope.name}
-                turns={info.turn_list}
-                live={live.data ?? null}
-                ask={ask}
-                onOpen={openSource}
-                onShowTurn={(n) => setSearch({ ...search, turn: n, panel: 'report', ev: undefined })}
-                onTurnSaved={(n) => {
-                  void client.invalidateQueries({ queryKey: [...scopeKey(scope), 'session'] })
-                  void client.invalidateQueries({ queryKey: ['sessions'] })
-                  setSearch({ ...search, turn: n, ev: undefined })
-                }}
-              />
+              <Suspense fallback={<PageSkeleton label="加载对话" />}>
+                <ChatPanel
+                  key={scope.name}
+                  session={scope.name}
+                  turns={info.turn_list}
+                  live={live.data ?? null}
+                  ask={ask}
+                  onOpen={openSource}
+                  onShowTurn={showTurnReport}
+                  onTurnSaved={onTurnSaved}
+                />
+              </Suspense>
             ) : (
               <div className="h-full overflow-auto">
                 {scope.kind === 'share' && (
@@ -328,8 +345,16 @@ export function Workspace({
           )}
         </div>
 
-        {sharing && owner && meta.data && <SharePanel session={scope.name} meta={meta.data} onClose={() => setSharing(false)} />}
-        {editingSources && canChat && <SessionSourcesDialog info={info} onClose={() => setEditingSources(false)} />}
+        {sharing && owner && meta.data && (
+          <Suspense fallback={null}>
+            <SharePanel session={scope.name} meta={meta.data} onClose={() => setSharing(false)} />
+          </Suspense>
+        )}
+        {editingSources && canChat && (
+          <Suspense fallback={null}>
+            <SessionSourcesDialog info={info} onClose={() => setEditingSources(false)} />
+          </Suspense>
+        )}
       </div>
     </TimeJumpContext.Provider>
   )

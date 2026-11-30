@@ -15,9 +15,14 @@ import hashlib
 import ipaddress
 import re
 from bisect import bisect_right
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any
 
 _enabled = True
+_UNSET: Any = object()
+_enabled_ctx: ContextVar[Any] = ContextVar("log_agent_redact_enabled", default=_UNSET)
 
 
 def set_enabled(enabled: bool) -> None:
@@ -26,7 +31,17 @@ def set_enabled(enabled: bool) -> None:
 
 
 def is_enabled() -> bool:
-    return _enabled
+    value = _enabled_ctx.get()
+    return _enabled if value is _UNSET else bool(value)
+
+
+@contextmanager
+def override_enabled(enabled: bool) -> Iterator[None]:
+    token = _enabled_ctx.set(bool(enabled))
+    try:
+        yield
+    finally:
+        _enabled_ctx.reset(token)
 
 
 def _tag(value: str) -> str:
@@ -286,7 +301,7 @@ def _apply_secrets(text: str, *, preserve_lines: bool = True) -> str:
 
 def redact_log(text: str, *, enabled: bool | None = None) -> str:
     """enabled 显式传入时不读全局开关：Web 视图按请求决定是否脱敏，不能受正在执行的分析轮次影响。"""
-    if not (_enabled if enabled is None else enabled) or not text:
+    if not (is_enabled() if enabled is None else enabled) or not text:
         return text
     text = _apply_secrets(text)
     text = _KV_SECRET.sub(lambda m: f"{m.group(1)}{m.group(2)}[已脱敏]", text)
@@ -299,7 +314,7 @@ def redact_log(text: str, *, enabled: bool | None = None) -> str:
 
 def redact_code(text: str, *, preserve_lines: bool = False) -> str:
     """源码脱敏。preserve_lines=True 时私钥逐行遮盖、保持行数（带行号的输出必须用它）。"""
-    if not _enabled or not text:
+    if not is_enabled() or not text:
         return text
     return _mask_code_secrets(_apply_secrets(text, preserve_lines=preserve_lines))
 
@@ -310,7 +325,7 @@ def redact_code_lines(lines: list[str], *, enabled: bool | None = None) -> list[
     只展示文件中间一段时，单看这段可能既没有 BEGIN 也没有 END，私钥正文会漏掉；
     所以先在整份文件上定位私钥块，再按行号取需要的部分。
     """
-    if not (_enabled if enabled is None else enabled) or not lines:
+    if not (is_enabled() if enabled is None else enabled) or not lines:
         return list(lines)
     masked = _mask_code_secrets(_apply_secrets("\n".join(lines))).split("\n")
     if len(masked) == len(lines):

@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from difflib import SequenceMatcher
@@ -132,6 +132,32 @@ class SourceResolver:
             if resolved.is_relative_to(root) and resolved.is_file():
                 return resolved
         return None
+
+    def prefetch(self, sources: Iterable[str]) -> None:
+        """批量预热源码文件名后缀索引，避免一次核对多条短文件名证据时反复全仓遍历。"""
+        if not self._roots:
+            return
+        names: list[str] = []
+        for source in sources:
+            ref = str(source or "").strip().strip("`\"'").strip()
+            if not ref:
+                continue
+            ref = _LINE_SUFFIX.sub("", ref) if not Path(ref).exists() else ref
+            path = Path(ref).expanduser()
+            if any(key in self._logs for key in (ref, path.as_posix(), _abs(path))):
+                continue
+            if self._resolve_code(ref) is not None:
+                continue
+            if "/" not in ref and "\\" not in ref and ref in self._names:
+                continue
+            parts = Path(ref.replace("\\", "/")).parts
+            if not parts or path.is_absolute() or any(p in ("..", ".") for p in parts):
+                continue
+            names.append(parts[-1])
+        if not names:
+            return
+        for root in self._roots:
+            self._file_names.prefetch(root, names)
 
     def _resolve_code_suffix(self, ref: str) -> Path | None:
         """模型常只写文件名或半截路径（`CheckPasswordValidityHandler.java`、`validity/Foo.java`）：
@@ -358,6 +384,11 @@ def check_analysis(
     if not analysis:
         return None
     resolver = SourceResolver(log_paths, code_dirs)
+    resolver.prefetch(
+        str(evidence.get("source", ""))
+        for issue in analysis.get("issues") or []
+        for evidence in issue.get("evidence") or []
+    )
     items = [
         _safe_check(resolver, evidence, i, j)
         for i, issue in enumerate(analysis.get("issues") or [], start=1)

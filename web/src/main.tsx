@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, Outlet, redirect, RouterProvider, useNavigate } from '@tanstack/react-router'
-import { lazy, StrictMode, Suspense } from 'react'
+import { lazy, StrictMode, Suspense, useCallback } from 'react'
 import { createRoot } from 'react-dom/client'
 import { FeedbackProvider } from './components/Feedback'
 import { NotFound } from './components/NotFound'
@@ -96,14 +96,13 @@ const sessionRoute = createRoute({
     const { name } = sessionRoute.useParams()
     const search = sessionRoute.useSearch()
     const navigate = useNavigate({ from: sessionRoute.fullPath })
-    return (
-      <Workspace
-        key={name}
-        scope={{ kind: 'owner', name }}
-        search={search}
-        setSearch={(next: WorkspaceSearch) => void navigate({ search: next, replace: true })}
-      />
+    const setSearch = useCallback(
+      (next: WorkspaceSearch | ((prev: WorkspaceSearch) => WorkspaceSearch)) => {
+        void navigate({ search: next, replace: true })
+      },
+      [navigate],
     )
+    return <Workspace key={name} scope={{ kind: 'owner', name }} search={search} setSearch={setSearch} />
   },
   errorComponent: ({ error }) => (error instanceof ApiError && error.status === 401 ? <AuthRequired /> : <p>{String(error)}</p>),
 })
@@ -158,15 +157,16 @@ const shareRoute = createRoute({
     const { token } = shareRoute.useParams()
     const search = shareRoute.useSearch()
     const navigate = useNavigate({ from: shareRoute.fullPath })
+    const setSearch = useCallback(
+      (next: WorkspaceSearch | ((prev: WorkspaceSearch) => WorkspaceSearch)) => {
+        void navigate({ search: next, replace: true })
+      },
+      [navigate],
+    )
     return (
       <div className="h-dvh bg-white dark:bg-zinc-950">
         <Suspense fallback={<PageFallback />}>
-          <Workspace
-            key={token}
-            scope={{ kind: 'share', token }}
-            search={search}
-            setSearch={(next: WorkspaceSearch) => void navigate({ search: next, replace: true })}
-          />
+          <Workspace key={token} scope={{ kind: 'share', token }} search={search} setSearch={setSearch} />
         </Suspense>
       </div>
     )

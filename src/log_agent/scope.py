@@ -13,9 +13,12 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -32,6 +35,8 @@ class AccessScope:
 
 
 _scope: AccessScope | None = None
+_UNSET: Any = object()
+_scope_ctx: ContextVar[Any] = ContextVar("log_agent_scope", default=_UNSET)
 
 
 def _real(path: str | os.PathLike[str]) -> Path:
@@ -41,12 +46,16 @@ def _real(path: str | os.PathLike[str]) -> Path:
         return Path(os.path.abspath(os.fspath(path)))
 
 
-def set_scope(log_paths: Iterable[str | os.PathLike[str]], code_dirs: Iterable[str | os.PathLike[str]]) -> AccessScope:
-    global _scope
-    _scope = AccessScope(
+def _make_scope(log_paths: Iterable[str | os.PathLike[str]], code_dirs: Iterable[str | os.PathLike[str]]) -> AccessScope:
+    return AccessScope(
         logs=frozenset(_real(p) for p in log_paths),
         code_roots=tuple(dict.fromkeys(_real(p) for p in code_dirs)),
     )
+
+
+def set_scope(log_paths: Iterable[str | os.PathLike[str]], code_dirs: Iterable[str | os.PathLike[str]]) -> AccessScope:
+    global _scope
+    _scope = _make_scope(log_paths, code_dirs)
     return _scope
 
 
@@ -56,12 +65,25 @@ def clear_scope() -> None:
 
 
 def current_scope() -> AccessScope | None:
-    return _scope
+    value = _scope_ctx.get()
+    return _scope if value is _UNSET else value
 
 
 def restore_scope(scope: AccessScope | None) -> None:
     global _scope
     _scope = scope
+
+
+@contextmanager
+def override_scope(
+    log_paths: Iterable[str | os.PathLike[str]], code_dirs: Iterable[str | os.PathLike[str]]
+) -> Iterator[AccessScope]:
+    scoped = _make_scope(log_paths, code_dirs)
+    token = _scope_ctx.set(scoped)
+    try:
+        yield scoped
+    finally:
+        _scope_ctx.reset(token)
 
 
 def _listing(items: Iterable[Path]) -> str:
@@ -71,7 +93,7 @@ def _listing(items: Iterable[Path]) -> str:
 
 def log_denied(path: str) -> str | None:
     """日志不在登记范围内时返回给模型的说明，允许时返回 None。"""
-    scope = _scope
+    scope = current_scope()
     if scope is None or scope.allows_log(path):
         return None
     return (f"拒绝访问：{path} 不是本次排查登记的日志。可用的日志：{_listing(sorted(scope.logs))}。"
@@ -79,7 +101,7 @@ def log_denied(path: str) -> str | None:
 
 
 def code_denied(code_dir: str) -> str | None:
-    scope = _scope
+    scope = current_scope()
     if scope is None or scope.allows_code_dir(code_dir):
         return None
     return (f"拒绝访问：{code_dir} 不在本次排查登记的源码目录内。可用的源码目录：{_listing(scope.code_roots)}。"

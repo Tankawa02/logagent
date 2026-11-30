@@ -478,10 +478,11 @@ def projects_from_sessions(db_path: Path) -> list[str]:
     """会话里用过的源码目录对应的项目，供新增记忆时选择范围。"""
     if not db_path.exists():
         return []
+    from ..db import connect_db
     from ..sessions import SessionStore
 
     try:
-        conn = sqlite3.connect(str(db_path))
+        conn = connect_db(db_path)
         try:
             infos = SessionStore(conn).list()
         finally:
