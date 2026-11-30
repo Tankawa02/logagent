@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { memo, useState } from 'react'
 import { visibleReport } from '../lib/format'
-import { Spinner } from './ui'
+import { Collapse, Spinner } from './ui'
 
 export interface ToolActivity {
   id: string
@@ -91,39 +91,39 @@ export const ActivityTimeline = memo(function ActivityTimeline({
     : `已完成取证`
 
   return (
-    <section
-      aria-label="取证过程"
-      className="ml-10 overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950"
-    >
+    <section aria-label="取证过程" className="ml-10 overflow-hidden rounded-xl border border-border bg-card">
       <button
         type="button"
         onClick={() => setManualOpen(!open)}
         aria-expanded={open}
-        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-zinc-50 dark:hover:bg-zinc-900"
+        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <span className="flex h-5 w-5 shrink-0 items-center justify-center">
           {running ? (
             <Spinner className="h-4 w-4" />
           ) : (
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50">
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400">
               <Check className="h-3 w-3" aria-hidden />
             </span>
           )}
         </span>
-        <span className="min-w-0 flex-1 truncate text-sm text-zinc-700 dark:text-zinc-200">
+        <span className="min-w-0 flex-1 truncate text-sm text-foreground/90">
           {running && <span className="font-medium">{answering && !current && !draft ? '正在回答 · ' : '正在取证 · '}</span>}
-          <span className={running ? 'text-zinc-500 dark:text-zinc-400' : 'font-medium'}>{headline}</span>
+          <span className={running ? 'text-muted-foreground' : 'font-medium'}>{headline}</span>
         </span>
-        <span className="shrink-0 text-xs tabular-nums text-zinc-400">
+        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
           {tools.length} 步{failed > 0 && <span className="text-red-500"> · {failed} 失败</span>}
         </span>
-        <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
+          aria-hidden
+        />
       </button>
 
-      {open && (
-        <div className="border-t border-zinc-100 px-3.5 pb-3 pt-3 dark:border-zinc-800">
+      <Collapse open={open}>
+        <div className="border-t border-border px-3.5 pb-3 pt-3">
           {tools.length === 0 && running && (
-            <p className="pl-8 text-xs text-zinc-400">{answering ? '本轮没有调用工具，回答见下方。' : '正在加载模型与工具…'}</p>
+            <p className="pl-8 text-xs text-muted-foreground">{answering ? '本轮没有调用工具，回答见下方。' : '正在加载模型与工具…'}</p>
           )}
           <ol>
             {tools.map((tool, index) => (
@@ -133,19 +133,19 @@ export const ActivityTimeline = memo(function ActivityTimeline({
           {draft && running && (
             <div className="flex gap-3">
               <span className="flex w-5 shrink-0 justify-center pt-1.5" aria-hidden>
-                <span className="motion-essential h-2 w-2 animate-pulse rounded-full bg-brand-500" />
+                <span className="motion-essential h-2 w-2 animate-pulse rounded-full bg-primary" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-medium text-zinc-500">正在撰写结论</p>
+                <p className="text-xs font-medium text-muted-foreground">正在撰写结论</p>
                 {/* 只显示前三行：截掉看不到的部分，草稿再长每次增量也只排版这一小段 */}
-                <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-[13px] leading-relaxed text-zinc-500">
+                <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-[13px] leading-relaxed text-muted-foreground">
                   {visibleReport(draft).slice(0, DRAFT_PREVIEW_CHARS)}
                 </p>
               </div>
             </div>
           )}
         </div>
-      )}
+      </Collapse>
     </section>
   )
 })

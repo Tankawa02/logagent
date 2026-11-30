@@ -6,7 +6,7 @@ import { isUnknownModel, ModelCombobox } from '../components/ModelCombobox'
 import { SourcePicker, type SourceValidity } from '../components/SourcePicker'
 import { browserTimezone, FIELD, FIELD_OK, TimeField, TimePresets } from '../components/TimeField'
 import { TopBar } from '../components/TopBar'
-import { buttonClass, ErrorBox, Spinner } from '../components/ui'
+import { buttonClass, Collapse, ErrorBox, Spinner } from '../components/ui'
 import { api } from '../lib/api'
 import { clearDraft, EMPTY_DRAFT, readDraft, writeDraft } from '../lib/draft'
 import { setPendingQuestion } from '../lib/pending'
@@ -187,12 +187,12 @@ export function NewSession({ from }: { from?: string }) {
         <span className="text-sm text-muted-foreground">新建分析</span>
       </TopBar>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-3xl px-4 pb-12 pt-10 sm:px-6 sm:pt-16">
+        <div className="mx-auto max-w-3xl px-4 pb-10 pt-5 sm:px-6 sm:pt-8">
           <div className="text-center">
             <h2 className="text-balance font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
               要排查什么问题？
             </h2>
-            <p className="mx-auto mt-2 max-w-lg text-pretty text-sm leading-6 text-muted-foreground">
+            <p className="mx-auto mt-2 max-w-2xl text-pretty text-sm leading-6 text-muted-foreground">
               选好日志和源码，用自然语言提问。agent 会自己检索日志、对照代码，给出带证据行号的结论。
             </p>
           </div>
@@ -200,7 +200,7 @@ export function NewSession({ from }: { from?: string }) {
           {meta.data && !canChat && (
             <div
               role="status"
-              className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+              className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
             >
               <span>还不能提问：没有配置 API Key（或服务以 --read-only 启动）。</span>
               <Link to="/settings" className={buttonClass('secondary', 'xs', 'border-amber-200 dark:border-amber-500/30')}>
@@ -212,7 +212,7 @@ export function NewSession({ from }: { from?: string }) {
 
           <form
             onSubmit={onSubmit}
-            className="mt-8 rounded-2xl border border-border bg-card shadow-composer transition-colors focus-within:border-primary/40"
+            className="mt-6 rounded-2xl border border-border bg-card shadow-composer transition-colors focus-within:border-primary/40"
           >
             <label htmlFor="question" className="sr-only">
               要排查的问题
@@ -234,8 +234,8 @@ export function NewSession({ from }: { from?: string }) {
               <SourcePicker kind="code" values={code} onChange={setCode} onValidity={setCodeValidity} recent={recent.code} />
             </div>
 
-            {advanced && (
-              <div id="advanced-settings" className="grid gap-3 border-t border-border px-4 py-4 sm:grid-cols-2">
+            <Collapse open={advanced} id="advanced-settings">
+              <div className="grid gap-3 border-t border-border px-4 py-4 sm:grid-cols-2">
                 <div className="space-y-1.5 sm:col-span-2">
                   <label htmlFor="model-input" className="block text-xs font-medium text-muted-foreground">
                     模型
@@ -307,7 +307,7 @@ export function NewSession({ from }: { from?: string }) {
                   wide
                 />
               </div>
-            )}
+            </Collapse>
 
             <div className="flex items-center gap-3 border-t border-border px-3 py-2.5">
               <button
@@ -371,7 +371,7 @@ export function NewSession({ from }: { from?: string }) {
           <p className="mt-2 text-center text-xs text-muted-foreground">Enter 开始分析 · Shift + Enter 换行</p>
 
           {!question.trim() && (
-            <section aria-labelledby="try-asking" className="mt-10">
+            <section aria-labelledby="try-asking" className="mt-7">
               <h3 id="try-asking" className="mb-3 text-[13px] font-medium text-muted-foreground">
                 试试这样问
               </h3>

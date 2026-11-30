@@ -204,3 +204,18 @@ export function List({ items, empty = '待确认 / 暂无信息' }: { items: str
     </ul>
   )
 }
+
+/** 轻量展开/收起过渡：用 CSS grid-template-rows 动画，关闭时隐藏可见性以免 Tab 焦点落入折叠内容 */
+export function Collapse({ open, id, className = '', children }: { open: boolean; id?: string; className?: string; children: ReactNode }) {
+  return (
+    <div
+      id={id}
+      aria-hidden={!open}
+      className={`grid transition-[grid-template-rows,opacity,visibility] duration-200 ease-out motion-reduce:transition-none ${
+        open ? 'visible grid-rows-[1fr] opacity-100' : 'invisible grid-rows-[0fr] opacity-0'
+      } ${className}`}
+    >
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  )
+}

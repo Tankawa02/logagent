@@ -260,7 +260,7 @@ export function Workspace({
                   ? { width: `clamp(${PANEL_MIN}px, ${panelWidth}px, calc(100% - ${CHAT_MIN}px))` }
                   : undefined
               }
-              className={`fixed inset-0 z-30 flex animate-panel-in flex-col bg-background lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:border-l lg:border-border ${
+              className={`fixed inset-0 z-30 flex animate-panel-in flex-col bg-background motion-reduce:animate-none lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:border-l lg:border-border ${
                 expanded ? 'lg:flex-1 lg:border-l-0' : 'lg:w-[min(52%,820px)]'
               }`}
             >
@@ -311,7 +311,7 @@ export function Workspace({
                   </button>
                 </div>
               </div>
-              <div className="min-h-0 flex-1">
+              <div key={panel} className="min-h-0 flex-1 animate-tab-in motion-reduce:animate-none">
                 {panel === 'report' && <div className="h-full overflow-auto">{report}</div>}
                 {panel === 'source' && (
                   <div className="flex h-full flex-col gap-2 p-3">
@@ -964,7 +964,7 @@ function ReportPane({
                   .join('\n')}
                 className={`flex h-7 max-w-56 shrink-0 items-center gap-1.5 rounded-full px-3 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   t.turn === turnNumber
-                    ? 'bg-foreground font-medium text-background'
+                    ? 'bg-brand-soft font-medium text-brand-strong ring-1 ring-inset ring-primary/25'
                     : 'text-muted-foreground hover:bg-accent hover:text-foreground'
                 }`}
               >

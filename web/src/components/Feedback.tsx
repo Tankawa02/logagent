@@ -11,10 +11,12 @@ type ConfirmOptions = {
   danger?: boolean
 }
 type ToastTone = 'success' | 'error' | 'info'
-type ToastItem = { id: number; message: string; tone: ToastTone }
+export type ToastAction = { label: string; onClick: () => void }
+export type ToastOptions = { tone?: ToastTone; duration?: number; action?: ToastAction }
+type ToastItem = { id: number; message: string; tone: ToastTone; duration?: number; action?: ToastAction }
 
 const ConfirmContext = createContext<((options: ConfirmOptions) => Promise<boolean>) | null>(null)
-const ToastContext = createContext<((message: string, tone?: ToastTone) => void) | null>(null)
+const ToastContext = createContext<((message: string, toneOrOptions?: ToastTone | ToastOptions) => void) | null>(null)
 
 /** 应用内确认框：返回 Promise<boolean>，用法与 window.confirm 一致但风格统一、可标红危险操作 */
 export function useConfirm() {
@@ -55,9 +57,10 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 
   const dismiss = useCallback((id: number) => setToasts((list) => list.filter((t) => t.id !== id)), [])
 
-  const toast = useCallback((message: string, tone: ToastTone = 'success') => {
+  const toast = useCallback((message: string, toneOrOptions?: ToastTone | ToastOptions) => {
+    const opts: ToastOptions = typeof toneOrOptions === 'string' ? { tone: toneOrOptions } : (toneOrOptions ?? {})
     const id = ++nextId.current
-    setToasts((list) => [...list.slice(-2), { id, message, tone }])
+    setToasts((list) => [...list.slice(-2), { id, message, tone: opts.tone ?? 'success', duration: opts.duration, action: opts.action }])
   }, [])
 
   return (
@@ -95,7 +98,7 @@ function ConfirmDialog({ options, onSettle }: { options: ConfirmOptions; onSettl
         tabIndex={-1}
         onKeyDown={onKeyDown}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm animate-dialog-in rounded-xl border border-zinc-200 bg-white p-5 shadow-xl motion-reduce:animate-none dark:border-zinc-800 dark:bg-zinc-900"
+        className="w-full max-w-sm animate-dialog-in rounded-xl border border-border bg-card p-5 text-card-foreground shadow-xl motion-reduce:animate-none"
       >
         <div className="flex gap-3">
           {danger && (
@@ -104,11 +107,11 @@ function ConfirmDialog({ options, onSettle }: { options: ConfirmOptions; onSettl
             </span>
           )}
           <div className="min-w-0 space-y-1.5">
-            <h2 id="confirm-title" className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
+            <h2 id="confirm-title" className="text-sm font-semibold text-foreground">
               {title}
             </h2>
             {description && (
-              <div id="confirm-desc" className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+              <div id="confirm-desc" className="text-sm leading-relaxed text-muted-foreground">
                 {description}
               </div>
             )}
@@ -131,16 +134,17 @@ function ConfirmDialog({ options, onSettle }: { options: ConfirmOptions; onSettl
 const TOAST_STYLE: Record<ToastTone, { icon: typeof Info; className: string }> = {
   success: { icon: CheckCircle2, className: 'text-emerald-600 dark:text-emerald-400' },
   error: { icon: XCircle, className: 'text-red-600 dark:text-red-400' },
-  info: { icon: Info, className: 'text-brand-600 dark:text-brand-400' },
+  info: { icon: Info, className: 'text-primary' },
 }
 
 function Toast({ item, onDismiss }: { item: ToastItem; onDismiss: (id: number) => void }) {
   const [paused, setPaused] = useState(false)
+  const delay = item.duration ?? (item.tone === 'error' || item.action ? 5000 : 2500)
   useEffect(() => {
     if (paused) return
-    const timer = setTimeout(() => onDismiss(item.id), item.tone === 'error' ? 5000 : 2500)
+    const timer = setTimeout(() => onDismiss(item.id), delay)
     return () => clearTimeout(timer)
-  }, [item, onDismiss, paused])
+  }, [item.id, delay, onDismiss, paused])
   const { icon: Icon, className } = useMemo(() => TOAST_STYLE[item.tone], [item.tone])
 
   return (
@@ -148,15 +152,29 @@ function Toast({ item, onDismiss }: { item: ToastItem; onDismiss: (id: number) =
       role={item.tone === 'error' ? 'alert' : 'status'}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      className="pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-xl border border-zinc-200 bg-white py-2 pl-3 pr-1.5 text-sm text-zinc-800 shadow-lg animate-toast-in motion-reduce:animate-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+      className="pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-xl border border-border bg-card py-2 pl-3 pr-1.5 text-sm text-card-foreground shadow-lg animate-toast-in motion-reduce:animate-none"
     >
       <Icon className={`h-4 w-4 shrink-0 ${className}`} aria-hidden />
       <span className="min-w-0 flex-1">{item.message}</span>
+      {item.action && (
+        <button
+          type="button"
+          onClick={() => {
+            item.action?.onClick()
+            onDismiss(item.id)
+          }}
+          className="shrink-0 rounded-md px-2 py-0.5 text-xs font-medium text-brand-strong transition-colors hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {item.action.label}
+        </button>
+      )}
       <button
         type="button"
         onClick={() => onDismiss(item.id)}
         aria-label="关闭提示"
-        className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+        className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <X className="h-3.5 w-3.5" aria-hidden />
       </button>

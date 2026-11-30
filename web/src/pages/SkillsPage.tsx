@@ -7,6 +7,7 @@ import { Select } from '../components/Select'
 import { TopBar, TopBarTitle } from '../components/TopBar'
 import { Badge, Button, Card, CardHeader, Empty, ErrorBox, ListSkeleton, Spinner } from '../components/ui'
 import { api } from '../lib/api'
+import { MOD } from '../lib/shortcuts'
 import type { SkillSource, SkillSummary } from '../lib/types'
 
 type Selection = { kind: 'skill'; source: string; name: string } | { kind: 'new' } | null
@@ -76,7 +77,7 @@ function SkillRow({ skill, active, onSelect }: { skill: SkillSummary; active: bo
             {skill.name}
           </span>
           <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-            {broken ? skill.problems[0] : skill.shadowed_by ? `被「${skill.shadowed_by}」的同名 skill 覆盖` : skill.description}
+            {broken ? skill.problems[0] : skill.shadowed_by ? `被「${skill.shadowed_by}」的同名技能覆盖` : skill.description}
           </span>
         </span>
         {skill.readonly && <Link2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400" aria-label="符号链接，只读" />}
@@ -114,9 +115,7 @@ function SourceList({
             {source.directory}
           </p>
           {source.skills.length === 0 ? (
-            <p className="px-2 pt-2 text-xs text-muted-foreground">
-              {source.exists ? '目录里还没有 skill' : '目录尚不存在，新建时自动创建'}
-            </p>
+            <p className="px-2 pt-2 text-xs text-muted-foreground">{source.exists ? '目录里还没有技能' : '目录尚不存在，新建时自动创建'}</p>
           ) : (
             <ul className="mt-1.5 space-y-0.5">
               {source.skills.map((skill) => (
@@ -156,7 +155,7 @@ function NewSkillForm({
     onSuccess: (detail) => {
       void client.invalidateQueries({ queryKey: ['skills'] })
       onCreated(detail.source, detail.name)
-      toast(`已创建 skill「${detail.name}」`)
+      toast(`已创建技能「${detail.name}」`)
     },
   })
 
@@ -167,7 +166,7 @@ function NewSkillForm({
 
   return (
     <Card>
-      <CardHeader title="新建 skill" />
+      <CardHeader title="新建技能" />
       <form onSubmit={submit} className="space-y-4 px-4 py-4">
         <div className="space-y-1.5">
           <label htmlFor="skill-source" className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
@@ -266,12 +265,12 @@ function SkillEditor({
       void client.invalidateQueries({ queryKey: ['skills'] })
       client.removeQueries({ queryKey: ['skill', source, name] })
       onDeleted()
-      toast(`已删除 skill「${name}」`)
+      toast(`已删除技能「${name}」`)
     },
   })
 
   if (detail.isLoading) {
-    return <ListSkeleton rows={6} label="加载 skill 内容" />
+    return <ListSkeleton rows={6} label="加载技能内容" />
   }
   if (detail.error) return <ErrorBox error={detail.error} />
   const data = detail.data!
@@ -306,7 +305,7 @@ function SkillEditor({
                 onClick={async () => {
                   const extra = data.files.length > 1 ? `目录里的 ${data.files.length} 个文件会一并删除，` : ''
                   const ok = await confirm({
-                    title: `删除 skill「${data.name}」？`,
+                    title: `删除技能「${data.name}」？`,
                     description: `${extra}此操作不可撤销。`,
                     confirmLabel: '删除',
                     danger: true,
@@ -317,7 +316,7 @@ function SkillEditor({
                 <Trash2 className="h-4 w-4" aria-hidden />
                 删除
               </Button>
-              <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()} title="Ctrl / ⌘ + S">
+              <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()} title={`${MOD} + S`}>
                 {save.isPending ? <Spinner className="h-3 w-3" /> : <Save className="h-4 w-4" aria-hidden />}
                 保存
               </Button>
@@ -329,9 +328,9 @@ function SkillEditor({
       {(data.readonly || save.error || remove.error || data.problems.length > 0) && (
         <div className="space-y-2 border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">
           {data.readonly && (
-            <p className="flex items-center gap-2 text-sm text-zinc-500">
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
               <Link2 className="h-4 w-4 shrink-0" aria-hidden />
-              这是符号链接的 skill，只能查看；如需修改，请到链接目标处在本地编辑。
+              这是符号链接的技能，只能查看；如需修改，请到链接目标处在本地编辑。
             </p>
           )}
           {save.error && <ErrorBox error={save.error} />}
@@ -418,7 +417,7 @@ export function SkillsPage() {
     if (dirty) {
       const ok = await confirm({
         title: '放弃未保存的修改？',
-        description: '当前 skill 有未保存的修改，离开后这些修改会丢失。',
+        description: '当前技能有未保存的修改，离开后这些修改会丢失。',
         confirmLabel: '放弃修改',
         cancelLabel: '继续编辑',
         danger: true,
@@ -440,15 +439,17 @@ export function SkillsPage() {
         }
       >
         <TopBarTitle>技能</TopBarTitle>
-        <p className="hidden min-w-0 truncate text-sm text-muted-foreground lg:block">
+      </TopBar>
+      <div className="border-b border-border px-4 py-2.5 sm:px-5">
+        <p className="max-w-3xl text-pretty text-sm leading-6 text-muted-foreground">
           团队写好的排查手册。agent 只看名称和描述，问题相符时才读取全文，装多少本都不会撑大上下文。
         </p>
-      </TopBar>
+      </div>
 
       {skills.isLoading && (
         <div className="grid items-start gap-5 p-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-          <ListSkeleton rows={4} label="加载 skill" />
-          <ListSkeleton rows={6} label="加载 skill" className="hidden lg:block" />
+          <ListSkeleton rows={4} label="加载技能" />
+          <ListSkeleton rows={6} label="加载技能" className="hidden lg:block" />
         </div>
       )}
       {skills.error && (
@@ -493,7 +494,7 @@ export function SkillsPage() {
             ) : (
               <Card>
                 <Empty>
-                  还没有 skill。点「新建 skill」写第一本排查手册，
+                  还没有技能。点「新建技能」写第一本排查手册，
                   <br />
                   或把现成的 <code className="font-mono">{'<名称>/SKILL.md'}</code> 放进左侧任一目录。
                 </Empty>

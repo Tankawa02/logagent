@@ -1,5 +1,6 @@
 import {
   Check,
+  ChevronDown,
   ClipboardCheck,
   Copy,
   FlaskConical,
@@ -28,7 +29,7 @@ import {
 import { useCopy } from '../lib/hooks'
 import type { Evidence, EvidenceCheck, EvidenceItem, EvidenceRepair, Issue, SimilarCase, SourceTarget, TurnPayload } from '../lib/types'
 import { Markdown } from './Markdown'
-import { Badge, List } from './ui'
+import { Badge, Collapse, List } from './ui'
 
 function itemFor(check: EvidenceCheck | null, issue: number, index: number): EvidenceItem | undefined {
   return check?.items.find((it) => it.issue === issue && it.index === index)
@@ -68,8 +69,8 @@ export function ReportView({
   return (
     <div className="space-y-6 p-4 sm:p-5">
       <header className="space-y-2.5">
-        <p className="text-pretty text-lg font-semibold leading-snug tracking-tight text-zinc-900 dark:text-zinc-50">{payload.question}</p>
-        <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+        <p className="text-pretty text-lg font-semibold leading-snug tracking-tight text-foreground">{payload.question}</p>
+        <div className="flex flex-wrap items-center gap-1.5">
           {analysis && <Badge tone={ASSESSMENT[analysis.assessment].tone}>{ASSESSMENT[analysis.assessment].label}</Badge>}
           {analysis && <Badge>可信度 {CONFIDENCE[analysis.confidence]}</Badge>}
           {check && (
@@ -79,24 +80,26 @@ export function ReportView({
           )}
           {payload.status !== 'ok' && <Badge tone="amber">{payload.status === 'interrupted' ? '已中断' : payload.error || '出错'}</Badge>}
           {payload.budget_hit && <Badge tone="amber">触达 tokens 预算</Badge>}
+          {payload.structured_source === 'extracted' && (
+            <Badge title="模型没有写出合格的结构化附录，正文写完后单独抽取了一次">附录由补抽生成</Badge>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
           <span>{formatGenerated(payload.generated_at)}</span>
-          <span>· {payload.model}</span>
+          <span className="font-mono">{payload.model}</span>
           {payload.provenance !== 'legacy_unknown' && (
-            <span>
-              · {formatDuration(payload.elapsed_seconds)} · 工具 {payload.tool_calls.length} 次 · tokens{' '}
-              {(payload.usage.total ?? 0).toLocaleString()}
-              {cacheRate != null && cacheRate > 0 && <> · 缓存命中 {Math.round(cacheRate * 100)}%</>}
+            <>
+              <span>耗时 {formatDuration(payload.elapsed_seconds)}</span>
+              <span>工具 {payload.tool_calls.length} 次</span>
+              <span>tokens {(payload.usage.total ?? 0).toLocaleString()}</span>
+              {cacheRate != null && cacheRate > 0 && <span>缓存命中 {Math.round(cacheRate * 100)}%</span>}
               {payload.cost && (
                 <span title={payload.cost.complete ? undefined : '部分调用的模型价格未知，未计入'}>
-                  {' '}
-                  · 费用 {formatUsd(payload.cost.usd)}
+                  费用 {formatUsd(payload.cost.usd)}
                   {payload.cost.usd != null && !payload.cost.complete && '+'}
                 </span>
               )}
-            </span>
-          )}
-          {payload.structured_source === 'extracted' && (
-            <Badge title="模型没有写出合格的结构化附录，正文写完后单独抽取了一次">附录由补抽生成</Badge>
+            </>
           )}
         </div>
       </header>
@@ -137,8 +140,8 @@ export function ReportView({
             <Section title="下一步" icon={ListChecks}>
               <ol className="space-y-2">
                 {analysis.next_steps.map((step, i) => (
-                  <li key={i} className="flex gap-2.5 text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">
-                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-[11px] font-semibold tabular-nums text-white dark:bg-zinc-100 dark:text-zinc-900">
+                  <li key={i} className="flex gap-2.5 text-sm leading-relaxed text-foreground/85">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[11px] font-semibold tabular-nums text-brand-strong ring-1 ring-inset ring-primary/20">
                       {i + 1}
                     </span>
                     <span className={PROSE}>
@@ -529,18 +532,29 @@ function Section({ title, icon: Icon, children }: { title: string; icon?: Lucide
 
 function Collapsible({ title, children }: { title: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
+  const [mounted, setMounted] = useState(false)
+  const toggle = () => {
+    setMounted(true)
+    setOpen((v) => !v)
+  }
   return (
-    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800">
+    <div className="overflow-hidden rounded-xl border border-border bg-card">
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between rounded-xl px-4 py-2.5 text-left text-sm font-medium text-zinc-700 hover:bg-zinc-50 dark:text-zinc-200 dark:hover:bg-zinc-800/50"
+        onClick={toggle}
+        className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-sm font-medium text-foreground/90 transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
-        {title}
-        <span className="text-zinc-400">{open ? '收起' : '展开'}</span>
+        <span>{title}</span>
+        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-normal text-muted-foreground">
+          {open ? '收起' : '展开'}
+          <ChevronDown
+            className={`h-4 w-4 transition-transform duration-200 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
+            aria-hidden
+          />
+        </span>
       </button>
-      {open && <div className="border-t border-zinc-200 px-3 py-3 dark:border-zinc-800">{children}</div>}
+      <Collapse open={open}>{mounted && <div className="border-t border-border px-3 py-3">{children}</div>}</Collapse>
     </div>
   )
 }

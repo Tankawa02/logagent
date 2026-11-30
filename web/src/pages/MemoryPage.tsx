@@ -16,6 +16,7 @@ import { formatDay } from '../lib/day'
 import { Button, ErrorBox, ListSkeleton, Spinner } from '../components/ui'
 import { PageScaffold } from '../components/TopBar'
 import { api } from '../lib/api'
+import { MOD } from '../lib/shortcuts'
 import type { MemoryIndex, MemoryItem, MemoryKind, MemorySaveResult } from '../lib/types'
 
 const GLOBAL = '__global__'
@@ -135,7 +136,7 @@ function MemoryComposer({ index }: { index: MemoryIndex }) {
           </div>
 
           <div className="ml-auto flex items-center gap-2">
-            <span className="hidden text-xs text-muted-foreground sm:inline">⌘ + Enter</span>
+            <span className="hidden text-xs text-muted-foreground sm:inline">{MOD} + Enter</span>
             <Button type="submit" variant="primary" disabled={!text.trim() || save.isPending}>
               {save.isPending && <Spinner className="size-3" />}
               保存
@@ -176,7 +177,23 @@ function MemoryRow({ memory }: { memory: MemoryItem }) {
     mutationFn: () => api.deleteMemory(memory.id),
     onSuccess: () => {
       refresh()
-      toast('已删除这条记忆')
+      toast('已删除这条记忆', {
+        tone: 'info',
+        action: {
+          label: '撤销',
+          onClick: () => {
+            void api
+              .addMemory({ text: memory.text, kind: memory.kind, project: memory.project, force: true })
+              .then(() => {
+                refresh()
+                toast('已恢复这条记忆')
+              })
+              .catch(() => {
+                toast('恢复失败，请重新添加', 'error')
+              })
+          },
+        },
+      })
     },
   })
 
@@ -340,7 +357,9 @@ function MemoryList({ index }: { index: MemoryIndex }) {
             aria-pressed={kind === t.id}
             onClick={() => setKind(t.id)}
             className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
-              kind === t.id ? 'bg-foreground font-medium text-background' : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+              kind === t.id
+                ? 'bg-brand-soft font-medium text-brand-strong ring-1 ring-inset ring-primary/25'
+                : 'text-muted-foreground hover:bg-accent hover:text-foreground'
             }`}
           >
             {t.label}

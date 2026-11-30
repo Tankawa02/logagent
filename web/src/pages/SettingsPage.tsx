@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, CircleAlert, Eye, EyeOff, Lock, PlugZap } from 'lucide-react'
-import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { isUnknownModel, ModelCombobox } from '../components/ModelCombobox'
 import { Badge, Button, ErrorBox, FormSkeleton, Spinner } from '../components/ui'
 import { PageScaffold } from '../components/TopBar'
@@ -74,23 +74,73 @@ export function SettingsPage() {
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings, staleTime: 0 })
   // 放在外层：保存后表单会按新数据重建，提示不能跟着丢
   const [savedAt, setSavedAt] = useState<number | null>(null)
+  const [activeSection, setActiveSection] = useState<string>(SECTIONS[0].id)
+  const navRef = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    if (!settings.data) return
+    let scroller: HTMLElement | null = navRef.current?.parentElement ?? null
+    while (scroller && scroller !== document.body) {
+      const overflowY = window.getComputedStyle(scroller).overflowY
+      if (overflowY === 'auto' || overflowY === 'scroll') break
+      scroller = scroller.parentElement
+    }
+    const target: HTMLElement | Window = scroller && scroller !== document.body ? scroller : window
+
+    let raf = 0
+    const sync = () => {
+      raf = 0
+      const top = target instanceof HTMLElement ? target.getBoundingClientRect().top : 0
+      if (target instanceof HTMLElement && target.scrollTop + target.clientHeight >= target.scrollHeight - 24) {
+        setActiveSection(SECTIONS[SECTIONS.length - 1].id)
+        return
+      }
+      let current: string = SECTIONS[0].id
+      for (const sec of SECTIONS) {
+        const el = document.getElementById(sec.id)
+        if (!el) continue
+        if (el.getBoundingClientRect().top - top <= 96) current = sec.id
+      }
+      setActiveSection(current)
+    }
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(sync)
+    }
+    sync()
+    target.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll, { passive: true })
+    return () => {
+      if (raf) cancelAnimationFrame(raf)
+      target.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+    }
+  }, [settings.data])
 
   return (
     <PageScaffold title="设置" width="lg">
       <div className="grid gap-8 lg:grid-cols-[160px_minmax(0,1fr)]">
-        <nav aria-label="设置分区" className="hidden lg:block">
+        <nav ref={navRef} aria-label="设置分区" className="hidden lg:block">
           <ul className="sticky top-0 space-y-0.5">
-            {SECTIONS.map((sec) => (
-              <li key={sec.id}>
-                <button
-                  type="button"
-                  onClick={() => document.getElementById(sec.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                  className="w-full rounded-md px-2.5 py-1.5 text-left text-[13px] text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
-                >
-                  {sec.label}
-                </button>
-              </li>
-            ))}
+            {SECTIONS.map((sec) => {
+              const active = activeSection === sec.id
+              return (
+                <li key={sec.id}>
+                  <button
+                    type="button"
+                    aria-current={active ? 'location' : undefined}
+                    onClick={() => {
+                      setActiveSection(sec.id)
+                      document.getElementById(sec.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    }}
+                    className={`w-full rounded-md px-2.5 py-1.5 text-left text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
+                      active ? 'bg-brand-soft font-medium text-brand-strong' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    }`}
+                  >
+                    {sec.label}
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         </nav>
         <div className="min-w-0">

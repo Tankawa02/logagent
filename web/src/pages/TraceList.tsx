@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ArrowDownUp, Check, ChevronDown, Clock, Coins, Hash, MessagesSquare, Plus, Search, Wrench, X } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../components/Menu'
 import { TopBar, TopBarTitle } from '../components/TopBar'
 import { STATUS_STYLE, TraceStatusBadge } from '../components/TraceStatusBadge'
@@ -225,111 +225,140 @@ const TH = 'whitespace-nowrap px-3 py-2.5 text-left text-xs font-medium text-mut
 
 function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: number }) {
   const navigate = useNavigate()
+  const scroller = useRef<HTMLDivElement>(null)
+  const [fade, setFade] = useState({ left: false, right: false })
+
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    const update = () => {
+      const left = el.scrollLeft > 2
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2
+      setFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }))
+    }
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
+    observer?.observe(el)
+    return () => {
+      el.removeEventListener('scroll', update)
+      observer?.disconnect()
+    }
+  }, [items.length])
+
   return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-card">
-      <table className="w-full min-w-[720px] border-collapse text-sm">
-        <thead className="border-b border-border bg-muted/40">
-          <tr>
-            <th scope="col" className={`${TH} pl-4`}>
-              状态
-            </th>
-            <th scope="col" className={TH}>
-              问题
-            </th>
-            <th scope="col" className={TH}>
-              模型
-            </th>
-            <th scope="col" className={TH}>
-              耗时
-            </th>
-            <th scope="col" className={`${TH} text-right`}>
-              Token
-            </th>
-            <th scope="col" className={`${TH} text-right`}>
-              工具
-            </th>
-            <th scope="col" className={`${TH} pr-4 text-right`}>
-              时间
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {items.map((item) => {
-            const style = STATUS_STYLE[item.status] ?? STATUS_STYLE.ok
-            const to = { to: '/trace/$name/$turn', params: { name: item.session, turn: String(item.turn) } } as const
-            return (
-              <tr
-                key={`${item.session}-${item.turn}`}
-                onClick={(e) => {
-                  if ((e.target as HTMLElement).closest('a')) return
-                  void navigate(to)
-                }}
-                className="cursor-pointer transition-colors hover:bg-accent/60"
-              >
-                <td className="py-3 pl-4 pr-3 align-middle">
-                  <TraceStatusBadge status={item.status} />
-                </td>
-                <td className="w-full max-w-0 px-3 py-3 align-middle">
-                  <Link
-                    {...to}
-                    className="block truncate font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {item.question || '（无问题文本）'}
-                  </Link>
-                  <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                    {item.title || item.session} · 第 {item.turn} 轮{item.legacy ? ' · 旧版记录' : ''}
-                  </span>
-                </td>
-                <td className="whitespace-nowrap px-3 py-3 align-middle font-mono text-xs text-muted-foreground" title={item.model}>
-                  {shortModel(item.model)}
-                </td>
-                <td className="px-3 py-3 align-middle">
-                  <div className="flex items-center gap-2.5">
-                    <span className="h-1.5 w-12 shrink-0 rounded-full bg-muted" aria-hidden>
-                      {item.elapsed_seconds != null && (
-                        <span
-                          className={`block h-full rounded-full ${style.bar}`}
-                          style={{ width: `${Math.max(4, (item.elapsed_seconds / maxSeconds) * 100)}%` }}
-                        />
-                      )}
-                    </span>
-                    <span
-                      className="w-14 text-right tabular-nums text-foreground"
-                      title={item.elapsed_seconds == null ? '未记录耗时' : undefined}
+    <div className="relative overflow-hidden rounded-xl border border-border bg-card">
+      <div ref={scroller} className="overflow-x-auto">
+        <table className="w-full min-w-[680px] border-collapse text-sm">
+          <thead className="border-b border-border bg-muted/40">
+            <tr>
+              <th scope="col" className={`${TH} pl-4`}>
+                状态
+              </th>
+              <th scope="col" className={TH}>
+                问题
+              </th>
+              <th scope="col" className={TH}>
+                模型
+              </th>
+              <th scope="col" className={TH}>
+                耗时
+              </th>
+              <th scope="col" className={`${TH} text-right`}>
+                Token
+              </th>
+              <th scope="col" className={`${TH} text-right`}>
+                工具
+              </th>
+              <th scope="col" className={`${TH} pr-4 text-right`}>
+                时间
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {items.map((item) => {
+              const style = STATUS_STYLE[item.status] ?? STATUS_STYLE.ok
+              const to = { to: '/trace/$name/$turn', params: { name: item.session, turn: String(item.turn) } } as const
+              return (
+                <tr
+                  key={`${item.session}-${item.turn}`}
+                  onClick={(e) => {
+                    if ((e.target as HTMLElement).closest('a')) return
+                    void navigate(to)
+                  }}
+                  className="cursor-pointer transition-colors hover:bg-accent/60"
+                >
+                  <td className="py-3 pl-4 pr-3 align-middle">
+                    <TraceStatusBadge status={item.status} />
+                  </td>
+                  <td className="w-full max-w-0 px-3 py-3 align-middle">
+                    <Link
+                      {...to}
+                      className="block truncate font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      {item.elapsed_seconds == null ? '—' : formatDuration(item.elapsed_seconds)}
+                      {item.question || '（无问题文本）'}
+                    </Link>
+                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                      {item.title || item.session} · 第 {item.turn} 轮{item.legacy ? ' · 旧版记录' : ''}
                     </span>
-                  </div>
-                </td>
-                <td
-                  className="whitespace-nowrap px-3 py-3 text-right align-middle tabular-nums text-foreground"
-                  title={item.usage ? 'tokens' : '未记录用量'}
-                >
-                  {item.usage ? formatTokens(item.usage.total) : '—'}
-                </td>
-                <td
-                  className="whitespace-nowrap px-3 py-3 text-right align-middle tabular-nums text-foreground"
-                  title={
-                    item.failed_tools ? `工具调用 ${item.tool_count} 次，${item.failed_tools} 次失败` : `工具调用 ${item.tool_count} 次`
-                  }
-                >
-                  {item.tool_count}
-                  {item.failed_tools > 0 && <span className="ml-1 text-xs text-red-600 dark:text-red-400">{item.failed_tools} 失败</span>}
-                  {item.incomplete_tools > 0 && (
-                    <span className="ml-1 text-xs text-amber-600 dark:text-amber-400">{item.incomplete_tools} 未完成</span>
-                  )}
-                </td>
-                <td
-                  className="whitespace-nowrap py-3 pl-3 pr-4 text-right align-middle text-xs tabular-nums text-muted-foreground"
-                  title={formatGenerated(item.generated_at)}
-                >
-                  {formatDayTime(item.generated_at)}
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-3 align-middle font-mono text-xs text-muted-foreground" title={item.model}>
+                    {shortModel(item.model)}
+                  </td>
+                  <td className="px-3 py-3 align-middle">
+                    <div className="flex items-center gap-2.5">
+                      <span className="h-1.5 w-12 shrink-0 rounded-full bg-muted" aria-hidden>
+                        {item.elapsed_seconds != null && (
+                          <span
+                            className={`block h-full rounded-full ${style.bar}`}
+                            style={{ width: `${Math.max(4, (item.elapsed_seconds / maxSeconds) * 100)}%` }}
+                          />
+                        )}
+                      </span>
+                      <span
+                        className="w-14 text-right tabular-nums text-foreground"
+                        title={item.elapsed_seconds == null ? '未记录耗时' : undefined}
+                      >
+                        {item.elapsed_seconds == null ? '—' : formatDuration(item.elapsed_seconds)}
+                      </span>
+                    </div>
+                  </td>
+                  <td
+                    className="whitespace-nowrap px-3 py-3 text-right align-middle tabular-nums text-foreground"
+                    title={item.usage ? 'tokens' : '未记录用量'}
+                  >
+                    {item.usage ? formatTokens(item.usage.total) : '—'}
+                  </td>
+                  <td
+                    className="whitespace-nowrap px-3 py-3 text-right align-middle tabular-nums text-foreground"
+                    title={
+                      item.failed_tools ? `工具调用 ${item.tool_count} 次，${item.failed_tools} 次失败` : `工具调用 ${item.tool_count} 次`
+                    }
+                  >
+                    {item.tool_count}
+                    {item.failed_tools > 0 && <span className="ml-1 text-xs text-red-600 dark:text-red-400">{item.failed_tools} 失败</span>}
+                    {item.incomplete_tools > 0 && (
+                      <span className="ml-1 text-xs text-amber-600 dark:text-amber-400">{item.incomplete_tools} 未完成</span>
+                    )}
+                  </td>
+                  <td
+                    className="whitespace-nowrap py-3 pl-3 pr-4 text-right align-middle text-xs tabular-nums text-muted-foreground"
+                    title={formatGenerated(item.generated_at)}
+                  >
+                    {formatDayTime(item.generated_at)}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      {fade.left && (
+        <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-card to-transparent" />
+      )}
+      {fade.right && (
+        <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-card to-transparent" />
+      )}
     </div>
   )
 }
@@ -483,7 +512,7 @@ export function TraceList({ session }: { session?: string }) {
                 />
               </div>
 
-              <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+              <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_18rem]">
                 <div className="min-w-0 space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <div role="tablist" aria-label="按状态筛选" className="inline-flex items-center rounded-lg bg-muted p-0.5">
@@ -581,7 +610,7 @@ export function TraceList({ session }: { session?: string }) {
                     </p>
                   )}
                 </div>
-                <aside className="grid content-start gap-4 sm:grid-cols-2 lg:grid-cols-1">
+                <aside className="grid content-start gap-4 sm:grid-cols-2 2xl:grid-cols-1">
                   <ModelBreakdown items={items} />
                   <ToolRanking items={items} />
                 </aside>

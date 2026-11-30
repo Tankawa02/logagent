@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { MessageSquarePlus, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { api, scopeKey, type Scope } from '../lib/api'
-import { baseName, formatRange, stampParts } from '../lib/format'
+import { baseName, formatRange, formatWidth, stampParts } from '../lib/format'
 import { bucketAt } from '../lib/time-jump'
 import type { Bucket, SourceTarget, Timeline } from '../lib/types'
 import { Select } from './Select'
@@ -71,15 +71,14 @@ export function TimelinePane({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b border-zinc-100 px-4 py-2.5 dark:border-zinc-800">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
         {data && (
-          <span className="text-xs text-zinc-500">
-            共 {data.totals.events.toLocaleString()} 条 · <span className="text-red-600 dark:text-red-400">ERROR {data.totals.error}</span>{' '}
-            · WARN {data.totals.warn} · {data.timezone}
+          <span className="text-xs tabular-nums text-muted-foreground">
+            每格 {formatWidth(data.bucket_seconds)} · 时区 {data.timezone}
           </span>
         )}
         {timeline.isFetching && <Spinner />}
-        <div className="ml-auto flex items-center gap-1.5 text-xs text-zinc-500">
+        <div className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
           <label htmlFor="timeline-buckets">精度</label>
           <Select
             id="timeline-buckets"
