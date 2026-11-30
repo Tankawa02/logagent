@@ -62,6 +62,8 @@ _KEYS: dict[str, str | None] = {
     # 日志解析相关，不走命令行参数，由 apply_log_settings 生效
     "log_formats": None,
     "app_packages": None,
+    # 通用 MCP 客户端配置：[mcp] / [mcp.servers.<name>]，见 mcp_config.py
+    "mcp": None,
 }
 # 这些键有对应的环境变量：环境变量已设置时以环境变量为准
 _ENV_OVERRIDES = {
@@ -161,6 +163,12 @@ def _read(path: Path, config: LoadedConfig) -> None:
             continue
         if name == "pricing":  # [pricing."模型名"] 价格表：按模型名合并，后读的文件覆盖同名模型
             config.shared["pricing"] = {**config.shared.get("pricing", {}), **section}
+            continue
+        if name == "mcp":  # [mcp] / [mcp.servers.<name>]：按服务名合并，后读的文件覆盖同名服务
+            from .mcp_config import merge_mcp_sections, parse_mcp_section
+
+            parsed_mcp = parse_mcp_section(section, path, config.warnings)
+            config.shared["mcp"] = merge_mcp_sections(config.shared.get("mcp"), parsed_mcp)
             continue
         if name not in COMMANDS:
             config.warnings.append(f"{path}: 忽略不认识的配置段 [{name}]")
