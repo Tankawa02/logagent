@@ -9,6 +9,7 @@ from typing import Any
 
 from deepagents import create_deep_agent
 from langchain.agents.middleware import AgentMiddleware, ModelFallbackMiddleware
+from langchain_core.messages import SystemMessage
 
 from .budget import BudgetMiddleware, TokenBudget
 from .dedupe import DuplicateCallMiddleware
@@ -94,6 +95,28 @@ class _HarnessOverrides(AgentMiddleware):
                 tool = _with_description(tool, self.task_description)
             tools.append(tool)
         return request.override(tools=tools)
+
+    def wrap_model_call(self, request, handler):
+        return handler(self._patch(request))
+
+    async def awrap_model_call(self, request, handler):
+        return await handler(self._patch(request))
+
+
+class McpPromptMiddleware(AgentMiddleware):
+    """每次模型调用前把已连接 MCP 服务的清单与使用约束追加到系统提示词末尾。"""
+
+    def __init__(self, mcp: Any) -> None:
+        super().__init__()
+        self.mcp = mcp
+
+    def _patch(self, request):
+        section = self.mcp.prompt_section() if self.mcp is not None else ""
+        if not section:
+            return request
+        blocks: list[Any] = list(request.system_message.content_blocks) if request.system_message else []
+        blocks.append({"type": "text", "text": f"\n\n{section}" if blocks else section})
+        return request.override(system_message=SystemMessage(content_blocks=blocks))
 
     def wrap_model_call(self, request, handler):
         return handler(self._patch(request))
@@ -207,7 +230,7 @@ def _subagent_lines(subagents: list[dict]) -> str:
     return "\n".join(f"- {s['name']}: {s['description']}" for s in subagents)
 
 
-def _subagents(tools: list) -> list[dict]:
+def _subagents(tools: list, mcp_tools: Sequence[Any] = ()) -> list[dict]:
     by_name = {t.name: t for t in tools}
 
     def pick(names: tuple[str, ...]) -> list:
@@ -222,6 +245,11 @@ def _subagents(tools: list) -> list[dict]:
             "middleware": [_HarnessOverrides()],
         }
 
+    general_desc = (
+        "同时需要查日志、外部 MCP 数据和读源码的独立子问题，原样返回关键日志行、远程摘录、代码片段与行号。"
+        if mcp_tools
+        else "同时需要查日志和读源码的独立子问题，原样返回关键日志行、代码片段与行号。"
+    )
     return [
         spec(
             "code-investigator",
@@ -239,8 +267,8 @@ def _subagents(tools: list) -> list[dict]:
         # 同名覆盖 deepagents 默认的 general-purpose 子代理，避免它带上跨盘符会出错的内置文件工具。
         spec(
             "general-purpose",
-            "同时需要查日志和读源码的独立子问题，原样返回关键日志行、代码片段与行号。",
-            list(tools),
+            general_desc,
+            [*tools, *mcp_tools],
         ),
     ]
 
@@ -292,6 +320,7 @@ def build_agent(
     fallback_models: Sequence[str] | None = None,
     structured: str | None = None,
     experience: ExperienceSession | None = None,
+    mcp: Any = None,
 ):
     """创建并返回一个配置好的日志分析 deep agent。
 
@@ -323,9 +352,11 @@ def build_agent(
     fallback_names = list(fallback_models) if fallback_models is not None else _env_models("LOG_AGENT_FALLBACK_MODELS")
     fallbacks = [_resolve_chat_model(name, base_url) for name in fallback_names if name and name != model]
     tools = as_langchain_tools()
-    subagents = _subagents(tools)
+    mcp_tools = list(getattr(mcp, "tools", ()) or ()) if mcp is not None else []
+    subagents = _subagents(tools, mcp_tools=mcp_tools)
     # 按"最后一条用户消息"区分每一轮 / 每次委派，主代理和各子代理共用一个实例也不会串
-    dedupe = DuplicateCallMiddleware(t.name for t in tools)
+    readonly_mcp = getattr(mcp, "readonly_tool_names", ()) if mcp is not None else ()
+    dedupe = DuplicateCallMiddleware([*(t.name for t in tools), *readonly_mcp])
     for spec in subagents:
         spec["middleware"] = [*spec["middleware"], dedupe]
     sub_model = None
@@ -350,7 +381,7 @@ def build_agent(
     if skills_middleware is not None:
         middleware.append(skills_middleware)
     # 记忆同样只给主代理：子代理拿不到 suggest_memory，也看不到记忆段，需要的背景由主代理写进 description。
-    main_tools = list(tools)
+    main_tools = [*tools, *mcp_tools]
     if memory is not None:
         middleware.append(MemoryPromptMiddleware(memory))
         if memory.suggests:
@@ -358,6 +389,8 @@ def build_agent(
     # 经验段放在记忆段之后：两者都是追加在系统提示词末尾、同一会话内不变的内容
     if experience is not None:
         middleware.append(ExperiencePromptMiddleware(experience))
+    if mcp is not None and mcp_tools:
+        middleware.append(McpPromptMiddleware(mcp))
     if budget is not None:
         middleware.append(BudgetMiddleware(budget))
     if fallbacks:
@@ -378,6 +411,7 @@ def build_agent(
     graph.log_agent_post = PostProcessor(post_model, mode, repair=repair, fallbacks=post_fallbacks)
     # 收尾时的经验复盘、开头的经验挑选都用同一组收尾模型（见 StreamRenderer.run、ExperienceSession._select）
     graph.log_agent_experience = experience
+    graph.log_agent_mcp = mcp
     if experience is not None and experience.selector is None:
         experience.selector = [m for m in (post_model, *post_fallbacks) if hasattr(m, "with_structured_output")] or None
     return graph

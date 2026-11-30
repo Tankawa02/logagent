@@ -133,6 +133,7 @@ class StreamRenderer:
         self.pending_note = ""
         self.tracker = SubagentTracker()
         self._input_count = 0
+        self._mcp_outputs: list[tuple[str, str]] = []
 
     # ---- 统计（主代理 + 子代理）--------------------------------------------
 
@@ -284,6 +285,8 @@ class StreamRenderer:
         ended = (None if incomplete else run.ended) or time.perf_counter()
         began = run.began
         raw = "" if incomplete else (str(error) if error else tool_output_text(run.output))
+        if run.name.startswith("mcp__") and not failed and not incomplete and raw:
+            self._mcp_outputs.append((run.name, raw))
         self.records.append(
             ToolRecord(
                 run.name, dict(run.args), summary, failed, round(max(0.0, ended - began), 3), subagent, run.note,
@@ -578,7 +581,12 @@ class StreamRenderer:
 
             self._on_phase("verifying")
             try:
-                result.evidence_check = check_analysis(result.analysis, self.linker.log_paths, self.linker.code_dirs)
+                result.evidence_check = check_analysis(
+                    result.analysis,
+                    self.linker.log_paths,
+                    self.linker.code_dirs,
+                    **({"mcp_outputs": self._mcp_outputs} if self._mcp_outputs else {}),
+                )
             except Exception as exc:
                 from .redact import redact_log
 
@@ -594,7 +602,11 @@ class StreamRenderer:
                 self._on_phase("repairing")
                 try:
                     analysis, check, repair, calls = post.repair(
-                        result.analysis, check, self.linker.log_paths, self.linker.code_dirs,
+                        result.analysis,
+                        check,
+                        self.linker.log_paths,
+                        self.linker.code_dirs,
+                        **({"mcp_outputs": self._mcp_outputs} if self._mcp_outputs else {}),
                     )
                 except Exception as exc:  # noqa: BLE001 — 修正失败保留原结果
                     repair, calls = {"adopted": False, "error": f"{type(exc).__name__}: {exc}"[:300]}, []

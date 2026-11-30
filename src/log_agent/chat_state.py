@@ -47,7 +47,7 @@ def legacy_last_turn(state: dict | None, model: str) -> dict | None:
     return payload
 
 
-def remove_log(paths: list[str], value: str) -> list[str]:
+def remove_log(paths: list[str], value: str, *, allow_empty: bool = False) -> list[str]:
     from pathlib import Path
 
     target = value.strip().strip('"').strip("'")
@@ -59,7 +59,7 @@ def remove_log(paths: list[str], value: str) -> list[str]:
         matches = [p for p in paths if Path(p).name == target]
     if len(matches) != 1:
         raise ValueError("没有唯一匹配的日志，请用 /sources 查看并输入完整路径。")
-    if len(paths) == 1:
+    if len(paths) == 1 and not allow_empty:
         raise ValueError("至少需要保留一份日志，请先 /add-log 再移除。")
     return [p for p in paths if p != matches[0]]
 

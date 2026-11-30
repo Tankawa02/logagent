@@ -12,7 +12,9 @@ from .term import console
 def _build_context_message(log_paths: list[str], code_paths: list[str], question: str, baseline=None) -> str:
     """把日志/源码路径和问题拼成给 agent 的首条消息。baseline 是 --baseline 解析出的 TimeWindow。"""
     lines: list[str] = []
-    if len(log_paths) == 1:
+    if not log_paths:
+        lines.append("（本次未提供本地日志文件，请直接通过已连接的 MCP 工具查询远程日志与排查信息。）")
+    elif len(log_paths) == 1:
         lines.append(f"日志文件路径：{log_paths[0]}")
     else:
         if len(log_paths) > 8:
@@ -86,6 +88,7 @@ def _base_rows(
     model: str,
     base_url: str | None,
     skill_sources=(),
+    mcp=None,
 ) -> list[tuple[str, Text | str]]:
     from . import redact
     from .logfile import open_log
@@ -93,17 +96,20 @@ def _base_rows(
 
     # 面板边框、内边距、标签列约占 16 列，再给编码标签留 12 列
     width = max(30, console.width - 16)
-    log_value = Text()
-    for i, path in enumerate(log_paths):
-        if i:
-            log_value.append("\n")
-        log_value.append(display_path(path, width - 12))
-        try:
-            meta = open_log(path)
-            tags = [meta.encoding] + (["gzip"] if meta.gz else [])
-            log_value.append(f"  {' · '.join(tags)}", style="muted")
-        except OSError:
-            pass
+    if log_paths:
+        log_value = Text()
+        for i, path in enumerate(log_paths):
+            if i:
+                log_value.append("\n")
+            log_value.append(display_path(path, width - 12))
+            try:
+                meta = open_log(path)
+                tags = [meta.encoding] + (["gzip"] if meta.gz else [])
+                log_value.append(f"  {' · '.join(tags)}", style="muted")
+            except OSError:
+                pass
+    else:
+        log_value = Text("（无本地日志，使用 MCP 数据源）" if mcp is not None else "（无）", style="muted")
 
     code_value = (
         Text("\n".join(display_path(p, width) for p in code_paths)) if code_paths else Text("（无）", style="muted")
@@ -115,6 +121,8 @@ def _base_rows(
     ]
     if base_url:
         rows.append(("接口", base_url))
+    if mcp is not None:
+        rows.append(("MCP", mcp.panel_summary()))
     if skill_sources:
         rows.append(("Skills", _skills_value(skill_sources)))
 
