@@ -501,7 +501,7 @@ def compare_windows(
 def read_log_chunk(path: str, start_line: int = 1, num_lines: int = 200) -> ToolOutput:
     """读取日志文件的指定行区间（带行号）。
 
-    日志通常很大，不要试图一次读完。单行超过 500 字会被截断。
+    日志通常很大，不要试图一次读完。单行超过 1000 字会被截断。
 
     Args:
         path: 日志文件路径。
@@ -541,8 +541,31 @@ class _SearchResult:
         self.saw_timestamp = False
 
 
+_REGEX_META = frozenset(r"\.^$*+?{}[]|()")
+
+
+def _literal_needle_bytes(log, pattern: str, literal: bool, ignore_case: bool) -> bytes | None:
+    """区分大小写的纯字面量搜索在字节流编码上可先做字节级预筛，跳过绝大多数不命中行的解码。"""
+    if not pattern or ignore_case or not log.byte_oriented or "\n" in pattern or "\r" in pattern:
+        return None
+    if not literal and any(ch in _REGEX_META for ch in pattern):
+        return None
+    encoding = "utf-8" if log.encoding == "utf-8-sig" else log.encoding
+    try:
+        return pattern.encode(encoding)
+    except (UnicodeEncodeError, LookupError):
+        return None
+
+
 def _scan_search(
-    log, compiled: re.Pattern[str], context: int, start_line: int, end_line: int, max_results: int, window: TimeWindow
+    log,
+    compiled: re.Pattern[str],
+    context: int,
+    start_line: int,
+    end_line: int,
+    max_results: int,
+    window: TimeWindow,
+    needle_bytes: bytes | None = None,
 ) -> _SearchResult:
     result = _SearchResult()
     out = result.lines
@@ -550,7 +573,12 @@ def _scan_search(
     before: deque[tuple[int, str]] = deque(maxlen=context or 1)
     after_left = 0
     last_printed = 0
-    for lineno, text in log.iter_lines(start_line):
+    lines_iter = (
+        log.iter_lines_matching(start_line, needle_bytes)
+        if (needle_bytes is not None and not window and not context)
+        else log.iter_lines(start_line)
+    )
+    for lineno, text in lines_iter:
         if end_line and lineno > end_line:
             break
         if window and not tracker.accept(text):
@@ -622,16 +650,18 @@ def search_logs(
     if error:
         return error
     compiled, note = _compile(pattern, regex, ignore_case)
+    literal = not regex or bool(note)
+    needle_bytes = _literal_needle_bytes(log, pattern, literal, ignore_case)
     context = max(0, min(int(context), MAX_CONTEXT_LINES))
     max_results = max(1, min(int(max_results), MAX_SEARCH_RESULTS))
     start_line = max(1, int(start_line))
     end_line = int(end_line or 0)
 
     try:
-        found = _scan_search(log, compiled, context, start_line, end_line, max_results, window)
+        found = _scan_search(log, compiled, context, start_line, end_line, max_results, window, needle_bytes)
         if window and not found.saw_timestamp:
             window, note = TimeWindow(), note + NO_TIMESTAMP_NOTE
-            found = _scan_search(log, compiled, context, start_line, end_line, max_results, window)
+            found = _scan_search(log, compiled, context, start_line, end_line, max_results, window, needle_bytes)
     except OSError as exc:
         return _err(f"搜索失败: {exc}")
 
@@ -956,7 +986,9 @@ def _grep_with_rg(base: Path, compiled_src: str, literal: bool, ignore_case: boo
         return None
     args = [
         rg, "--no-heading", "--line-number", "--color", "never", "--no-messages",
+        "--hidden", "--no-ignore",
         "--sort", "path", "--max-filesize", "5M", "--max-columns", str(MAX_LINE_CHARS + 50),
+        "--max-columns-preview",
     ]
     if literal:
         args.append("--fixed-strings")

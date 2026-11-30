@@ -11,8 +11,12 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, timezone, tzinfo
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .logformat import UNPARSED, custom_formats, line_record, match_custom, maybe_wrapped, unwrap
@@ -46,6 +50,9 @@ _TIME_FORMATS: list[tuple[str, timedelta]] = [
 BOUND_EXAMPLES = "2026-06-09 14:00、2026-06-09T14:00:30、2026-06-09 或 14:00"
 
 _default_timezone: tzinfo = UTC
+_UNSET: Any = object()
+_timezone_ctx: ContextVar[Any] = ContextVar("log_agent_timezone", default=_UNSET)
+_window_ctx: ContextVar[Any] = ContextVar("log_agent_window", default=_UNSET)
 
 
 def parse_timezone(value: str) -> tzinfo:
@@ -71,12 +78,23 @@ def set_default_timezone(value: str = "UTC") -> None:
 
 
 def default_timezone() -> tzinfo:
-    return _default_timezone
+    value = _timezone_ctx.get()
+    return _default_timezone if value is _UNSET else value
+
+
+@contextmanager
+def override_timezone(value: str = "UTC") -> Iterator[tzinfo]:
+    tz = parse_timezone(value)
+    token = _timezone_ctx.set(tz)
+    try:
+        yield tz
+    finally:
+        _timezone_ctx.reset(token)
 
 
 def utc_stamp(value: datetime) -> datetime:
     """无偏移时间按配置解释；比较和排序始终使用 UTC。"""
-    return (value if value.tzinfo is not None else value.replace(tzinfo=_default_timezone)).astimezone(UTC)
+    return (value if value.tzinfo is not None else value.replace(tzinfo=default_timezone())).astimezone(UTC)
 
 
 def _micro(frac: str | None) -> int:
@@ -101,7 +119,7 @@ _JSON_TS_KEYS = ("timestamp", "@timestamp", "time", "ts", "@t", "t", "datetime",
 
 
 def _now() -> datetime:
-    return datetime.now(_default_timezone)
+    return datetime.now(default_timezone())
 
 
 def _infer_year(month: int, day: int) -> int:
@@ -333,7 +351,7 @@ def parse_bound(text: str, *, upper: bool) -> Bound:
 
 def _as_time(value: Stamp) -> time:
     if isinstance(value, datetime):
-        return value.astimezone(_default_timezone).time() if value.tzinfo is not None else value.time()
+        return value.astimezone(default_timezone()).time() if value.tzinfo is not None else value.time()
     return value
 
 
@@ -416,7 +434,18 @@ def set_default_window(since: str | None, until: str | None) -> TimeWindow:
 
 
 def default_window() -> TimeWindow:
-    return _default_window
+    value = _window_ctx.get()
+    return _default_window if value is _UNSET else value
+
+
+@contextmanager
+def override_window(since: str | None, until: str | None) -> Iterator[TimeWindow]:
+    window = parse_window(since, until)
+    token = _window_ctx.set(window)
+    try:
+        yield window
+    finally:
+        _window_ctx.reset(token)
 
 
 def reset_default_window() -> None:

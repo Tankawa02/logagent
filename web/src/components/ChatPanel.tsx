@@ -24,6 +24,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ClipboardEvent,
   type DragEvent,
   type FormEvent,
@@ -87,6 +88,55 @@ function historyMessages(turns: TurnBrief[]): UIMessage[] {
   ])
 }
 
+interface DraftStore {
+  subscribe: (listener: () => void) => () => void
+  get: () => string
+  apply: (reset: boolean, delta: string) => void
+  reset: () => void
+}
+
+/** 流式草稿（工具调用前的思考/旁白）独立订阅，避免每个 delta 触发整棵 ChatPanel 重渲染 */
+function createDraftStore(): DraftStore {
+  let value = ''
+  const listeners = new Set<() => void>()
+  const emit = () => {
+    for (const listener of listeners) listener()
+  }
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    get: () => value,
+    apply: (reset, delta) => {
+      const next = reset ? '' : value + delta
+      if (next === value) return
+      value = next
+      emit()
+    },
+    reset: () => {
+      if (!value) return
+      value = ''
+      emit()
+    },
+  }
+}
+
+const LiveActivity = memo(function LiveActivity({
+  tools,
+  draftStore,
+  running,
+  answering,
+}: {
+  tools: ToolActivity[]
+  draftStore: DraftStore
+  running: boolean
+  answering: boolean
+}) {
+  const draft = useSyncExternalStore(draftStore.subscribe, draftStore.get, draftStore.get)
+  return <ActivityTimeline tools={tools} draft={running ? draft : ''} running={running} answering={answering} />
+})
+
 export function ChatPanel({
   session,
   turns,
@@ -106,7 +156,7 @@ export function ChatPanel({
   onOpen: (target: SourceTarget) => void
 }) {
   const [tools, setTools] = useState<ToolActivity[]>([])
-  const [draft, setDraft] = useState('')
+  const draftStore = useMemo(() => createDraftStore(), [])
   const [serverError, setServerError] = useState<string | null>(null)
   const [input, setInput] = useState('')
   const [savedTurn, setSavedTurn] = useState<number | null>(null)
@@ -165,7 +215,7 @@ export function ChatPanel({
     onCustomEvent: (name, value) => {
       const data = (value ?? {}) as Record<string, any>
       if (name === 'log_agent.draft') {
-        setDraft((current) => (data.reset ? '' : current + (data.delta ?? '')))
+        draftStore.apply(Boolean(data.reset), String(data.delta ?? ''))
       } else if (name === 'log_agent.tool_start') {
         setTools((list) => [
           ...list,
@@ -207,7 +257,7 @@ export function ChatPanel({
       return true
     }
     setTools([])
-    setDraft('')
+    draftStore.reset()
     setPhase(null)
     setServerError(null)
     setSavedTurn(null)
@@ -281,7 +331,7 @@ export function ChatPanel({
     if (resumeQuestion === null) return
     const timer = setTimeout(() => {
       setTools([])
-      setDraft('')
+      draftStore.reset()
       setPhase(null)
       setServerError(null)
       setSavedTurn(null)
@@ -357,14 +407,7 @@ export function ChatPanel({
     return () => clearTimeout(timer)
   }, [session]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const { atBottom, scrollToBottom } = useStickToBottom(scroller, [
-    messages,
-    tools.length,
-    draft,
-    isLoading,
-    phase,
-    memory.data?.pending.length,
-  ])
+  const { atBottom, scrollToBottom } = useStickToBottom(scroller, [messages, tools.length, isLoading, phase, memory.data?.pending.length])
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -427,24 +470,39 @@ export function ChatPanel({
   const followUps = useMemo(() => followUpsFor(latestPayload.data), [latestPayload.data])
 
   const toggleRetry = useCallback(() => setRetrying((v) => !v), [])
-  const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant')
-  const lastUserIndex = messages.map((m) => m.role).lastIndexOf('user')
-  const questions = messages
-    .filter((m) => m.role === 'user')
-    .map((m) =>
-      m.parts
-        .map((p) => (p.type === 'text' ? p.content : ''))
-        .join('')
-        .trim(),
-    )
-    .filter(Boolean)
-  const lastQuestion = questions.at(-1) ?? ''
+  const { lastAssistant, lastUserIndex, questions, lastQuestion, answering } = useMemo(() => {
+    let assistant: UIMessage | undefined
+    let assistantIndex = -1
+    let userIndex = -1
+    const qs: string[] = []
+    for (let i = 0; i < messages.length; i++) {
+      const m = messages[i]
+      if (m.role === 'assistant') {
+        assistant = m
+        assistantIndex = i
+      } else if (m.role === 'user') {
+        userIndex = i
+        const text = m.parts
+          .map((p) => (p.type === 'text' ? p.content : ''))
+          .join('')
+          .trim()
+        if (text) qs.push(text)
+      }
+    }
+    const isAnswering =
+      isLoading &&
+      assistant !== undefined &&
+      assistantIndex > userIndex &&
+      assistant.parts.some((p) => p.type === 'text' && p.content.trim() !== '')
+    return {
+      lastAssistant: assistant,
+      lastUserIndex: userIndex,
+      questions: qs,
+      lastQuestion: qs.at(-1) ?? '',
+      answering: isAnswering,
+    }
+  }, [messages, isLoading])
   const showActivity = isLoading || tools.length > 0
-  const answering =
-    isLoading &&
-    lastAssistant !== undefined &&
-    messages.indexOf(lastAssistant) > lastUserIndex &&
-    lastAssistant.parts.some((p) => p.type === 'text' && p.content.trim() !== '')
 
   return (
     <div ref={root} className="flex h-full min-h-0 flex-col">
@@ -493,7 +551,7 @@ export function ChatPanel({
                 return [
                   node,
                   <div key="activity" className="mt-6">
-                    <ActivityTimeline tools={tools} draft={isLoading ? draft : ''} running={isLoading} answering={answering} />
+                    <LiveActivity tools={tools} draftStore={draftStore} running={isLoading} answering={answering} />
                   </div>,
                 ]
               }

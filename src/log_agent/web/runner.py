@@ -11,8 +11,8 @@
 工具调用故意不用 TOOL_CALL_* 事件：那会让 TanStack AI 认为是待客户端续接的工具调用并自动再发一次请求，
 而这些工具在服务端已经执行完了。
 
-终端渲染（rich Live）照常运行，但期间把共享 console 设成 quiet，不往 serve 的终端里刷屏。
-analyze / chat 依赖的全局设置（时区、时间窗口、编码、脱敏）按会话设置应用，所以同一进程同时只跑一轮。
+不需要启动终端渲染（rich Live 刷新线程），直接以静默模式运行 StreamRenderer，不会往 serve 的终端里刷屏。
+时区、时间窗口、编码、脱敏与访问范围通过 ContextVar 按会话隔离，同一会话串行，不同会话可并发分析。
 """
 
 from __future__ import annotations
@@ -23,18 +23,37 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from ..db import connect_db
 from ..render import StreamRenderer
 from ..sessions import SessionInfo, SessionStore
 
 Emit = Callable[[dict[str, Any]], None]
 AgentFactory = Callable[..., Any]
 
-# 同一进程同时只允许一轮分析：工具依赖进程级的时区 / 时间窗口 / 编码设置
-TURN_LOCK = threading.Lock()
+# 按会话串行：同一会话内同时只跑一轮（保护同一 thread_id 的 checkpoint 顺序），
+# 不同会话通过 ContextVar 隔离各自的时区 / 时间窗口 / 编码 / 脱敏 / 访问范围，允许并发执行。
+_SESSION_LOCKS_GUARD = threading.Lock()
+_SESSION_LOCKS: dict[str, threading.Lock] = {}
+
+
+def session_lock(name: str) -> threading.Lock:
+    with _SESSION_LOCKS_GUARD:
+        lock = _SESSION_LOCKS.get(name)
+        if lock is None:
+            lock = _SESSION_LOCKS[name] = threading.Lock()
+        return lock
+
+
+def discard_session_lock(name: str) -> None:
+    with _SESSION_LOCKS_GUARD:
+        lock = _SESSION_LOCKS.get(name)
+        if lock is not None and not lock.locked():
+            _SESSION_LOCKS.pop(name, None)
 
 
 class TurnCancelled(KeyboardInterrupt):
@@ -255,7 +274,7 @@ class _TextTap:
 class WebStreamRenderer(StreamRenderer):
     def __init__(self, emit: Emit, cancelled: threading.Event, *, linker=None, budget=None,
                  redact_owner: bool = True) -> None:
-        super().__init__(verbose=False, linker=linker, budget=budget)
+        super().__init__(verbose=False, linker=linker, budget=budget, silent=True)
         from .app import _redacted_copy
 
         self.emit = lambda event: emit(_redacted_copy(event, redact_owner))
@@ -328,17 +347,6 @@ class WebStreamRenderer(StreamRenderer):
             self.message_open = False
 
 
-def _apply_session_settings(settings: dict[str, Any], no_redact: bool) -> None:
-    from .. import redact
-    from ..logfile import set_forced_encoding
-    from ..timefilter import set_default_timezone, set_default_window
-
-    set_default_timezone(settings.get("timezone") or "UTC")
-    set_forced_encoding(settings.get("encoding") or None)
-    set_default_window(settings.get("since") or None, settings.get("until") or None)
-    redact.set_enabled(not no_redact)
-
-
 def session_no_redact(store: SessionStore, name: str) -> bool:
     """会话最初是否关闭了脱敏：chat 把它记在每轮快照的 settings 里，续问时沿用。"""
     last = store.last_turn(name) or {}
@@ -379,7 +387,7 @@ def run_turn(
     experience_path: Path | None = None,
     attachments: list[Any] | None = None,
 ) -> dict[str, Any] | None:
-    """执行一轮续问并存进会话；返回本轮报告快照。调用方负责持有 TURN_LOCK。"""
+    """执行一轮续问并存进会话；返回本轮报告快照。调用方负责持有该会话的 session_lock。"""
     from langgraph.checkpoint.sqlite import SqliteSaver
 
     from .. import logfile, redact, scope, timefilter
@@ -389,7 +397,6 @@ def run_turn(
     from ..compare import parse_range
     from ..experience import open_session as open_experience
     from ..export import build_payload
-    from ..term import console
     from .app import _redacted_copy
 
     settings = dict(info.settings)
@@ -398,111 +405,103 @@ def run_turn(
     def emit(event):
         original_emit(_redacted_copy(event, redact_owner))
 
-    saved_globals = (logfile._forced_encoding, timefilter._default_timezone,
-                     timefilter._default_window, redact.is_enabled())
-    saved_scope = scope.current_scope()
     emit(_event("RUN_STARTED", threadId=thread_id, runId=run_id))
-    conn = sqlite3.connect(str(db_path), check_same_thread=False)
-    quiet = console.quiet
+    conn = connect_db(db_path, check_same_thread=False)
     memory = None
     experience = None
     try:
         store = SessionStore(conn)
         no_redact = session_no_redact(store, info.name)
-        _apply_session_settings(settings, no_redact)
-        scope.set_scope(info.logs, info.code)
-        baseline = parse_range(settings["baseline"]) if settings.get("baseline") else None
-        budget = TokenBudget(parse_budget(str(settings["budget"]))) if settings.get("budget") else None
-        max_steps = int(settings.get("max_steps") or 120)
-        config = _run_config(max_steps, info.name)
+        with ExitStack() as stack:
+            stack.enter_context(timefilter.override_timezone(settings.get("timezone") or "UTC"))
+            stack.enter_context(logfile.override_forced_encoding(settings.get("encoding") or None))
+            stack.enter_context(timefilter.override_window(settings.get("since") or None, settings.get("until") or None))
+            stack.enter_context(redact.override_enabled(not no_redact))
+            stack.enter_context(scope.override_scope(info.logs, info.code))
 
-        memory = _open_memory(memory_path, memory_mode, info)
-        experience = open_experience(info.code, info.name, path=experience_path)
-        if experience is not None:
-            current = store.get(info.name)
-            experience.turn = (current.turns if current else info.turns) + 1
-        checkpointer = SqliteSaver(conn)
-        agent = agent_factory(model=info.model, checkpointer=checkpointer,
-                              base_url=settings.get("base_url") or base_url, budget=budget, memory=memory,
-                              experience=experience)
-        try:
-            first_turn = checkpointer.get(config) is None
-        except Exception:
-            first_turn = True
-        message = (_build_context_message(info.logs, info.code, question, baseline) if first_turn else question)
-        similar: list[dict[str, Any]] = []
-        if first_turn:
-            from ..cases import first_turn_hint
+            baseline = parse_range(settings["baseline"]) if settings.get("baseline") else None
+            budget = TokenBudget(parse_budget(str(settings["budget"]))) if settings.get("budget") else None
+            max_steps = int(settings.get("max_steps") or 120)
+            config = _run_config(max_steps, info.name)
 
-            hint, similar = first_turn_hint(conn, info.logs, info.code, info.name)
-            message += hint
-            if similar:
-                emit(custom("log_agent.similar_cases", {"cases": similar}))
-        # 会话中途在网页上改了来源 / 范围：和 CLI 的 source_note 一样，在下一条消息前告知模型
-        pending_note = settings.pop("pending_note", None)
-        if pending_note and not first_turn:
-            message = f"{pending_note}\n\n{message}"
-        if prefix:
-            message = f"{prefix}\n\n{message}"
-        from .attachments import build_content, describe
-
-        attachments = attachments or []
-        # 文本附件按上面已应用的会话脱敏设置处理；有图片时变成多模态内容块
-        content = build_content(message, attachments)
-
-        renderer = WebStreamRenderer(
-            original_emit, cancelled, linker=CitationLinker(info.logs, info.code, mode="off"), budget=budget,
-            redact_owner=redact_owner,
-        )
-        console.quiet = True
-        try:
-            result = renderer.run(agent, {"messages": [{"role": "user", "content": content}]}, config=config)
-        finally:
-            console.quiet = quiet
-        renderer.close_message()
-        renderer.phase("saving")
-        if memory is not None:
-            # 候选登记进记忆库；对话页收到事件后重新拉取本会话待确认的候选，直接在对话里请用户确认
+            memory = _open_memory(memory_path, memory_mode, info)
+            experience = open_experience(info.code, info.name, path=experience_path)
+            if experience is not None:
+                current = store.get(info.name)
+                experience.turn = (current.turns if current else info.turns) + 1
+            checkpointer = SqliteSaver(conn)
+            agent = agent_factory(model=info.model, checkpointer=checkpointer,
+                                  base_url=settings.get("base_url") or base_url, budget=budget, memory=memory,
+                                  experience=experience)
             try:
-                immediate = memory.finish_turn(question)
-                pending = len(memory.session_due())
-            except sqlite3.Error:
-                immediate, pending = [], 0
-            emit(custom("log_agent.memory", {"immediate": len(immediate), "pending": pending}))
+                first_turn = checkpointer.get(config) is None
+            except Exception:
+                first_turn = True
+            message = (_build_context_message(info.logs, info.code, question, baseline) if first_turn else question)
+            similar: list[dict[str, Any]] = []
+            if first_turn:
+                from ..cases import first_turn_hint
 
-        payload = build_payload(
-            result, question=question, logs=info.logs, code=info.code, model=info.model,
-            settings={**settings, "no_redact": no_redact},
-        )
-        if similar:
-            payload["similar_cases"] = similar
-        if attachments:
-            payload["attachments"] = describe(attachments)
-        store.record_turn(info.name, question, result.usage.get("total", 0), payload)
-        if pending_note:
-            latest = store.get(info.name)
-            if latest is not None and latest.settings.get("pending_note") == pending_note:
-                store.touch(info.name, latest.logs, latest.code, latest.model,
-                            {k: v for k, v in latest.settings.items() if k != "pending_note"})
-        updated = store.get(info.name)
-        emit(custom("log_agent.turn", {
-            "turn": updated.turns if updated else None,
-            "status": payload["status"],
-            "error": payload["error"],
-            "summary": payload["summary"],
-            "structured_status": payload["structured_status"],
-        }))
-        if result.error:
-            emit(_event("RUN_ERROR", threadId=thread_id, runId=run_id, message=result.error))
-        else:
-            emit(_event("RUN_FINISHED", threadId=thread_id, runId=run_id, finishReason="stop"))
-        return payload
+                hint, similar = first_turn_hint(conn, info.logs, info.code, info.name)
+                message += hint
+                if similar:
+                    emit(custom("log_agent.similar_cases", {"cases": similar}))
+            # 会话中途在网页上改了来源 / 范围：和 CLI 的 source_note 一样，在下一条消息前告知模型
+            pending_note = settings.pop("pending_note", None)
+            if pending_note and not first_turn:
+                message = f"{pending_note}\n\n{message}"
+            if prefix:
+                message = f"{prefix}\n\n{message}"
+            from .attachments import build_content, describe
+
+            attachments = attachments or []
+            # 文本附件按上面已应用的会话脱敏设置处理；有图片时变成多模态内容块
+            content = build_content(message, attachments)
+
+            renderer = WebStreamRenderer(
+                original_emit, cancelled, linker=CitationLinker(info.logs, info.code, mode="off"), budget=budget,
+                redact_owner=redact_owner,
+            )
+            result = renderer.run(agent, {"messages": [{"role": "user", "content": content}]}, config=config)
+            renderer.close_message()
+            renderer.phase("saving")
+            if memory is not None:
+                # 候选登记进记忆库；对话页收到事件后重新拉取本会话待确认的候选，直接在对话里请用户确认
+                try:
+                    immediate = memory.finish_turn(question)
+                    pending = len(memory.session_due())
+                except sqlite3.Error:
+                    immediate, pending = [], 0
+                emit(custom("log_agent.memory", {"immediate": len(immediate), "pending": pending}))
+
+            payload = build_payload(
+                result, question=question, logs=info.logs, code=info.code, model=info.model,
+                settings={**settings, "no_redact": no_redact},
+            )
+            if similar:
+                payload["similar_cases"] = similar
+            if attachments:
+                payload["attachments"] = describe(attachments)
+            store.record_turn(info.name, question, result.usage.get("total", 0), payload)
+            if pending_note:
+                latest = store.get(info.name)
+                if latest is not None and latest.settings.get("pending_note") == pending_note:
+                    store.touch(info.name, latest.logs, latest.code, latest.model,
+                                {k: v for k, v in latest.settings.items() if k != "pending_note"})
+            updated = store.get(info.name)
+            emit(custom("log_agent.turn", {
+                "turn": updated.turns if updated else None,
+                "status": payload["status"],
+                "error": payload["error"],
+                "summary": payload["summary"],
+                "structured_status": payload["structured_status"],
+            }))
+            if result.error:
+                emit(_event("RUN_ERROR", threadId=thread_id, runId=run_id, message=result.error))
+            else:
+                emit(_event("RUN_FINISHED", threadId=thread_id, runId=run_id, finishReason="stop"))
+            return payload
     finally:
-        (logfile._forced_encoding, timefilter._default_timezone,
-         timefilter._default_window, enabled) = saved_globals
-        redact.set_enabled(enabled)
-        scope.restore_scope(saved_scope)
-        console.quiet = quiet
         if memory is not None:
             memory.store.close()
         if experience is not None:

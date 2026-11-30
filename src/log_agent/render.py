@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 import warnings
+from contextlib import nullcontext
 from typing import Any
 
 from rich.console import Group, RenderableType
@@ -107,10 +108,12 @@ class StreamRenderer:
     - 上方永久区：完整 Markdown 块、已完成的工具行（verbose）。
     """
 
-    def __init__(self, verbose: bool, linker: CitationLinker | None = None, budget: Any = None) -> None:
+    def __init__(self, verbose: bool, linker: CitationLinker | None = None, budget: Any = None,
+                 *, silent: bool = False) -> None:
         self.verbose = verbose
         self.linker = linker
         self.budget = budget
+        self.silent = silent
         self.summary: tuple[str, str] | None = None
         self.start = time.perf_counter()
         self.spinner = Spinner(glyphs.spinner, style="accent")
@@ -240,12 +243,14 @@ class StreamRenderer:
         if not text.strip():
             return
         if not self.printed_answer_rule:
-            console.print()
-            console.print(Rule(Text("分析结果", style="accent.strong"), style="muted", characters=glyphs.rule))
+            if not self.silent:
+                console.print()
+                console.print(Rule(Text("分析结果", style="accent.strong"), style="muted", characters=glyphs.rule))
             self.printed_answer_rule = True
         for part in self._split_summary(visible_report(text)):
-            console.print()
-            console.print(part if isinstance(part, Text) else self._markdown(part))
+            if not self.silent:
+                console.print()
+                console.print(part if isinstance(part, Text) else self._markdown(part))
         self.answer_parts.append(text)
         self.rendered_any = True
 
@@ -292,7 +297,7 @@ class StreamRenderer:
 
     def _settle(self, run: ToolRun) -> None:
         self._record(run)
-        if self.verbose:
+        if self.verbose and not self.silent:
             if run.note:
                 console.print(note_line(run.note))
             console.print(settled_tool_line(run))
@@ -302,7 +307,7 @@ class StreamRenderer:
         for call in self.tracker.children(run.call_id):
             sub = _sub_run(call)
             self._record(sub, subagent)
-            if self.verbose:
+            if self.verbose and not self.silent:
                 console.print(settled_tool_line(sub, nested=True))
 
     def _settle_tools(self) -> None:
@@ -455,15 +460,20 @@ class StreamRenderer:
         config = self._with_tracker(config)
         if self.budget is not None:
             self.budget.reset()
-        retry_watch.reset()
+        if not self.silent:
+            retry_watch.reset()
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message=".*v3 streaming protocol on Pregel is experimental.*")
-            live = Live(
-                self,
-                console=console,
-                refresh_per_second=REFRESH_PER_SECOND,
-                vertical_overflow="crop",
-                transient=True,
+            live = (
+                nullcontext()
+                if self.silent
+                else Live(
+                    self,
+                    console=console,
+                    refresh_per_second=REFRESH_PER_SECOND,
+                    vertical_overflow="crop",
+                    transient=True,
+                )
             )
             try:
                 with live:
@@ -484,14 +494,15 @@ class StreamRenderer:
                 self._flush_answer(self.tail.text)
                 self.tail.text = ""
                 error = "已达到最大推理步数"
-                console.print()
-                console.print(
-                    Text(
-                        f"{glyphs.fail} {error}，agent 可能在反复搜索。可以换个更具体的问题，"
-                        "或用 --max-steps 调大上限。",
-                        style="warn",
+                if not self.silent:
+                    console.print()
+                    console.print(
+                        Text(
+                            f"{glyphs.fail} {error}，agent 可能在反复搜索。可以换个更具体的问题，"
+                            "或用 --max-steps 调大上限。",
+                            style="warn",
+                        )
                     )
-                )
             except Exception as exc:
                 message = describe_api_error(exc)
                 if message is None:
@@ -499,17 +510,18 @@ class StreamRenderer:
                 self._flush_answer(self.tail.text)
                 self.tail.text = ""
                 error = message
-                console.print()
-                console.print(Text(f"{glyphs.fail} {message}", style="err"))
-                if self.answer_parts:
-                    console.print(Text("已输出的部分内容会照常保存。", style="muted"))
+                if not self.silent:
+                    console.print()
+                    console.print(Text(f"{glyphs.fail} {message}", style="err"))
+                    if self.answer_parts:
+                        console.print(Text("已输出的部分内容会照常保存。", style="muted"))
 
         if not self.interrupted and not error:
             if not self.printed_answer_rule and isinstance(final_state, dict):
                 text = collect_ai_texts(final_state.get("messages", []))
                 if text:
                     self._flush_answer(text)
-            if not self.printed_answer_rule:
+            if not self.printed_answer_rule and not self.silent:
                 console.print(Text("未获取到模型输出。", style="muted"))
             if self.usage["total"] == 0 and isinstance(final_state, dict):
                 self.usage = collect_usage(final_state.get("messages", []))
@@ -523,12 +535,12 @@ class StreamRenderer:
         self.running = []
         elapsed = time.perf_counter() - self.start
         usage = self._total_usage()
-        trail = None if self.verbose else tool_trail(self.records)
+        trail = None if (self.verbose or self.silent) else tool_trail(self.records)
         if trail is not None:
             console.print()
             console.print(trail)
         budget_hit = self.budget is not None and self.budget.wrapped
-        if budget_hit:
+        if budget_hit and not self.silent:
             from .budget import format_tokens
 
             console.print(Text(
@@ -536,7 +548,8 @@ class StreamRenderer:
                 "已让 agent 停止取证、基于现有证据收尾；需要查得更深可以调大 --budget。",
                 style="warn",
             ))
-        print_stats(elapsed, usage, self._total_tools(), self.interrupted or bool(error))
+        if not self.silent:
+            print_stats(elapsed, usage, self._total_tools(), self.interrupted or bool(error))
         result = TurnResult(
             report="\n\n".join(self.answer_parts),
             elapsed=round(elapsed, 3),
@@ -558,7 +571,8 @@ class StreamRenderer:
             if analysis is not None:
                 result.adopt_analysis(analysis, "extracted")
         if result.structured_status != "valid":
-            console.print(Text("未获取到有效结构化报告，保留原始回答；自动化异常判定为未知。", style="warn"))
+            if not self.silent:
+                console.print(Text("未获取到有效结构化报告，保留原始回答；自动化异常判定为未知。", style="warn"))
         elif self.linker is not None:
             from .evidence import check_analysis
 
@@ -589,8 +603,10 @@ class StreamRenderer:
                         result.analysis, result.evidence_check = analysis, check
                 self._absorb_post_calls(result, calls)
                 result.evidence_repair = repair
-                print_repair_note(repair)
-            print_evidence_check(result.evidence_check)
+                if not self.silent:
+                    print_repair_note(repair)
+            if not self.silent:
+                print_evidence_check(result.evidence_check)
         experience = getattr(agent, "log_agent_experience", None)
         if experience is not None:
             self._absorb_post_calls(result, [c for c in experience.drain_calls() if c.get("usage") or c.get("model")])
@@ -613,7 +629,7 @@ class StreamRenderer:
         self._absorb_post_calls(result, calls)
         result.experience = summary
         line = summary_text(summary)
-        if line:
+        if line and not self.silent:
             hint = "，用 log-agent experience review 确认" if summary and summary.get("added") else ""
             console.print(Text(f"{line}{hint}", style="muted"))
 

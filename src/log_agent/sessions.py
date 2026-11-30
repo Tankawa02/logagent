@@ -13,6 +13,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .db import is_schema_ready, mark_schema_ready
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS log_agent_sessions (
     name TEXT PRIMARY KEY,
@@ -60,36 +62,38 @@ class SessionStore:
         self.conn = conn
         self.conn.create_function("unicode_casefold", 1, str.casefold, deterministic=True)
         self.conn.create_function("history_field", 1, _search_field, deterministic=True)
-        with self.conn:
-            self.conn.execute(_SCHEMA)
-            self.conn.execute(
-                "CREATE TABLE IF NOT EXISTS log_agent_session_settings "
-                "(name TEXT PRIMARY KEY, settings TEXT NOT NULL)"
-            )
-            self.conn.execute(
-                "CREATE TABLE IF NOT EXISTS log_agent_turns "
-                "(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, payload TEXT NOT NULL)"
-            )
-            self.conn.execute("CREATE INDEX IF NOT EXISTS log_agent_turns_name ON log_agent_turns(name, id)")
-            self.conn.execute(
-                "CREATE TABLE IF NOT EXISTS log_agent_session_pins (name TEXT PRIMARY KEY, pinned_at TEXT NOT NULL)"
-            )
-            self.conn.execute(
-                "CREATE TABLE IF NOT EXISTS log_agent_feedback (name TEXT NOT NULL, turn_number INTEGER NOT NULL, "
-                "rating TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, "
-                "PRIMARY KEY (name, turn_number))"
-            )
-            from .cases import ensure_schema
+        if not is_schema_ready(self.conn, "sessions"):
+            with self.conn:
+                self.conn.execute(_SCHEMA)
+                self.conn.execute(
+                    "CREATE TABLE IF NOT EXISTS log_agent_session_settings "
+                    "(name TEXT PRIMARY KEY, settings TEXT NOT NULL)"
+                )
+                self.conn.execute(
+                    "CREATE TABLE IF NOT EXISTS log_agent_turns "
+                    "(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, payload TEXT NOT NULL)"
+                )
+                self.conn.execute("CREATE INDEX IF NOT EXISTS log_agent_turns_name ON log_agent_turns(name, id)")
+                self.conn.execute(
+                    "CREATE TABLE IF NOT EXISTS log_agent_session_pins (name TEXT PRIMARY KEY, pinned_at TEXT NOT NULL)"
+                )
+                self.conn.execute(
+                    "CREATE TABLE IF NOT EXISTS log_agent_feedback (name TEXT NOT NULL, turn_number INTEGER NOT NULL, "
+                    "rating TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, "
+                    "PRIMARY KEY (name, turn_number))"
+                )
+                from .cases import ensure_schema
 
-            ensure_schema(self.conn)
-            columns = {r[1] for r in self.conn.execute("PRAGMA table_info(log_agent_turns)")}
-            if "turn_number" not in columns:
-                self.conn.execute("ALTER TABLE log_agent_turns ADD COLUMN turn_number INTEGER")
-                # Older sessions may predate snapshots: keep those missing rounds as a gap.
-                for name, total in self.conn.execute("SELECT name, turns FROM log_agent_sessions").fetchall():
-                    ids = self.conn.execute("SELECT id FROM log_agent_turns WHERE name = ? ORDER BY id", (name,)).fetchall()
-                    for number, (row_id,) in enumerate(ids, max(0, total - len(ids)) + 1):
-                        self.conn.execute("UPDATE log_agent_turns SET turn_number = ? WHERE id = ?", (number, row_id))
+                ensure_schema(self.conn)
+                columns = {r[1] for r in self.conn.execute("PRAGMA table_info(log_agent_turns)")}
+                if "turn_number" not in columns:
+                    self.conn.execute("ALTER TABLE log_agent_turns ADD COLUMN turn_number INTEGER")
+                    # Older sessions may predate snapshots: keep those missing rounds as a gap.
+                    for name, total in self.conn.execute("SELECT name, turns FROM log_agent_sessions").fetchall():
+                        ids = self.conn.execute("SELECT id FROM log_agent_turns WHERE name = ? ORDER BY id", (name,)).fetchall()
+                        for number, (row_id,) in enumerate(ids, max(0, total - len(ids)) + 1):
+                            self.conn.execute("UPDATE log_agent_turns SET turn_number = ? WHERE id = ?", (number, row_id))
+            mark_schema_ready(self.conn, "sessions")
 
 
     def get(self, name: str) -> SessionInfo | None:
@@ -328,6 +332,39 @@ class SessionStore:
                 "evidence_status": values["evidence_check.status"],
                 "issues": int(issues or 0),
             }
+        return result
+
+    def turn_briefs(self, name: str) -> list[dict[str, Any]]:
+        """Single session's turn summaries and attachment metadata without decoding full report/trace JSON."""
+        paths = ", ".join(f"'$.{p}'" for p in self._BRIEF_PATHS)
+        rows = self.conn.execute(
+            f"""
+            SELECT turn_number, json_extract(payload, {paths}),
+                   CASE WHEN json_type(payload, '$.analysis.issues') = 'array'
+                        THEN json_array_length(payload, '$.analysis.issues') ELSE 0 END,
+                   CASE WHEN json_type(payload, '$.attachments') = 'array'
+                        THEN json_extract(payload, '$.attachments') ELSE '[]' END
+              FROM log_agent_turns
+             WHERE name = ? AND turn_number IS NOT NULL AND json_valid(payload) AND json_type(payload) = 'object'
+             ORDER BY turn_number
+            """,
+            (name,),
+        )
+        result: list[dict[str, Any]] = []
+        for number, raw, issues, attachments in rows:
+            values = dict(zip(self._BRIEF_PATHS, json.loads(raw), strict=True))
+            result.append({
+                "turn": number,
+                "question": values["question"] or "",
+                "generated_at": values["generated_at"],
+                "status": values["status"],
+                "summary": values["summary"],
+                "assessment": values["analysis.assessment"] if values["schema_version"] else None,
+                "confidence": values["analysis.confidence"],
+                "evidence_status": values["evidence_check.status"],
+                "issues": int(issues or 0),
+                "attachments": json.loads(attachments) if attachments else [],
+            })
         return result
 
     def trace_summaries(self, limit: int = 200, name: str | None = None) -> list[dict[str, Any]]:

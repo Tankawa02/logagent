@@ -14,6 +14,7 @@ import os
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Iterable
 from pathlib import Path
 
 from .tools import SKIP_DIRS
@@ -110,18 +111,38 @@ class _RootIndex:
             if mtime == _DIRTY or current != mtime:
                 self._walk(directory, full=False)
 
+    def _evict(self) -> None:
+        while len(self.names) > MAX_NAMES:
+            evicted, paths = self.names.popitem(last=False)
+            for path in paths:
+                hit = self.hits.get(os.path.dirname(path))
+                if hit is not None:
+                    hit.discard(evicted)
+
+    def prefetch(self, names: Iterable[str]) -> None:
+        """批量预登记多个文件名：多个未缓存文件名合并为一次全仓遍历，同时仍只保留查询过的文件名。"""
+        missing: list[str] = []
+        for name in dict.fromkeys(names):
+            if not name:
+                continue
+            if name in self.names:
+                self.names.move_to_end(name)
+            else:
+                missing.append(name)
+        if not missing:
+            return
+        for name in missing:
+            self.names[name] = set()
+        self._walk(self.root, full=True)
+        self._evict()
+
     def find(self, name: str) -> list[str]:
         if name in self.names:
             self.names.move_to_end(name)
         else:
             self.names[name] = set()
             self._walk(self.root, full=True)
-            while len(self.names) > MAX_NAMES:
-                evicted, paths = self.names.popitem(last=False)
-                for path in paths:
-                    hit = self.hits.get(os.path.dirname(path))
-                    if hit is not None:
-                        hit.discard(evicted)
+            self._evict()
         return sorted(self.names[name])
 
 
@@ -146,6 +167,17 @@ class FileNameLookup:
 
     def __init__(self) -> None:
         self._checked: set[Path] = set()
+
+    def prefetch(self, root: Path, names: Iterable[str]) -> None:
+        items = [n for n in dict.fromkeys(names) if n]
+        if not items:
+            return
+        index = _root_index(root)
+        with index.lock:
+            if root not in self._checked:
+                index.refresh()
+                self._checked.add(root)
+            index.prefetch(items)
 
     def find(self, root: Path, name: str) -> list[Path]:
         index = _root_index(root)

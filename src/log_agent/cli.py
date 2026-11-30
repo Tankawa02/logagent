@@ -486,13 +486,14 @@ class _AnalyzeSession:
 def _open_analyze_session(db: Path | None, name: str | None) -> _AnalyzeSession | None:
     import sqlite3
 
+    from .db import connect_db
     from .sessions import SessionStore, default_db_path
 
     db_path = db.expanduser().resolve() if db else default_db_path()
     conn = None
     try:
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(db_path), check_same_thread=False)
+        conn = connect_db(db_path, check_same_thread=False)
         store = SessionStore(conn)
         if name:
             try:
@@ -526,14 +527,13 @@ def _open_analyze_session(db: Path | None, name: str | None) -> _AnalyzeSession 
 
 def _stored_session(db_path: Path, name: str | None, latest: bool):
     """查出要续上的会话；--resume 且没有任何会话时直接报错，-s 指定的会话不存在时返回 None（按新会话处理）。"""
-    import sqlite3
-
+    from .db import connect_db
     from .sessions import SessionStore
 
     if not db_path.is_file():
         info = None
     else:
-        conn = sqlite3.connect(str(db_path))
+        conn = connect_db(db_path)
         try:
             store = SessionStore(conn)
             info = store.get(name) if name else store.latest()
@@ -631,8 +631,6 @@ def chat(
     settings.update(base_url=base_url, no_redact=no_redact)
     skill_sources = _skill_sources(skills)
 
-    import sqlite3
-
     from langgraph.checkpoint.sqlite import SqliteSaver
 
     from .agent import build_agent
@@ -648,9 +646,11 @@ def chat(
     db_path.parent.mkdir(parents=True, exist_ok=True)
     linker = CitationLinker(log_paths, code_paths)
 
+    from .db import connect_db
+
     mem = open_session(memory.value, code_paths, session)
     exp = open_experience(code_paths, session)
-    conn = sqlite3.connect(str(db_path), check_same_thread=False)
+    conn = connect_db(db_path, check_same_thread=False)
     try:
         store = SessionStore(conn)
         previous = store.get(session)
@@ -1059,15 +1059,14 @@ def show_config(
 
 
 def _open_store(db: Path | None):
-    import sqlite3
-
+    from .db import connect_db
     from .sessions import SessionStore, default_db_path
 
     db_path = db.expanduser().resolve() if db else default_db_path()
     if not db_path.exists():
         console.print(Text("还没有任何会话。", style="muted"))
         raise typer.Exit()
-    conn = sqlite3.connect(str(db_path))
+    conn = connect_db(db_path)
     return conn, SessionStore(conn)
 
 
