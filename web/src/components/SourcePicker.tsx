@@ -1,9 +1,11 @@
 import { useQueries } from '@tanstack/react-query'
-import { CircleAlert, CircleCheck, FileText, FolderGit2, FolderOpen, History, Plus, X } from 'lucide-react'
-import { useEffect, useState, type KeyboardEvent } from 'react'
+import { CircleAlert, CircleCheck, FileText, FolderGit2, FolderOpen, History, Plus, Upload, X } from 'lucide-react'
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { api } from '../lib/api'
+import { LOG_UPLOAD_ACCEPT, LOG_UPLOAD_MAX_BYTES } from '../lib/attachments'
 import { baseName } from '../lib/format'
 import type { FsGlob } from '../lib/types'
+import { useToast } from './Feedback'
 import { FileBrowser } from './FileBrowser'
 import { Spinner } from './ui'
 
@@ -56,6 +58,11 @@ export function SourcePicker({
   recent?: string[]
 }) {
   const [browsing, setBrowsing] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const toast = useToast()
   const suggestions = recent.filter((path) => !values.includes(path)).slice(0, 3)
   const [typed, setTyped] = useState('')
   const isLog = kind === 'log'
@@ -82,6 +89,68 @@ export function SourcePicker({
 
   function add(paths: string[]) {
     onChange([...new Set([...values, ...paths.map((p) => p.trim()).filter(Boolean)])])
+  }
+
+  async function uploadFiles(list: FileList | File[]) {
+    if (!isLog) return
+    const incoming = Array.from(list)
+    if (incoming.length === 0) return
+    setUploadError(null)
+    setUploading(true)
+    const added: string[] = []
+    const errors: string[] = []
+    let archives = 0
+    let skippedBin = 0
+    try {
+      for (const file of incoming) {
+        if (file.size === 0) {
+          errors.push(`「${file.name}」是空文件`)
+          continue
+        }
+        if (file.size > LOG_UPLOAD_MAX_BYTES) {
+          errors.push(`「${file.name}」超过 ${LOG_UPLOAD_MAX_BYTES / (1024 * 1024)} MB 上限`)
+          continue
+        }
+        try {
+          const res = await api.uploadLog(file)
+          added.push(...res.files)
+          if (res.archive) archives += 1
+          skippedBin += res.skipped_binary
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : `上传「${file.name}」失败`)
+        }
+      }
+      if (added.length > 0) {
+        add(added)
+        const skipNote = skippedBin > 0 ? `（跳过 ${skippedBin} 个二进制文件）` : ''
+        toast(archives > 0 ? `已安全解压并添加 ${added.length} 个日志文件${skipNote}` : `已上传并添加 ${added.length} 个日志文件`)
+      }
+      if (errors.length > 0) setUploadError(errors.join('；'))
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  function hasFiles(event: DragEvent) {
+    return Array.from(event.dataTransfer.types).includes('Files')
+  }
+
+  function onDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!isLog || !hasFiles(event)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    if (!dragging) setDragging(true)
+  }
+
+  function onDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+  }
+
+  function onDrop(event: DragEvent<HTMLDivElement>) {
+    if (!isLog || !hasFiles(event)) return
+    event.preventDefault()
+    setDragging(false)
+    void uploadFiles(event.dataTransfer.files)
   }
 
   function commitTyped() {
@@ -161,7 +230,22 @@ export function SourcePicker({
         </ul>
       )}
 
-      <div className="relative">
+      <div className="relative" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+        {isLog && (
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            accept={LOG_UPLOAD_ACCEPT}
+            tabIndex={-1}
+            aria-hidden
+            className="sr-only"
+            onChange={(e) => {
+              if (e.target.files) void uploadFiles(e.target.files)
+              e.target.value = ''
+            }}
+          />
+        )}
         <input
           id={inputId}
           value={typed}
@@ -177,15 +261,29 @@ export function SourcePicker({
           }}
           spellCheck={false}
           aria-label={isLog ? '输入日志路径' : '输入源码目录路径'}
-          placeholder={isLog ? '~/logs/app.log 或 /var/log/*.log' : '~/work/order-service'}
-          className="h-9 w-full rounded-lg border border-input bg-background pl-3 pr-16 font-mono text-[13px] outline-none placeholder:font-sans placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+          placeholder={isLog ? '~/logs/app.log、*.log 或拖入 .zip' : '~/work/order-service'}
+          className={`h-9 w-full rounded-lg border bg-background pl-3 font-mono text-[13px] outline-none placeholder:font-sans placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40 ${
+            isLog ? 'pr-[5.5rem]' : 'pr-16'
+          } ${dragging ? 'border-primary ring-2 ring-ring/30' : 'border-input'}`}
         />
         <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+          {isLog && (
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => fileInput.current?.click()}
+              aria-label="上传日志或压缩包"
+              title="上传本地日志文件或 .zip / .tar.gz 压缩包"
+              className={INPUT_ICON_BUTTON}
+            >
+              {uploading ? <Spinner className="size-3.5" /> : <Upload className="size-4" />}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setBrowsing(true)}
             aria-label={isLog ? '浏览文件' : '浏览目录'}
-            title={isLog ? '浏览文件' : '浏览目录'}
+            title={isLog ? '浏览本机文件' : '浏览本机目录'}
             className={INPUT_ICON_BUTTON}
           >
             <FolderOpen className="size-4" />
@@ -195,6 +293,12 @@ export function SourcePicker({
           </button>
         </div>
       </div>
+
+      {uploadError && (
+        <p role="alert" className="mt-1.5 text-xs text-red-700 dark:text-red-300">
+          {uploadError}
+        </p>
+      )}
 
       {suggestions.length > 0 ? (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -217,7 +321,7 @@ export function SourcePicker({
       ) : (
         values.length === 0 && (
           <p className="mt-2 text-xs text-muted-foreground">
-            {isLog ? '支持多个文件、通配符和多行粘贴' : '提供后 agent 会结合代码定位根因'}
+            {isLog ? '支持本机路径、通配符、直接上传或拖入 .log / .gz / .zip / .tar.gz' : '提供后 agent 会结合代码定位根因'}
           </p>
         )
       )}

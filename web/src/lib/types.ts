@@ -710,3 +710,20 @@ export interface ExperienceIndex {
   projects: { key: string; label: string }[]
   entries: ExperienceItem[]
 }
+
+export interface UploadResult {
+  archive: boolean
+  name: string
+  files: string[]
+  extracted: number
+  skipped_binary: number
+  skipped_empty: number
+  skipped_links: number
+  total_bytes: number
+}
+
+export interface SessionUploadResult {
+  upload: UploadResult
+  added: number
+  session: SessionSummary
+}

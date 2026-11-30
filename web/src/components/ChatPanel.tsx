@@ -35,8 +35,10 @@ import {
   ACCEPT,
   AttachmentReadError,
   DEFAULT_ATTACHMENT_QUESTION,
+  LOG_UPLOAD_MAX_BYTES,
   MAX_ATTACHMENTS,
   readAttachment,
+  shouldUploadAsSessionLog,
   toDisplay,
   toUpload,
   type DisplayAttachment,
@@ -52,6 +54,7 @@ import { useSmoothText } from '../lib/smooth-text'
 import type { LiveRun, SourceTarget, TurnBrief } from '../lib/types'
 import { ActivityTimeline, type ToolActivity } from './ActivityTimeline'
 import { AttachmentList, AttachmentTray } from './ChatAttachments'
+import { useToast } from './Feedback'
 import { FINISH_PHASES, FinishingStatus, type FinishPhase } from './FinishingStatus'
 import { Markdown } from './Markdown'
 import { MemoryConfirm, MemoryStatus } from './SessionMemory'
@@ -62,7 +65,20 @@ export interface AskRequest {
   nonce: number
 }
 
-const ARG_KEYS = ['pattern', 'key', 'rel_path', 'path', 'description', 'code_dir', 'since']
+const ARG_KEYS = [
+  'pattern',
+  'field',
+  'extract_regex',
+  'key',
+  'base',
+  'rel_path',
+  'path',
+  'value',
+  'mode',
+  'description',
+  'code_dir',
+  'since',
+]
 
 function describeArgs(args: Record<string, unknown> | undefined): string {
   if (!args) return ''
@@ -183,6 +199,7 @@ export function ChatPanel({
   const scroller = useRef<HTMLDivElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const client = useQueryClient()
+  const toast = useToast()
   const memoryKey = ['memory', 'session', session]
   const memory = useQuery({ queryKey: memoryKey, queryFn: () => api.sessionMemory(session) })
 
@@ -277,22 +294,86 @@ export function ChatPanel({
   async function addFiles(list: FileList | File[]) {
     const incoming = Array.from(list)
     if (incoming.length === 0) return
-    const room = MAX_ATTACHMENTS - files.length - readingFiles
-    if (room <= 0) {
-      setFileError(`一次最多附 ${MAX_ATTACHMENTS} 个文件`)
-      return
+
+    const toUploadLogs: File[] = []
+    const toInline: File[] = []
+    for (const file of incoming) {
+      if (shouldUploadAsSessionLog(file)) toUploadLogs.push(file)
+      else toInline.push(file)
     }
-    const accepted = incoming.slice(0, room)
-    setFileError(incoming.length > room ? `一次最多附 ${MAX_ATTACHMENTS} 个文件，多出的没有添加` : null)
-    setReadingFiles((n) => n + accepted.length)
-    const results = await Promise.allSettled(accepted.map((file, index) => readAttachment(file, index)))
-    setReadingFiles((n) => n - accepted.length)
-    const ok = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
-    const failed = results.flatMap((r) =>
-      r.status === 'rejected' ? [r.reason instanceof AttachmentReadError ? r.reason.message : '有文件读取失败'] : [],
-    )
-    if (ok.length > 0) setFiles((current) => [...current, ...ok].slice(0, MAX_ATTACHMENTS))
-    if (failed.length > 0) setFileError(failed.join('；'))
+
+    const errors: string[] = []
+    if (toUploadLogs.length > 0) {
+      if (isLoading) {
+        errors.push('分析正在进行，请等本轮结束后再上传日志文件或压缩包')
+      } else {
+        setReadingFiles((n) => n + toUploadLogs.length)
+        let totalExtracted = 0
+        let totalAdded = 0
+        let hasArchive = false
+        let skippedBin = 0
+        try {
+          for (const file of toUploadLogs) {
+            if (file.size === 0) {
+              errors.push(`「${file.name}」是空文件`)
+              continue
+            }
+            if (file.size > LOG_UPLOAD_MAX_BYTES) {
+              errors.push(`「${file.name}」超过 ${LOG_UPLOAD_MAX_BYTES / (1024 * 1024)} MB 上限`)
+              continue
+            }
+            try {
+              const res = await api.uploadSessionLog(session, file)
+              totalExtracted += res.upload.extracted
+              totalAdded += res.added
+              if (res.upload.archive) hasArchive = true
+              skippedBin += res.upload.skipped_binary
+            } catch (err) {
+              errors.push(err instanceof Error ? err.message : `上传「${file.name}」失败`)
+            }
+          }
+          if (totalExtracted > 0) {
+            void client.invalidateQueries({ queryKey: ['owner', session, 'session'] })
+            void client.invalidateQueries({ queryKey: ['owner', session, 'timeline'] })
+            void client.invalidateQueries({ queryKey: ['sessions'] })
+            const skipNote = skippedBin > 0 ? `（跳过 ${skippedBin} 个二进制文件）` : ''
+            if (totalAdded > 0) {
+              toast(
+                hasArchive
+                  ? `已解压并加入 ${totalAdded} 个日志文件到本会话来源${skipNote}，可直接提问排查`
+                  : `已上传并加入 ${totalAdded} 个日志文件到本会话来源`,
+              )
+            } else {
+              toast('上传的日志已在当前会话来源中', 'info')
+            }
+          }
+        } finally {
+          setReadingFiles((n) => n - toUploadLogs.length)
+        }
+      }
+    }
+
+    if (toInline.length > 0) {
+      const room = MAX_ATTACHMENTS - files.length - readingFiles
+      if (room <= 0) {
+        errors.push(`一次最多附 ${MAX_ATTACHMENTS} 个文件`)
+      } else {
+        const accepted = toInline.slice(0, room)
+        if (toInline.length > room) {
+          errors.push(`一次最多附 ${MAX_ATTACHMENTS} 个文件，多出的没有添加`)
+        }
+        setReadingFiles((n) => n + accepted.length)
+        const results = await Promise.allSettled(accepted.map((file, index) => readAttachment(file, index)))
+        setReadingFiles((n) => n - accepted.length)
+        const ok = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
+        const failed = results.flatMap((r) =>
+          r.status === 'rejected' ? [r.reason instanceof AttachmentReadError ? r.reason.message : '有文件读取失败'] : [],
+        )
+        if (ok.length > 0) setFiles((current) => [...current, ...ok].slice(0, MAX_ATTACHMENTS))
+        errors.push(...failed)
+      }
+    }
+    setFileError(errors.length > 0 ? errors.join('；') : null)
   }
 
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
@@ -698,7 +779,7 @@ export function ChatPanel({
                 className="pointer-events-none absolute inset-1 z-10 flex items-center justify-center gap-2 rounded-[1.35rem] border-2 border-dashed border-brand-300 bg-brand-50/90 text-sm font-medium text-brand-800 dark:border-brand-700 dark:bg-brand-950/80 dark:text-brand-200"
               >
                 <Upload className="h-4 w-4" />
-                松开即可添加附件
+                松开即可添加附件或解压日志包
               </div>
             )}
             <AttachmentTray items={files} onRemove={(id) => setFiles((current) => current.filter((f) => f.id !== id))} />
@@ -753,7 +834,7 @@ export function ChatPanel({
                   title={
                     files.length + readingFiles >= MAX_ATTACHMENTS
                       ? `一次最多附 ${MAX_ATTACHMENTS} 个文件`
-                      : '添加图片或文件（截图、日志片段、配置、堆栈等），也可以直接粘贴或拖进来'
+                      : '添加图片、文本附件，或上传 .zip / .tar.gz / .gz 及大日志文件（也可直接粘贴或拖进来）'
                   }
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-40 disabled:hover:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
                 >
