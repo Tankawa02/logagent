@@ -65,6 +65,8 @@ class WebConfig:
     experience_models: Callable[[], list[Any]] | None = None
     # serve 启动时的配置快照（web/settings.py 的 SettingsContext）；为 None 时不提供设置页
     settings: Any = None
+    # Web 上传文件与安全解压目录；为 None 时落在 db_path 同级的 uploads/ 下
+    uploads_dir: Path | None = None
 
 
 @dataclass
@@ -376,6 +378,77 @@ def create_app(config: WebConfig) -> FastAPI:
         if not config.can_chat:
             return {"default": config.default_model, "models": []}
         return list_models(config.base_url, config.default_model)
+
+    async def _receive_upload(request: Request, filename: str) -> dict[str, Any]:
+        import tempfile
+
+        from ..archives import MAX_UPLOAD_BYTES, ArchiveError, ingest_upload
+
+        uploads_root = (config.uploads_dir or (config.db_path.parent / "uploads")).expanduser().resolve()
+        staging = uploads_root / ".staging"
+        staging.mkdir(parents=True, exist_ok=True)
+        temp_path: Path | None = None
+        received = 0
+        try:
+            with tempfile.NamedTemporaryFile(dir=staging, prefix="upload-", delete=False) as tmp:
+                temp_path = Path(tmp.name)
+                async for chunk in request.stream():
+                    if not chunk:
+                        continue
+                    received += len(chunk)
+                    if received > MAX_UPLOAD_BYTES:
+                        raise HTTPException(
+                            413,
+                            f"上传文件超过大小上限（{MAX_UPLOAD_BYTES // (1024 * 1024)} MB）",
+                        )
+                    tmp.write(chunk)
+            return ingest_upload(filename, temp_path, uploads_root=uploads_root)
+        except ArchiveError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
+
+    @app.post("/api/uploads", dependencies=[Depends(require_owner)])
+    async def upload_log_file(request: Request, filename: str = "upload.log") -> dict[str, Any]:
+        """上传本地日志文件或压缩包（.zip / .tar.gz / .tgz / .gz），安全解压并落盘返回可用日志路径。"""
+        return await _receive_upload(request, filename)
+
+    @app.post("/api/sessions/{name}/uploads")
+    async def upload_session_log(
+        request: Request,
+        filename: str = "upload.log",
+        scope: Scope = Depends(owner_scope),
+    ) -> dict[str, Any]:
+        """向已有会话上传日志文件或压缩包：安全解压落盘并自动追加到该会话的日志来源。"""
+        from ..cli_context import _build_context_message
+        from ..compare import parse_range
+        from ..sessions import describe_source_change
+        from .runner import get_live_run
+
+        live = get_live_run(scope.name)
+        if live is not None and not live.done:
+            raise HTTPException(409, "分析正在进行，请等这一轮结束后再上传日志文件")
+        with _connect(config) as conn:
+            _load(conn, scope.name)
+
+        result = await _receive_upload(request, filename)
+        with _connect(config) as conn:
+            store, info = _load(conn, scope.name)
+            existing = set(info.logs)
+            added = [p for p in result["files"] if p not in existing]
+            logs = [*info.logs, *added]
+            settings = dict(info.settings)
+            if added and info.turns:
+                baseline = parse_range(settings["baseline"]) if settings.get("baseline") else None
+                note = describe_source_change(info, logs, info.code)
+                note += ("\n" if note else "") + "用户新上传了日志文件，以下为最新来源，请结合新日志排查：\n"
+                note += _build_context_message(logs, info.code, "继续排查", baseline)
+                settings["pending_note"] = note
+            if added:
+                store.touch(scope.name, logs, info.code, info.model, settings)
+            updated = store.get(scope.name)
+        return {"upload": result, "added": len(added), "session": _session_dict(updated)}
 
     @app.post("/api/sessions", dependencies=[Depends(require_owner)])
     def create_session(body: CreateSessionRequest) -> dict[str, Any]:

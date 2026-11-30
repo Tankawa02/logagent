@@ -4,9 +4,10 @@
 
 
 - 所有工具均为**只读**，agent 不会修改你的日志或源码。
-- git 工具只执行 `log` / `show` / `blame` / `cat-file` / `rev-parse`，只读对象库、不读工作区：关闭分页器、外部 diff、textconv、
+- git 工具只执行 `log` / `show` / `diff` / `rev-list` / `blame` / `cat-file` / `rev-parse`，只读对象库、不读工作区：关闭分页器、外部 diff、textconv、
   fsmonitor、签名校验与交互提示，避免不可信仓库通过配置（fsmonitor、clean 过滤器、`gpg.program` 等）执行命令；
   `path` 参数不能越出 `-c` 指定的目录，大 diff 流式读取、到上限即停止。
+- 压缩包解压（`.zip` / `.tar.gz` / `.tgz` 等）在入口层落盘到隔离目录：拦截 `..` 与绝对路径（防 Zip Slip）、跳过所有软硬链与设备条目、按真实解压字节流式限流（防 Zip Bomb）并自动跳过二进制文件；解压出的文件统一进入 `AccessScope` 与脱敏边界。
 - 工具只能访问本次排查登记的日志（`-l` 或会话里添加的）和源码目录（`-c`）及其子目录；模型传入其它路径
   （比如被日志里的提示注入诱导去读 `/etc/passwd`、`~/.ssh`）会直接返回"拒绝访问"。系统提示也要求模型把日志、
   源码、提交说明当作数据而不是指令。评测集里的 `prompt-injection` 案例专门回归这一点。

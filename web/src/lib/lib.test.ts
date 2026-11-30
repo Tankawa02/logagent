@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { isArchiveOrGzip, shouldUploadAsSessionLog } from './attachments'
 import { visibleReport } from './format'
 import { discardPendingQuestion, holdPendingQuestion, setPendingQuestion, takePendingQuestion } from './pending'
 import { validateWorkspaceSearch } from './workspace-search'
@@ -56,5 +57,22 @@ describe('pending question handoff', () => {
     holdPendingQuestion('s')()
     vi.runAllTimers()
     expect(takePendingQuestion('s')).toBeUndefined()
+  })
+})
+
+describe('attachment upload classification', () => {
+  it('routes archives, gzip, and large logs to session upload instead of inline prompt', () => {
+    expect(isArchiveOrGzip('logs.zip')).toBe(true)
+    expect(isArchiveOrGzip('bundle.TAR.GZ')).toBe(true)
+    expect(isArchiveOrGzip('app.log.gz')).toBe(true)
+    expect(isArchiveOrGzip('app.log')).toBe(false)
+
+    expect(shouldUploadAsSessionLog(new File(['zip'], 'logs.zip', { type: 'application/zip' }))).toBe(true)
+    expect(shouldUploadAsSessionLog(new File(['gz'], 'app.log.gz', { type: 'application/gzip' }))).toBe(true)
+    expect(shouldUploadAsSessionLog(new File(['hello'], 'small.log', { type: 'text/plain' }))).toBe(false)
+    expect(shouldUploadAsSessionLog(new File(['img'], 'screen.png', { type: 'image/png' }))).toBe(false)
+    const big = new File(['x'], 'huge.log', { type: 'text/plain' })
+    Object.defineProperty(big, 'size', { value: 3 * 1024 * 1024 })
+    expect(shouldUploadAsSessionLog(big)).toBe(true)
   })
 })

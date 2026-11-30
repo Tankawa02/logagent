@@ -19,12 +19,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .aggregate import aggregate_logs
+from .decode import decode_value
 from .gittools import GIT_TOOLS
 from .logfile import HIT_LINE_CHARS, MAX_LINE_CHARS, clip_line, open_log, read_text_file
 from .logformat import UNPARSED, is_stack_line, level_and_body, line_record, maybe_wrapped, unwrap
 from .redact import is_enabled as redact_enabled
 from .redact import redact_code, redact_code_lines, redact_log
-from .scope import code_denied, log_denied
+from .scope import code_denied, current_scope, log_denied
 from .stacktrace import ChainCollector, stack_from_record, starts_block
 from .timefilter import (
     TimeWindow,
@@ -613,9 +615,56 @@ def _scan_search(
     return result
 
 
+def list_log_files(paths: list[str] | None = None) -> ToolOutput:
+    """列出当前排查会话已登记的全部日志文件概览（路径、大小、编码与是否压缩）。
+
+    当一次上传了压缩包或登记了多份服务日志时，先调本工具掌握全量文件清单，再挑选重点文件做
+    `log_overview` / `search_logs` / `aggregate_logs`，不必逐个盲查。
+
+    Args:
+        paths: 可选；留空时自动列出当前会话登记的全部日志文件。
+    """
+    if paths:
+        target_paths = [str(p).strip() for p in ([paths] if isinstance(paths, str) else paths) if str(p).strip()]
+    else:
+        scope = current_scope()
+        if scope is None or not scope.logs:
+            return _hint("当前会话未登记日志文件。", "empty", count=0, total_bytes=0)
+        target_paths = [str(p) for p in sorted(scope.logs)]
+
+    if not target_paths:
+        return _hint("当前会话未登记日志文件。", "empty", count=0, total_bytes=0)
+
+    lines: list[str] = []
+    total_bytes = 0
+    readable = 0
+    for idx, raw in enumerate(target_paths, start=1):
+        denied = log_denied(raw)
+        if denied:
+            lines.append(f"  {idx:>2}. {raw}  [拒绝访问]")
+            continue
+        try:
+            log = open_log(raw)
+            total_bytes += log.size
+            readable += 1
+            tags = [_human_size(log.size), log.encoding]
+            if log.gz:
+                tags.append("gzip")
+            if log.total_lines is not None:
+                tags.append(f"{log.total_lines:,} 行")
+            lines.append(f"  {idx:>2}. {log.path.name}  ({' · '.join(tags)})  —  {raw}")
+        except FileNotFoundError:
+            lines.append(f"  {idx:>2}. {raw}  [文件不存在]")
+        except OSError as exc:
+            lines.append(f"  {idx:>2}. {raw}  [无法读取: {exc}]")
+
+    header = f"--- 共 {len(target_paths)} 份已登记日志（可读 {readable} 份，合计 {_human_size(total_bytes)}）---"
+    return _ok(header + "\n" + "\n".join(lines), count=len(target_paths), readable=readable, total_bytes=total_bytes)
+
+
 def search_logs(
-    path: str,
-    pattern: str,
+    path: str = "",
+    pattern: str = "",
     regex: bool = True,
     ignore_case: bool = False,
     context: int = 0,
@@ -624,13 +673,14 @@ def search_logs(
     since: str = "",
     until: str = "",
     max_results: int = 50,
+    paths: list[str] | None = None,
 ) -> ToolOutput:
-    """在日志中搜索关键字/正则，返回命中行（`行号: 内容`）及可选的上下文行（`行号- 内容`）。
+    """在一份或多份日志中搜索关键字/正则，返回命中行（`行号: 内容` 或 `文件名:行号: 内容`）及可选上下文。
 
-    用于快速定位 ERROR、Exception、Traceback、特定 request id 等。
+    用于快速定位 ERROR、Exception、Traceback、特定关键词等。多份日志场景下可直接传 `paths`（或同时留空 `path` 与 `paths` 搜索当前会话全部日志），一次确认报错分布在哪些文件里。
 
     Args:
-        path: 日志文件路径。
+        path: 单份日志文件路径；传 `paths` 搜索多份时可留空。
         pattern: 搜索模式。默认按正则解释，如 `ERROR|Exception`。
         regex: 为 False 时按普通文本搜索。搜索含 `[ ] ( ) . * ?` 的原文（如 `[ERROR]`、
             `foo(bar)`）时务必传 False，否则会被当成正则元字符。
@@ -642,43 +692,149 @@ def search_logs(
             没有时间戳的行（如堆栈）沿用上一条日志的时间。
         until: 可选，只搜索到该时间为止（按给出的精度包含整段）。
         max_results: 最多返回的命中数，默认 50，上限 200。
+        paths: 可选，多份日志路径列表；与 `path` 同时为空时自动搜索当前会话登记的全部日志。
     """
-    log, error = _open_log_or_error(path)
-    if error:
-        return error
+    if not str(pattern):
+        return _err("pattern 不能为空。")
+
+    target_paths: list[str] = []
+    if path and str(path).strip():
+        target_paths.append(str(path).strip())
+    if paths:
+        if isinstance(paths, str):
+            target_paths.append(paths.strip())
+        else:
+            target_paths.extend(str(p).strip() for p in paths if str(p).strip())
+    if not target_paths:
+        scope = current_scope()
+        if scope is not None and scope.logs:
+            target_paths = [str(p) for p in sorted(scope.logs)]
+        else:
+            return _err("请提供日志文件 path 或 paths。")
+    target_paths = list(dict.fromkeys(target_paths))
+
     window, error = _resolve_window(since, until)
     if error:
         return error
     compiled, note = _compile(pattern, regex, ignore_case)
     literal = not regex or bool(note)
-    needle_bytes = _literal_needle_bytes(log, pattern, literal, ignore_case)
     context = max(0, min(int(context), MAX_CONTEXT_LINES))
     max_results = max(1, min(int(max_results), MAX_SEARCH_RESULTS))
     start_line = max(1, int(start_line))
     end_line = int(end_line or 0)
 
-    try:
-        found = _scan_search(log, compiled, context, start_line, end_line, max_results, window, needle_bytes)
-        if window and not found.saw_timestamp:
-            window, note = TimeWindow(), note + NO_TIMESTAMP_NOTE
+    # 单文件分支保持原有输出与元数据格式完全不变
+    if len(target_paths) == 1:
+        single_path = target_paths[0]
+        log, error = _open_log_or_error(single_path)
+        if error:
+            return error
+        needle_bytes = _literal_needle_bytes(log, pattern, literal, ignore_case)
+        try:
             found = _scan_search(log, compiled, context, start_line, end_line, max_results, window, needle_bytes)
+            if window and not found.saw_timestamp:
+                window, note = TimeWindow(), note + NO_TIMESTAMP_NOTE
+                found = _scan_search(log, compiled, context, start_line, end_line, max_results, window, needle_bytes)
+        except OSError as exc:
+            return _err(f"搜索失败: {exc}")
+
+        window_note = f"（时间窗口 {window.describe()}）" if window else ""
+        if not found.hits:
+            return _hint(f"未匹配到 '{pattern}'{window_note}{note}。", "no_match", hits=0)
+        body = redact_log("\n".join(found.lines))
+        tail = (
+            f"\n... 命中超过 {max_results} 条，仅显示前 {max_results} 条（可缩小行范围、时间窗口或换更精确的模式）。"
+            if found.truncated
+            else ""
+        )
+        header = f"{window_note}{note}"
+        return _ok(
+            (f"{header}\n" if header else "") + body + tail,
+            hits=found.hits,
+            truncated=found.truncated,
+            window=window.describe() if window else None,
+        )
+
+    # 多文件分支
+    logs = []
+    opened: list[str] = []
+    skipped: list[str] = []
+    for p in target_paths:
+        log, err = _open_log_or_error(p)
+        if err:
+            skipped.append(f"{p}（{str(err).removeprefix('[错误]').strip()}）")
+            continue
+        logs.append(log)
+        opened.append(p)
+    if not logs:
+        return _err("所有日志都无法打开：" + "；".join(skipped))
+    if skipped:
+        note += "（已跳过无法打开的日志：" + "；".join(skipped) + "）"
+
+    labels = _trace_labels(opened)
+    out_lines: list[str] = []
+    per_file: list[int] = []
+    total_hits = 0
+    truncated = False
+    remaining = max_results
+
+    try:
+        for log, label in zip(logs, labels, strict=True):
+            if remaining <= 0:
+                # 仍需感知后面文件是否还有命中以准确标记 truncated
+                needle_bytes = _literal_needle_bytes(log, pattern, literal, ignore_case)
+                probe = _scan_search(log, compiled, 0, start_line, end_line, 1, window, needle_bytes)
+                if probe.hits:
+                    truncated = True
+                per_file.append(0)
+                continue
+            needle_bytes = _literal_needle_bytes(log, pattern, literal, ignore_case)
+            active_window = window
+            found = _scan_search(log, compiled, context, start_line, end_line, remaining, active_window, needle_bytes)
+            if active_window and not found.saw_timestamp:
+                active_window = TimeWindow()
+                note += f"（{label} 中没有识别到时间戳，已忽略时间窗口）"
+                found = _scan_search(log, compiled, context, start_line, end_line, remaining, active_window, needle_bytes)
+            per_file.append(found.hits)
+            total_hits += found.hits
+            remaining -= found.hits
+            truncated = truncated or found.truncated
+            if found.lines:
+                if out_lines:
+                    out_lines.append("")
+                for raw_line in found.lines:
+                    out_lines.append(raw_line if raw_line == "--" else f"{label}:{raw_line}")
     except OSError as exc:
         return _err(f"搜索失败: {exc}")
 
     window_note = f"（时间窗口 {window.describe()}）" if window else ""
-    if not found.hits:
-        return _hint(f"未匹配到 '{pattern}'{window_note}{note}。", "no_match", hits=0)
-    body = redact_log("\n".join(found.lines))
+    if total_hits == 0:
+        return _hint(
+            f"{len(opened)} 份日志中都未匹配到 '{pattern}'{window_note}{note}。",
+            "no_match",
+            hits=0,
+            files=0,
+            total_files=len(opened),
+        )
+
+    matched_files = sum(1 for c in per_file if c > 0)
+    summary_parts = [f"{label} {count} 条" for label, count in zip(labels, per_file, strict=True) if count > 0]
+    header_lines = [
+        f"跨 {len(opened)} 份日志搜索 '{pattern}'：{matched_files} 份命中，共 {total_hits}{'+' if truncated else ''} 条{window_note}{note}",
+        "各日志命中：" + "，".join(summary_parts),
+    ]
     tail = (
-        f"\n... 命中超过 {max_results} 条，仅显示前 {max_results} 条（可缩小行范围、时间窗口或换更精确的模式）。"
-        if found.truncated
+        f"\n... 命中超过 {max_results} 条，仅显示前 {max_results} 条（可指定单个 path、缩小时间窗口或调大 max_results）。"
+        if truncated
         else ""
     )
-    header = f"{window_note}{note}"
     return _ok(
-        (f"{header}\n" if header else "") + body + tail,
-        hits=found.hits,
-        truncated=found.truncated,
+        "\n".join(header_lines) + "\n" + redact_log("\n".join(out_lines)) + tail,
+        hits=total_hits,
+        files=matched_files,
+        total_files=len(opened),
+        skipped_files=len(skipped),
+        truncated=truncated,
         window=window.describe() if window else None,
     )
 
@@ -1102,11 +1258,14 @@ def grep_code(
 
 
 ALL_TOOLS: list[Callable[..., ToolOutput]] = [
+    list_log_files,
     log_overview,
     compare_windows,
+    aggregate_logs,
     read_log_chunk,
     search_logs,
     trace_request,
+    decode_value,
     list_code_files,
     read_code_file,
     grep_code,

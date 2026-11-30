@@ -4,6 +4,8 @@ import type { AttachmentMeta } from './types'
 export const MAX_ATTACHMENTS = 6
 const IMAGE_MAX_BYTES = 5 * 1024 * 1024
 const TEXT_MAX_BYTES = 2 * 1024 * 1024
+export const LOG_UPLOAD_MAX_BYTES = 64 * 1024 * 1024
+const ARCHIVE_SUFFIXES = ['.zip', '.tar.gz', '.tgz', '.tar.bz2', '.tbz2', '.tar.xz', '.txz', '.tar', '.gz']
 /** 长边超过这个尺寸的图片先缩小：模型看截图用不到更高的分辨率，还能省下不少 tokens */
 const IMAGE_MAX_EDGE = 2048
 /** 不需要缩小、又不算大的图片原样上传，保留截图里的文字清晰度 */
@@ -57,7 +59,20 @@ const TEXT_EXTENSIONS = [
   'html',
 ]
 
-export const ACCEPT = [...IMAGE_TYPES, ...TEXT_EXTENSIONS.map((ext) => `.${ext}`), 'text/*'].join(',')
+export const LOG_UPLOAD_ACCEPT = [...ARCHIVE_SUFFIXES, ...TEXT_EXTENSIONS.map((ext) => `.${ext}`), 'text/*'].join(',')
+export const ACCEPT = [...IMAGE_TYPES, ...ARCHIVE_SUFFIXES, ...TEXT_EXTENSIONS.map((ext) => `.${ext}`), 'text/*'].join(',')
+
+export function isArchiveOrGzip(name: string): boolean {
+  const lower = name.trim().toLowerCase()
+  return ARCHIVE_SUFFIXES.some((suffix) => lower.endsWith(suffix))
+}
+
+/** 压缩包、.gz 日志或超过内联上限的大文本日志，应通过服务端上传并登记为会话日志来源（可全量检索、跳转原文） */
+export function shouldUploadAsSessionLog(file: File): boolean {
+  if (isArchiveOrGzip(file.name)) return true
+  if (IMAGE_TYPES.has(file.type) || file.type.startsWith('image/')) return false
+  return isTextFile(file) && file.size > TEXT_MAX_BYTES
+}
 
 export const DEFAULT_ATTACHMENT_QUESTION = '请结合我上传的附件分析。'
 

@@ -578,4 +578,99 @@ def blame_lines(code_dir: str, rel_path: str, start_line: int, end_line: int = 0
                newest=_stamp(newest[0]) if newest else "", drifted=drifted)
 
 
-GIT_TOOLS = [recent_changes, show_commit, blame_lines]
+# ---------------------------------------------------------------------------
+# diff_refs
+# ---------------------------------------------------------------------------
+
+
+def diff_refs(
+    code_dir: str,
+    base: str,
+    head: str = "HEAD",
+    path: str = "",
+    stat_only: bool = False,
+    max_lines: int = DEFAULT_DIFF_LINES,
+) -> ToolOutput:
+    """对比两个提交 / 分支 / tag 之间的代码差异（只读 git diff，适合排查跨版本发布改动）。
+
+    当一次发布包含多个提交（如 `v1.2.0` 到 `v1.2.1` 或 `HEAD~10` 到 `HEAD`）时，
+    先用 `stat_only=True` 看改动了哪些文件，再指定 `path` 查看可疑文件的详细 diff。
+
+    Args:
+        code_dir: 源码目录（需在 git 仓库内）。
+        base: 基准引用（提交号、tag、分支或 `HEAD~5`）。
+        head: 目标引用，默认 `HEAD`。
+        path: 只看某个文件或子目录的差异（相对 code_dir）；空字符串表示全部。
+        stat_only: 为 True 时只返回改动文件清单与增删行数统计，不输出完整 patch。
+        max_lines: diff 最多返回的行数，默认 300，上限 1000。
+    """
+    repo, error = _open_repo(code_dir)
+    if error:
+        return error
+    try:
+        base_sha = _check_ref(repo, base)
+        head_sha = _check_ref(repo, head)
+    except ValueError as exc:
+        return _err(str(exc))
+    except LookupError as exc:
+        return _hint(f"{exc}；可能是引用名写错，或本地尚未同步（需要先 git fetch）。", "no_commit")
+
+    try:
+        spec = _pathspec(repo, path)
+    except ValueError as exc:
+        return _err(str(exc))
+
+    limit = max(20, min(int(max_lines or DEFAULT_DIFF_LINES), MAX_DIFF_LINES))
+    common = ["diff", "--relative", "--no-ext-diff", "--no-textconv"]
+    try:
+        stats, _ = _run_limited(repo.base, *common, "--shortstat", base_sha, head_sha, *spec, max_lines=50)
+        commits_raw = _run(repo.base, "rev-list", "--count", f"{base_sha}..{head_sha}").strip()
+        commit_count = int(commits_raw) if commits_raw.isdigit() else None
+        if stat_only:
+            body_lines, cut = _run_limited(repo.base, *common, "--stat=120", base_sha, head_sha, *spec, max_lines=limit)
+        else:
+            body_lines, cut = _run_limited(repo.base, *common, "--patch", base_sha, head_sha, *spec, max_lines=limit)
+    except _GitError as exc:
+        return _err(f"读取区间差异失败：{exc}")
+
+    files = added = deleted = 0
+    for row in stats:
+        match = _SHORTSTAT.search(row)
+        if match:
+            files += int(match.group(1))
+            added += int(match.group(2) or 0)
+            deleted += int(match.group(3) or 0)
+
+    commit_note = f" · 相差 {commit_count} 个提交" if commit_count is not None else ""
+    header = f"--- 对比 {base} ({base_sha[:8]}) .. {head} ({head_sha[:8]}){commit_note} · {files} 个文件 +{added} -{deleted} ---"
+    if not body_lines:
+        scope_note = f"在 {path} 下" if path else ""
+        return _hint(f"{header}\n两个版本{scope_note}没有文本差异。", "empty_diff", files=0, additions=0, deletions=0)
+
+    if stat_only:
+        shown = [clip_line(line, _DIFF_LINE_CHARS) for line in body_lines]
+        tail = f"\n... 文件统计超过 {limit} 行，已截断；可用 path 缩小范围。" if cut else ""
+    else:
+        shown = [
+            clip_line(line, _DIFF_LINE_CHARS)
+            for line in redact_code("\n".join(body_lines), preserve_lines=True).split("\n")
+        ]
+        tail = (
+            f"\n... diff 超过 {limit} 行，已截断；可先设 stat_only=True 看文件清单，或用 path 只看单个文件（max_lines 上限 {MAX_DIFF_LINES}）。"
+            if cut
+            else ""
+        )
+    return _ok(
+        header + "\n" + "\n".join(shown) + tail,
+        base=base_sha[:8],
+        head=head_sha[:8],
+        commits=commit_count,
+        files=files,
+        additions=added,
+        deletions=deleted,
+        stat_only=stat_only,
+        truncated=cut,
+    )
+
+
+GIT_TOOLS = [recent_changes, show_commit, diff_refs, blame_lines]

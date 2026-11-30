@@ -22,6 +22,7 @@ import type {
   SessionDetail,
   SessionSourcesBody,
   SessionSummary,
+  SessionUploadResult,
   Share,
   SkillDetail,
   SkillSource,
@@ -30,6 +31,7 @@ import type {
   TraceItem,
   TurnFeedback,
   TurnPayload,
+  UploadResult,
 } from './types'
 
 /** 本人视图走 /api/sessions/<name>，分享链接走 /api/share/<token>，其余接口完全相同 */
@@ -140,6 +142,18 @@ export const api = {
     ),
   fsGlob: (pattern: string) => request<FsGlob>(`/api/fs/glob?${query({ pattern })}`),
   places: () => request<Place[]>('/api/fs/places'),
+  uploadLog: (file: File) =>
+    request<UploadResult>(`/api/uploads?${query({ filename: file.name || 'upload.log' })}`, {
+      method: 'POST',
+      headers: { ...CSRF_HEADERS, 'Content-Type': 'application/octet-stream' },
+      body: file,
+    }),
+  uploadSessionLog: (name: string, file: File) =>
+    request<SessionUploadResult>(`/api/sessions/${encodeURIComponent(name)}/uploads?${query({ filename: file.name || 'upload.log' })}`, {
+      method: 'POST',
+      headers: { ...CSRF_HEADERS, 'Content-Type': 'application/octet-stream' },
+      body: file,
+    }),
   models: () => request<ModelList>('/api/models'),
   trace: (session?: string, limit = 300) => request<TraceItem[]>(`/api/trace?${query({ session, limit })}`),
   createSession: (body: CreateSessionBody) =>

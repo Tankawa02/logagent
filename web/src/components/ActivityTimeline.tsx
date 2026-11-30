@@ -1,8 +1,11 @@
 import {
+  BarChart3,
+  Binary,
   Bot,
   Check,
   ChevronDown,
   FileCode2,
+  Files,
   FileText,
   FolderTree,
   GitCommitHorizontal,
@@ -34,16 +37,20 @@ export interface ToolActivity {
 }
 
 const TOOL_ICONS: Record<string, LucideIcon> = {
+  list_log_files: Files,
   log_overview: FileText,
   read_log_chunk: FileText,
   search_logs: Search,
   compare_windows: GitCompare,
+  aggregate_logs: BarChart3,
   trace_request: Route,
+  decode_value: Binary,
   list_code_files: FolderTree,
   read_code_file: FileCode2,
   grep_code: ScanSearch,
   recent_changes: History,
   show_commit: GitCommitHorizontal,
+  diff_refs: GitCompare,
   blame_lines: History,
   task: Bot,
   suggest_memory: Lightbulb,

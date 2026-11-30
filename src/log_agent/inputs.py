@@ -53,6 +53,19 @@ def resolve_log_inputs(values: list[str], stdin=None) -> list[str]:
     seen: set[str] = set()
 
     def add(path: Path) -> None:
+        from .archives import ArchiveError, extract_archive, is_archive
+
+        if is_archive(path):
+            try:
+                result = extract_archive(path)
+            except ArchiveError as exc:
+                raise LogInputError(str(exc)) from exc
+            for extracted in result.files:
+                key = str(extracted.expanduser().resolve())
+                if key not in seen:
+                    seen.add(key)
+                    resolved.append(key)
+            return
         key = str(path.expanduser().resolve())
         if key not in seen:
             seen.add(key)
