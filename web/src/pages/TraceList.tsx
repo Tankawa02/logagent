@@ -279,13 +279,13 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
   return (
     <div className="relative overflow-hidden rounded-xl border border-border bg-card">
       <div ref={scroller} className="overflow-x-auto">
-        <table className="w-full min-w-[680px] border-collapse text-sm">
+        <table className="w-full min-w-[780px] border-collapse text-sm">
           <thead className="border-b border-border bg-muted/40">
             <tr>
               <th scope="col" className={`${TH} pl-4`}>
                 状态
               </th>
-              <th scope="col" className={TH}>
+              <th scope="col" className={`${TH} min-w-56`}>
                 问题
               </th>
               <th scope="col" className={TH}>
@@ -365,11 +365,19 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
                       item.failed_tools ? `工具调用 ${item.tool_count} 次，${item.failed_tools} 次失败` : `工具调用 ${item.tool_count} 次`
                     }
                   >
-                    {item.tool_count}
-                    {item.failed_tools > 0 && <span className="ml-1 text-xs text-red-600 dark:text-red-400">{item.failed_tools} 失败</span>}
-                    {item.incomplete_tools > 0 && (
-                      <span className="ml-1 text-xs text-amber-600 dark:text-amber-400">{item.incomplete_tools} 未完成</span>
-                    )}
+                    <span className="inline-flex items-center justify-end gap-1.5">
+                      <span>{item.tool_count}</span>
+                      {item.failed_tools > 0 && (
+                        <span className="rounded-full bg-red-50 px-1.5 py-0.5 text-[11px] font-medium leading-none text-red-700 ring-1 ring-inset ring-red-200 dark:bg-red-500/15 dark:text-red-300 dark:ring-red-500/30">
+                          {item.failed_tools} 失败
+                        </span>
+                      )}
+                      {item.incomplete_tools > 0 && (
+                        <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium leading-none text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30">
+                          {item.incomplete_tools} 未完成
+                        </span>
+                      )}
+                    </span>
                   </td>
                   <td
                     className="whitespace-nowrap py-3 pl-3 pr-4 text-right align-middle text-xs tabular-nums text-muted-foreground"
@@ -545,7 +553,11 @@ export function TraceList({ session }: { session?: string }) {
               <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_18rem]">
                 <div className="min-w-0 space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <div role="tablist" aria-label="按状态筛选" className="inline-flex items-center rounded-lg bg-muted p-0.5">
+                    <div
+                      role="tablist"
+                      aria-label="按状态筛选"
+                      className="inline-flex max-w-full items-center overflow-x-auto rounded-lg bg-muted p-0.5"
+                    >
                       {tabs.map((tab) => {
                         const active = status === tab.value
                         return (
@@ -555,7 +567,7 @@ export function TraceList({ session }: { session?: string }) {
                             role="tab"
                             aria-selected={active}
                             onClick={() => setStatus(tab.value)}
-                            className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                               active ? 'bg-card font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                             }`}
                           >
@@ -567,8 +579,8 @@ export function TraceList({ session }: { session?: string }) {
                         )
                       })}
                     </div>
-                    <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2">
-                      <label className="relative min-w-40 max-w-80 flex-1">
+                    <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:flex-1 sm:justify-end">
+                      <label className="relative min-w-40 flex-1 basis-full sm:max-w-80 sm:basis-auto">
                         <span className="sr-only">搜索问题或会话</span>
                         <Search
                           className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"

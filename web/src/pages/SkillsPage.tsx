@@ -80,10 +80,15 @@ function SkillRow({ skill, active, onSelect }: { skill: SkillSummary; active: bo
             {broken ? skill.problems[0] : skill.shadowed_by ? `被「${skill.shadowed_by}」的同名技能覆盖` : skill.description}
           </span>
         </span>
-        {skill.readonly && <Link2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400" aria-label="符号链接，只读" />}
-        <span className="shrink-0 text-xs tabular-nums text-zinc-400" title={`${skill.files} 个文件`}>
-          {skill.files}
-        </span>
+        {skill.readonly && <Link2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="符号链接，只读" />}
+        {skill.files > 1 && (
+          <span
+            className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] tabular-nums text-muted-foreground"
+            title={`目录包含 ${skill.files} 个文件`}
+          >
+            {skill.files} 文件
+          </span>
+        )}
       </button>
     </li>
   )

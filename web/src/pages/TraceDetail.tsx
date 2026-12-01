@@ -84,7 +84,7 @@ function QuestionTitle({ text }: { text: string }) {
 
 function Metric({ label, value, hint }: { label: string; value: string; hint?: ReactNode }) {
   return (
-    <div className="min-w-0 bg-card px-4 py-3">
+    <div className="min-w-0 rounded-xl border border-border bg-card px-4 py-3">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="mt-0.5 truncate font-heading text-xl font-semibold tabular-nums tracking-tight text-foreground">{value}</dd>
       {hint && <dd className="mt-0.5 text-xs leading-4 text-muted-foreground">{hint}</dd>}
@@ -272,9 +272,7 @@ export function TraceDetail({
           {data.error && <ErrorBox error={data.error} />}
           {legacy && <p className="text-sm text-muted-foreground">这是旧版会话恢复出来的记录，没有保存逐轮的耗时与工具调用。</p>}
 
-          <dl
-            className={`grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-3 ${cost ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}
-          >
+          <dl className={`grid grid-cols-2 gap-3 sm:grid-cols-3 ${cost ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
             <Metric
               label="总耗时"
               value={formatDuration(data.elapsed_seconds)}

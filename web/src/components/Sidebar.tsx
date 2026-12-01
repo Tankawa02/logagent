@@ -24,7 +24,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { api } from '../lib/api'
 import { dismissDeleteError, scheduleDelete, undoDelete, useDeferredDelete } from '../lib/deferred-delete'
-import { ASSESSMENT, relativeTime, sessionMcpServers } from '../lib/format'
+import { ASSESSMENT, parseTimestamp, relativeTime, sessionMcpServers } from '../lib/format'
 import { MOD } from '../lib/shortcuts'
 import type { SessionSummary } from '../lib/types'
 import { useToast } from './Feedback'
@@ -37,12 +37,15 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+const GROUP_ORDER = ['置顶', '今天', '昨天', '最近 7 天', '更早'] as const
+
 function groupLabel(stamp: string): string {
-  const day = stamp.slice(0, 10)
-  const now = new Date()
+  const parsed = parseTimestamp(stamp)
   const pad = (n: number) => String(n).padStart(2, '0')
   const fmt = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-  if (day === fmt(now)) return '今天'
+  const day = parsed ? fmt(parsed) : stamp.slice(0, 10)
+  const now = new Date()
+  if (day >= fmt(now)) return '今天'
   const yesterday = new Date(now)
   yesterday.setDate(now.getDate() - 1)
   if (day === fmt(yesterday)) return '昨天'
@@ -144,8 +147,11 @@ export function SidebarRail({ onExpand }: { onExpand: () => void }) {
           aria-label="设置"
           className={`${NAV_ITEM} size-9 justify-center px-0 ${pathname.startsWith('/settings') ? NAV_ACTIVE : ''}`}
         >
-          <Settings className="size-4 text-muted-foreground" aria-hidden />
+          <Settings className={`size-4 ${pathname.startsWith('/settings') ? 'text-brand-strong' : 'text-muted-foreground'}`} aria-hidden />
         </Link>
+        <button type="button" onClick={openShortcuts} title="键盘快捷键（?）" aria-label="键盘快捷键" className={ICON_BUTTON}>
+          <Keyboard className="size-4" aria-hidden />
+        </button>
         <ThemeCycleButton className={ICON_BUTTON} />
       </div>
     </nav>
@@ -240,8 +246,12 @@ export function Sidebar({
       const label = s.pinned ? '置顶' : groupLabel(s.updated_at)
       map.set(label, [...(map.get(label) ?? []), s])
     }
-    // 置顶组永远在最前；其他组按最近更新的先后自然排好
-    return [...map.entries()].sort(([a], [b]) => Number(b === '置顶') - Number(a === '置顶'))
+    // 固定按「置顶 → 今天 → 昨天 → 最近 7 天 → 更早」排序，避免跨时区时分组倒挂
+    const rank = (label: string) => {
+      const idx = GROUP_ORDER.indexOf(label as (typeof GROUP_ORDER)[number])
+      return idx === -1 ? GROUP_ORDER.length : idx
+    }
+    return [...map.entries()].sort(([a], [b]) => rank(a) - rank(b))
   }, [sessions.data, deletion.pending?.name])
   const flat = useMemo(() => groups.flatMap(([, items]) => items), [groups])
 
@@ -509,7 +519,7 @@ function SessionRow({
 
   return (
     <li
-      className={`group relative flex items-center gap-1 rounded-lg transition-colors ${
+      className={`group relative rounded-lg transition-colors ${
         active ? 'bg-card shadow-sm ring-1 ring-border' : 'hover:bg-sidebar-accent'
       } ${highlighted ? 'ring-2 ring-inset ring-primary/60' : ''}`}
     >
@@ -524,7 +534,7 @@ function SessionRow({
         }}
         title={s.title || s.name}
         aria-current={active ? 'page' : undefined}
-        className="flex min-w-0 flex-1 items-start gap-2.5 rounded-lg px-2.5 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 items-start gap-2.5 rounded-lg px-2.5 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:pr-9"
       >
         <span className={`mt-[7px] size-2 shrink-0 rounded-full ${DOT[tone]}`} aria-hidden />
         <span className="min-w-0 flex-1">
@@ -548,8 +558,10 @@ function SessionRow({
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label={`${label} 的更多操作`}
-          className={`mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:opacity-100 pointer-coarse:opacity-100 ${
-            active ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
+          className={`absolute right-1 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100 ${
+            active
+              ? 'bg-card/95 shadow-[-8px_0_10px_2px_var(--card)]'
+              : 'bg-sidebar-accent/95 shadow-[-8px_0_10px_2px_var(--sidebar-accent)]'
           }`}
         >
           <MoreHorizontal className="size-4" />

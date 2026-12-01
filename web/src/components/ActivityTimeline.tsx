@@ -99,7 +99,7 @@ export const ActivityTimeline = memo(function ActivityTimeline({
     : `已完成取证`
 
   return (
-    <section aria-label="取证过程" className="ml-10 overflow-hidden rounded-xl border border-border bg-card">
+    <section aria-label="取证过程" className="overflow-hidden rounded-xl border border-border bg-card">
       <button
         type="button"
         onClick={() => setManualOpen(!open)}

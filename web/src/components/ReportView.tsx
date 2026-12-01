@@ -17,6 +17,7 @@ import { Link } from '@tanstack/react-router'
 import {
   ASSESSMENT,
   CHECK_STATUS,
+  CITATION,
   CONFIDENCE,
   EVIDENCE,
   cacheHitRate,
@@ -30,7 +31,7 @@ import {
 import { useCopy } from '../lib/hooks'
 import type { Evidence, EvidenceCheck, EvidenceItem, EvidenceRepair, Issue, SimilarCase, SourceTarget, TurnPayload } from '../lib/types'
 import { Markdown } from './Markdown'
-import { Badge, Collapse, List } from './ui'
+import { Badge, Collapse } from './ui'
 
 function itemFor(check: EvidenceCheck | null, issue: number, index: number): EvidenceItem | undefined {
   return check?.items.find((it) => it.issue === issue && it.index === index)
@@ -73,7 +74,7 @@ export function ReportView({
   const cacheRate = cacheHitRate(payload.usage)
 
   return (
-    <div className="space-y-6 p-4 sm:p-5">
+    <div className="@container space-y-6 p-4 sm:p-5">
       <header className="space-y-2.5">
         <p className="text-pretty text-lg font-semibold leading-snug tracking-tight text-foreground">{payload.question}</p>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -131,14 +132,14 @@ export function ReportView({
               结论
             </h3>
             <p className={`text-pretty text-[15px] font-medium leading-7 text-zinc-900 dark:text-zinc-50 ${PROSE}`}>
-              {analysis.conclusion}
+              <RichText text={analysis.conclusion} onOpen={onOpen} />
             </p>
             {analysis.impact && (
               <p
                 className={`mt-3 border-t border-brand-200/70 pt-3 text-sm leading-relaxed text-zinc-700 dark:border-brand-900/70 dark:text-zinc-300 ${PROSE}`}
               >
                 <span className="mr-1.5 font-medium text-zinc-900 dark:text-zinc-100">影响范围</span>
-                {analysis.impact}
+                <RichText text={analysis.impact} onOpen={onOpen} />
               </p>
             )}
           </section>
@@ -151,7 +152,7 @@ export function ReportView({
                       {i + 1}
                     </span>
                     <span className={PROSE}>
-                      <RichText text={step} />
+                      <RichText text={step} onOpen={onOpen} />
                     </span>
                   </li>
                 ))}
@@ -163,7 +164,13 @@ export function ReportView({
           ))}
           {analysis.open_questions.length > 0 && (
             <Section title="分析待确认项" icon={HelpCircle}>
-              <List items={analysis.open_questions} />
+              <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed text-foreground/80">
+                {analysis.open_questions.map((item, i) => (
+                  <li key={i} className={PROSE}>
+                    <RichText text={item} onOpen={onOpen} />
+                  </li>
+                ))}
+              </ul>
             </Section>
           )}
         </>
@@ -221,17 +228,17 @@ function IssueCard({
           </span>
           <span className={`text-pretty ${PROSE}`}>{issue.title}</span>
         </h3>
-        <dl className="grid gap-2 sm:grid-cols-2">
+        <dl className="grid gap-2 @lg:grid-cols-2">
           <div className="min-w-0 rounded-xl bg-zinc-50 px-3 py-2.5 dark:bg-zinc-900/70">
             <dt className="text-xs font-medium text-zinc-500 dark:text-zinc-400">现象</dt>
             <dd className={`mt-1 text-sm leading-relaxed text-zinc-800 dark:text-zinc-200 ${PROSE}`}>
-              <RichText text={issue.symptoms} />
+              <RichText text={issue.symptoms} onOpen={onOpen} />
             </dd>
           </div>
           <div className="min-w-0 rounded-xl bg-zinc-50 px-3 py-2.5 dark:bg-zinc-900/70">
             <dt className="text-xs font-medium text-zinc-500 dark:text-zinc-400">影响</dt>
             <dd className={`mt-1 text-sm leading-relaxed text-zinc-800 dark:text-zinc-200 ${PROSE}`}>
-              <RichText text={issue.impact} />
+              <RichText text={issue.impact} onOpen={onOpen} />
             </dd>
           </div>
         </dl>
@@ -241,7 +248,14 @@ function IssueCard({
         <Section title="根因假设" icon={Lightbulb}>
           <ol className="space-y-3">
             {issue.root_cause_hypotheses.map((h, k) => (
-              <Hypothesis key={k} index={k + 1} explanation={h.explanation} reasoning={h.reasoning} confidence={h.confidence} />
+              <Hypothesis
+                key={k}
+                index={k + 1}
+                explanation={h.explanation}
+                reasoning={h.reasoning}
+                confidence={h.confidence}
+                onOpen={onOpen}
+              />
             ))}
             {!issue.root_cause_hypotheses.length && <li className="text-sm text-zinc-400">待确认 / 暂无信息</li>}
           </ol>
@@ -262,11 +276,11 @@ function IssueCard({
           </div>
         </Section>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <ActionBlock title="处理建议" icon={Wrench} accent="emerald" items={issue.recommendations} />
-          <ActionBlock title="验证方法" icon={FlaskConical} accent="brand" items={issue.verification_steps} />
-          <ActionBlock title="复现条件" icon={Repeat} accent="zinc" items={issue.reproduction_conditions} />
-          <ActionBlock title="待确认项" icon={HelpCircle} accent="amber" items={issue.open_questions} />
+        <div className="grid gap-3 @lg:grid-cols-2">
+          <ActionBlock title="处理建议" icon={Wrench} accent="emerald" items={issue.recommendations} onOpen={onOpen} />
+          <ActionBlock title="验证方法" icon={FlaskConical} accent="brand" items={issue.verification_steps} onOpen={onOpen} />
+          <ActionBlock title="复现条件" icon={Repeat} accent="zinc" items={issue.reproduction_conditions} onOpen={onOpen} />
+          <ActionBlock title="待确认项" icon={HelpCircle} accent="amber" items={issue.open_questions} onOpen={onOpen} />
         </div>
       </div>
     </article>
@@ -292,11 +306,13 @@ function Hypothesis({
   explanation,
   reasoning,
   confidence,
+  onOpen,
 }: {
   index: number
   explanation: string
   reasoning: string
   confidence: keyof typeof CONFIDENCE_STYLE
+  onOpen?: (target: SourceTarget) => void
 }) {
   const style = CONFIDENCE_STYLE[confidence] ?? CONFIDENCE_STYLE.low
   const points = splitPoints(reasoning)
@@ -309,7 +325,7 @@ function Hypothesis({
           <Badge tone={style.badge}>可信度 {CONFIDENCE[confidence]}</Badge>
         </div>
         <p className={`text-pretty text-[15px] font-medium leading-7 text-zinc-900 dark:text-zinc-50 ${PROSE}`}>
-          <RichText text={explanation} />
+          <RichText text={explanation} onOpen={onOpen} />
         </p>
         {points.length > 0 && (
           <div className="rounded-lg bg-zinc-50 px-3 py-2.5 dark:bg-zinc-800/50">
@@ -319,7 +335,7 @@ function Hypothesis({
                 <li key={i} className="flex gap-2 text-[13px] leading-relaxed text-zinc-700 dark:text-zinc-300">
                   <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-zinc-400" aria-hidden />
                   <span className={PROSE}>
-                    <RichText text={point} />
+                    <RichText text={point} onOpen={onOpen} />
                   </span>
                 </li>
               ))}
@@ -343,11 +359,13 @@ function ActionBlock({
   icon: Icon,
   accent,
   items,
+  onOpen,
 }: {
   title: string
   icon: LucideIcon
   accent: keyof typeof ACCENT
   items: string[]
+  onOpen?: (target: SourceTarget) => void
 }) {
   return (
     <section className="min-w-0 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
@@ -363,7 +381,7 @@ function ActionBlock({
             <li key={i} className="flex gap-2 text-[13px] leading-relaxed text-zinc-700 dark:text-zinc-300">
               <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-zinc-400" aria-hidden />
               <span className={PROSE}>
-                <RichText text={item} />
+                <RichText text={item} onOpen={onOpen} />
               </span>
             </li>
           ))}
@@ -378,26 +396,79 @@ function ActionBlock({
 /** 报告正文容器：模型常写出 A/B 类名、长 URL 这类没有空格的长串，必须允许任意位置断行，否则会撑出卡片 */
 const PROSE = 'min-w-0 [overflow-wrap:anywhere]'
 
-/** 文件:行号、日志:行号 和 a.b() / FOO_BAR / key=value 这类代码片段用等宽高亮，扫一眼就能看到关键位置 */
+/** 行内反引号代码段优先剥离反引号；普通文本里的 文件:行号、a.b()、FOO_BAR、key=value 也会用等宽高亮 */
+const INLINE_CODE = /`([^`\n]+)`/g
 const TOKEN =
   /([\w$-]+(?:\.[\w$-]+)*\.[A-Za-z]{1,6}:\d+(?:-\d+)?|日志[:：]\d+(?:-\d+)?|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\(\)|[A-Za-z_][\w.]*\s?(?:==|!=|=)\s?[\w.-]+|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b)/g
 
-function RichText({ text }: { text: string }) {
-  const parts = text.split(TOKEN)
+function renderToken(raw: string, key: string, onOpen?: (target: SourceTarget) => void) {
+  const trimmed = raw.trim()
+  if (onOpen) {
+    const match = CITATION.exec(trimmed)
+    if (match && match[1] !== '日志') {
+      const start = Number(match[2])
+      const end = match[3] ? Number(match[3]) : start
+      const open = () => onOpen({ source: match[1], start, end })
+      return (
+        <span
+          key={key}
+          role="button"
+          tabIndex={0}
+          onClick={open}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              open()
+            }
+          }}
+          title={`在右侧查看原文：${trimmed}`}
+          className="mx-0.5 cursor-pointer rounded bg-brand-soft px-1 py-px font-mono text-[0.85em] text-brand-strong underline decoration-brand-300 underline-offset-2 [box-decoration-break:clone] [overflow-wrap:anywhere] hover:bg-brand-100 focus-visible:outline-2 focus-visible:outline-brand-500 dark:decoration-brand-700 dark:hover:bg-brand-900/60"
+        >
+          {trimmed}
+        </span>
+      )
+    }
+    if (parseMcpSource(trimmed)) {
+      const open = () => onOpen({ source: trimmed, start: 1, end: 1 })
+      return (
+        <span
+          key={key}
+          role="button"
+          tabIndex={0}
+          onClick={open}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              open()
+            }
+          }}
+          title={`在右侧查看 MCP 调用原文：${trimmed}`}
+          className="mx-0.5 cursor-pointer rounded bg-brand-soft px-1 py-px font-mono text-[0.85em] text-brand-strong underline decoration-brand-300 underline-offset-2 [box-decoration-break:clone] [overflow-wrap:anywhere] hover:bg-brand-100 focus-visible:outline-2 focus-visible:outline-brand-500 dark:decoration-brand-700 dark:hover:bg-brand-900/60"
+        >
+          {trimmed}
+        </span>
+      )
+    }
+  }
+  return (
+    <code
+      key={key}
+      className="mx-0.5 rounded bg-zinc-100 px-1 py-px font-mono text-[0.85em] text-zinc-800 [box-decoration-break:clone] [overflow-wrap:anywhere] dark:bg-zinc-800 dark:text-zinc-200"
+    >
+      {raw}
+    </code>
+  )
+}
+
+function RichText({ text, onOpen }: { text: string; onOpen?: (target: SourceTarget) => void }) {
+  const segments = text.split(INLINE_CODE)
   return (
     <>
-      {parts.map((part, i) =>
-        i % 2 === 1 ? (
-          <code
-            key={i}
-            className="mx-0.5 rounded bg-zinc-100 px-1 py-px font-mono text-[0.85em] text-zinc-800 [overflow-wrap:anywhere] [box-decoration-break:clone] dark:bg-zinc-800 dark:text-zinc-200"
-          >
-            {part}
-          </code>
-        ) : (
-          part
-        ),
-      )}
+      {segments.map((seg, i) => {
+        if (i % 2 === 1) return renderToken(seg, `c-${i}`, onOpen)
+        const parts = seg.split(TOKEN)
+        return parts.map((part, j) => (j % 2 === 1 ? renderToken(part, `t-${i}-${j}`, onOpen) : part))
+      })}
     </>
   )
 }

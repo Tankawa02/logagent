@@ -1,5 +1,6 @@
 import { Check, ChevronDown } from 'lucide-react'
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { createPortal } from 'react-dom'
 
 /** 和服务端一致：不带 provider 前缀的按 openai 处理 */
 function normalizeModel(value: string) {
@@ -14,6 +15,26 @@ function normalizeModel(value: string) {
 export function isUnknownModel(value: string, options: string[]) {
   if (!value.trim() || options.length === 0) return false
   return !options.includes(normalizeModel(value))
+}
+
+interface MenuPos {
+  left: number
+  width: number
+  top?: number
+  bottom?: number
+  maxHeight: number
+}
+
+function measureMenu(el: HTMLElement | null): MenuPos | null {
+  if (!el) return null
+  const rect = el.getBoundingClientRect()
+  const spaceBelow = window.innerHeight - rect.bottom - 10
+  const spaceAbove = rect.top - 10
+  const dropUp = spaceBelow < 220 && spaceAbove > spaceBelow
+  const maxHeight = Math.max(120, Math.min(256, dropUp ? spaceAbove : spaceBelow))
+  return dropUp
+    ? { left: rect.left, width: rect.width, bottom: window.innerHeight - rect.top + 6, maxHeight }
+    : { left: rect.left, width: rect.width, top: rect.bottom + 6, maxHeight }
 }
 
 export function ModelCombobox({
@@ -39,12 +60,30 @@ export function ModelCombobox({
   wrapperClassName?: string
 }) {
   const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState<MenuPos | null>(null)
   const [active, setActive] = useState(-1)
   const [filtering, setFiltering] = useState(false)
   const listId = useId()
   const errorId = `${listId}-error`
   const unknown = validate && !loading && isUnknownModel(value, options)
+  const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
+
+  const openMenu = useCallback(() => {
+    setPos(measureMenu(inputRef.current))
+    setOpen(true)
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    const sync = () => setPos(measureMenu(inputRef.current))
+    window.addEventListener('resize', sync, { passive: true })
+    window.addEventListener('scroll', sync, { capture: true, passive: true })
+    return () => {
+      window.removeEventListener('resize', sync)
+      window.removeEventListener('scroll', sync, { capture: true })
+    }
+  }, [open])
 
   const filtered = useMemo(() => {
     const q = value.trim().toLowerCase()
@@ -67,7 +106,7 @@ export function ModelCombobox({
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault()
-      if (!open) setOpen(true)
+      if (!open) openMenu()
       if (filtered.length) move(Math.min(active + 1, filtered.length - 1))
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
@@ -85,9 +124,16 @@ export function ModelCombobox({
     }
   }
 
+  const menuStyle: CSSProperties | undefined = pos
+    ? { left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, maxHeight: pos.maxHeight }
+    : undefined
+
+  const showMenu = open && (loading || filtered.length > 0) && pos !== null
+
   return (
     <div className={`relative ${wrapperClassName}`}>
       <input
+        ref={inputRef}
         id={id}
         role="combobox"
         aria-expanded={open}
@@ -100,11 +146,11 @@ export function ModelCombobox({
         onChange={(e) => {
           onChange(e.target.value)
           setFiltering(true)
-          setOpen(true)
+          openMenu()
           setActive(-1)
         }}
-        onFocus={() => setOpen(true)}
-        onClick={() => setOpen(true)}
+        onFocus={openMenu}
+        onClick={openMenu}
         onBlur={() => setOpen(false)}
         onKeyDown={onKeyDown}
         placeholder={defaultModel ? `默认 ${defaultModel}` : 'provider:model'}
@@ -116,42 +162,45 @@ export function ModelCombobox({
         className={`pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70 transition-transform ${open ? 'rotate-180' : ''}`}
         aria-hidden
       />
-      {open && (loading || filtered.length > 0) && (
-        <ul
-          ref={listRef}
-          id={listId}
-          role="listbox"
-          className="absolute inset-x-0 top-full z-30 mt-1.5 max-h-64 overflow-auto rounded-xl border border-border bg-card p-1 shadow-lg"
-        >
-          {filtered.map((m, i) => {
-            const selected = m === value
-            return (
-              <li
-                key={m}
-                id={`${listId}-${i}`}
-                role="option"
-                aria-selected={selected}
-                // mousedown 先于 input blur，避免列表在点击前就被关掉
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  choose(m)
-                }}
-                onMouseEnter={() => setActive(i)}
-                className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 font-mono text-[13px] ${
-                  i === active ? 'bg-muted' : ''
-                } ${selected ? 'text-brand-700 dark:text-brand-300' : 'text-foreground/80'}`}
-              >
-                <span className="truncate">{m}</span>
-                <span className="flex shrink-0 items-center gap-1.5">
-                  {m === defaultModel && <span className="font-sans text-xs text-muted-foreground">默认</span>}
-                  {selected && <Check className="h-3.5 w-3.5" aria-hidden />}
-                </span>
-              </li>
-            )
-          })}
-          {loading && !filtered.length && <li className="px-2.5 py-1.5 text-xs text-muted-foreground/70">正在读取模型列表…</li>}
-        </ul>
-      )}
+      {showMenu &&
+        createPortal(
+          <ul
+            ref={listRef}
+            id={listId}
+            role="listbox"
+            style={menuStyle}
+            className="fixed z-[70] animate-menu-in overflow-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg motion-reduce:animate-none"
+          >
+            {filtered.map((m, i) => {
+              const selected = m === value
+              return (
+                <li
+                  key={m}
+                  id={`${listId}-${i}`}
+                  role="option"
+                  aria-selected={selected}
+                  // mousedown 先于 input blur，避免列表在点击前就被关掉
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    choose(m)
+                  }}
+                  onMouseEnter={() => setActive(i)}
+                  className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 font-mono text-[13px] ${
+                    i === active ? 'bg-accent' : ''
+                  } ${selected ? 'text-brand-strong' : 'text-foreground/85'}`}
+                >
+                  <span className="truncate">{m}</span>
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {m === defaultModel && <span className="font-sans text-xs text-muted-foreground">默认</span>}
+                    {selected && <Check className="h-3.5 w-3.5" aria-hidden />}
+                  </span>
+                </li>
+              )
+            })}
+            {loading && !filtered.length && <li className="px-2.5 py-1.5 text-xs text-muted-foreground/70">正在读取模型列表…</li>}
+          </ul>,
+          document.body,
+        )}
       {unknown && (
         <p id={errorId} className="mt-1 text-xs text-red-600 dark:text-red-400">
           模型列表里没有「{value.trim()}」，请从下拉列表中选择{defaultModel ? '，或清空使用默认模型' : ''}

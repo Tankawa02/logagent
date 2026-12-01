@@ -50,7 +50,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const onKeyDown = useModal(dialog, onClose)
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[10vh] backdrop-blur-[2px] animate-backdrop-in motion-reduce:animate-none"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 backdrop-blur-[2px] animate-backdrop-in motion-reduce:animate-none sm:p-4"
       onClick={onClose}
     >
       <div
@@ -61,38 +61,40 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
         tabIndex={-1}
         onKeyDown={onKeyDown}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md animate-dialog-in space-y-4 rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-xl motion-reduce:animate-none"
+        className="flex max-h-[86dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl animate-dialog-in motion-reduce:animate-none"
       >
-        <div className="flex items-center justify-between">
+        <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-3.5">
           <h2 id="shortcuts-title" className="text-base font-semibold text-foreground">
             键盘快捷键
           </h2>
-          <Button variant="ghost" onClick={onClose} aria-label="关闭">
+          <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={onClose} aria-label="关闭">
             <X className="h-4 w-4" aria-hidden />
           </Button>
         </div>
-        {GROUPS.map((group) => (
-          <section key={group.title} className="space-y-1.5">
-            <h3 className="text-xs font-medium text-muted-foreground">{group.title}</h3>
-            <dl className="divide-y divide-border">
-              {group.items.map(([keys, label]) => (
-                <div key={label} className="flex items-center justify-between gap-4 py-1.5 text-sm">
-                  <dt className="text-foreground/85">{label}</dt>
-                  <dd className="flex shrink-0 gap-1">
-                    {keys.map((key) => (
-                      <kbd
-                        key={key}
-                        className="min-w-6 rounded-md border border-border bg-muted px-1.5 py-0.5 text-center font-sans text-xs text-muted-foreground shadow-xs"
-                      >
-                        {key}
-                      </kbd>
-                    ))}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        ))}
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          {GROUPS.map((group) => (
+            <section key={group.title} className="space-y-1.5">
+              <h3 className="text-xs font-medium text-muted-foreground">{group.title}</h3>
+              <dl className="divide-y divide-border">
+                {group.items.map(([keys, label]) => (
+                  <div key={label} className="flex items-center justify-between gap-4 py-1.5 text-sm">
+                    <dt className="text-foreground/85">{label}</dt>
+                    <dd className="flex shrink-0 gap-1">
+                      {keys.map((key) => (
+                        <kbd
+                          key={key}
+                          className="min-w-6 rounded-md border border-border bg-muted px-1.5 py-0.5 text-center font-sans text-xs text-muted-foreground shadow-xs"
+                        >
+                          {key}
+                        </kbd>
+                      ))}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))}
+        </div>
       </div>
     </div>
   )

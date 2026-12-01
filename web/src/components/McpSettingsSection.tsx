@@ -80,7 +80,7 @@ export function McpSettingsSection() {
   const data = mcp.data
 
   return (
-    <section id="mcp" aria-labelledby="mcp-title" className="scroll-mt-6 rounded-xl border border-border bg-card">
+    <section id="mcp" aria-labelledby="mcp-title" className="scroll-mt-14 rounded-xl border border-border bg-card lg:scroll-mt-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
         <div>
           <div className="flex flex-wrap items-center gap-2">

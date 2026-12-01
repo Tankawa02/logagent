@@ -73,9 +73,29 @@ export const TURN_STATUS: Record<string, { label: string; tone: Tone }> = {
   interrupted: { label: '已中断', tone: 'amber' },
 }
 
+const TZ_SUFFIX = /(?:Z|[+-]\d{2}:?\d{2})$/i
+
+/** 解析后端返回的时间戳（兼容带时区偏移的 ISO 与无时区的 YYYY-MM-DD HH:MM:SS，后者按浏览器本地时间处理） */
+export function parseTimestamp(value: string | null | undefined): Date | null {
+  if (!value) return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  const normalized = trimmed.includes('T') ? trimmed : trimmed.replace(' ', 'T')
+  const ms = Date.parse(normalized)
+  return Number.isNaN(ms) ? null : new Date(ms)
+}
+
 export function formatGenerated(value: string | null | undefined): string {
   if (!value) return '时间未知'
-  return value.replace('T', ' ').replace(/(\.\d+)?([+-]\d{2}:\d{2}|Z)$/, '')
+  const trimmed = value.trim()
+  if (TZ_SUFFIX.test(trimmed)) {
+    const d = parseTimestamp(trimmed)
+    if (d) {
+      const pad = (n: number) => String(n).padStart(2, '0')
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+    }
+  }
+  return trimmed.replace('T', ' ').replace(/(\.\d+)?([+-]\d{2}:?\d{2}|Z)$/i, '')
 }
 
 function startOfDay(ms: number): number {
@@ -86,7 +106,7 @@ function startOfDay(ms: number): number {
 
 /** 列表里的「今天 14:28 / 昨天 18:40 / 10月9日 16:22」，跨年再带上年份 */
 export function formatDayTime(value: string | null | undefined, now: number = Date.now()): string {
-  const at = value ? Date.parse(value) : NaN
+  const at = parseTimestamp(value)?.getTime() ?? NaN
   if (Number.isNaN(at)) return formatGenerated(value)
   const d = new Date(at)
   const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
@@ -98,13 +118,13 @@ export function formatDayTime(value: string | null | undefined, now: number = Da
 }
 
 export function isToday(value: string | null | undefined, now: number = Date.now()): boolean {
-  const at = value ? Date.parse(value) : NaN
+  const at = parseTimestamp(value)?.getTime() ?? NaN
   return !Number.isNaN(at) && startOfDay(at) === startOfDay(now)
 }
 
 /** 侧边栏里的「刚刚 / 5 分钟前 / 3 小时前 / 2 天前」，超过一周显示月-日 */
 export function relativeTime(iso: string, now: number = Date.now()): string {
-  const at = Date.parse(iso)
+  const at = parseTimestamp(iso)?.getTime() ?? NaN
   if (Number.isNaN(at)) return ''
   const minutes = Math.floor((now - at) / 60_000)
   if (minutes < 1) return '刚刚'

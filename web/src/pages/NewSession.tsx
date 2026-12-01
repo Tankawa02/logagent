@@ -386,13 +386,26 @@ export function NewSession({ from }: { from?: string }) {
             </div>
           </form>
 
-          {showBlocker && <p className="mt-2 text-xs text-amber-700 sm:hidden dark:text-amber-300">{blocker}</p>}
+          {showBlocker && (
+            <p className="mt-2 text-xs text-amber-700 sm:hidden dark:text-amber-300">
+              {blocker}
+              {block?.field && (
+                <button
+                  type="button"
+                  onClick={goToBlocker}
+                  className="ml-1.5 rounded-sm font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  去填写
+                </button>
+              )}
+            </p>
+          )}
           {create.error && (
             <div className="mt-3">
               <ErrorBox error={create.error} />
             </div>
           )}
-          <p className="mt-2 text-center text-xs text-muted-foreground">Enter 开始分析 · Shift + Enter 换行</p>
+          <p className="mt-2 hidden text-center text-xs text-muted-foreground sm:block">Enter 开始分析 · Shift + Enter 换行</p>
 
           {!question.trim() && (
             <section aria-labelledby="try-asking" className="mt-7">

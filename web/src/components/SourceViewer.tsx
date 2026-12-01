@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { PlugZap, Search, WrapText } from 'lucide-react'
+import { ChevronDown, ChevronUp, PlugZap, Search, WrapText, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, scopeKey, type Scope } from '../lib/api'
 import { parseMcpSource, parseMcpToolName, splitPath } from '../lib/format'
@@ -138,35 +138,20 @@ export function SourceViewer({ scope, target, toolCalls }: { scope: Scope; targe
         </Button>
       </CardHeader>
       {finding && (
-        <div className="flex items-center gap-2 border-b border-zinc-100 px-3 py-1.5 dark:border-zinc-800">
-          <input
-            autoFocus
-            type="search"
-            value={needle}
-            onChange={(e) => {
-              setNeedle(e.target.value)
-              setCursor(0)
-            }}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return
-              if (e.key === 'Enter' && matches.length) {
-                e.preventDefault()
-                setCursor((c) => (c + (e.shiftKey ? -1 : 1) + matches.length) % matches.length)
-              } else if (e.key === 'Escape') {
-                e.preventDefault()
-                e.stopPropagation()
-                setFinding(false)
-                setNeedle('')
-              }
-            }}
-            placeholder="查找（Enter 下一个，Shift+Enter 上一个）"
-            aria-label="在原文中查找"
-            className="min-w-0 flex-1 bg-transparent font-mono text-xs text-zinc-800 outline-none placeholder:font-sans placeholder:text-zinc-400 dark:text-zinc-200"
-          />
-          <span className="shrink-0 text-xs tabular-nums text-zinc-500 dark:text-zinc-400" aria-live="polite">
-            {needle ? (matches.length ? `${cursor + 1}/${matches.length}` : '无匹配') : ''}
-          </span>
-        </div>
+        <FindBar
+          needle={needle}
+          count={matches.length}
+          cursor={cursor}
+          onChange={(v) => {
+            setNeedle(v)
+            setCursor(0)
+          }}
+          onStep={(delta) => setCursor((c) => (c + delta + matches.length) % matches.length)}
+          onClose={() => {
+            setFinding(false)
+            setNeedle('')
+          }}
+        />
       )}
       {query.error && (
         <div className="p-4">
@@ -375,35 +360,20 @@ function McpSourceView({
         </Button>
       </CardHeader>
       {finding && parsedCalls.length > 0 && (
-        <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
-          <input
-            autoFocus
-            type="search"
-            value={needle}
-            onChange={(e) => {
-              setNeedle(e.target.value)
-              setCursor(0)
-            }}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return
-              if (e.key === 'Enter' && matches.length) {
-                e.preventDefault()
-                setCursor((c) => (c + (e.shiftKey ? -1 : 1) + matches.length) % matches.length)
-              } else if (e.key === 'Escape') {
-                e.preventDefault()
-                e.stopPropagation()
-                setFinding(false)
-                setNeedle('')
-              }
-            }}
-            placeholder="查找（Enter 下一个，Shift+Enter 上一个）"
-            aria-label="在原文中查找"
-            className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:font-sans placeholder:text-muted-foreground"
-          />
-          <span className="shrink-0 text-xs tabular-nums text-muted-foreground" aria-live="polite">
-            {needle ? (matches.length ? `${cursor + 1}/${matches.length}` : '无匹配') : ''}
-          </span>
-        </div>
+        <FindBar
+          needle={needle}
+          count={matches.length}
+          cursor={cursor}
+          onChange={(v) => {
+            setNeedle(v)
+            setCursor(0)
+          }}
+          onStep={(delta) => setCursor((c) => (c + delta + matches.length) % matches.length)}
+          onClose={() => {
+            setFinding(false)
+            setNeedle('')
+          }}
+        />
       )}
       <div ref={scroller} className="relative min-h-0 flex-1 space-y-3 overflow-auto p-3">
         {target.excerpt && (
@@ -466,6 +436,70 @@ function McpSourceView({
         )}
       </div>
     </Card>
+  )
+}
+
+function FindBar({
+  needle,
+  count,
+  cursor,
+  onChange,
+  onStep,
+  onClose,
+}: {
+  needle: string
+  count: number
+  cursor: number
+  onChange: (value: string) => void
+  onStep: (delta: number) => void
+  onClose: () => void
+}) {
+  const iconBtn =
+    'inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35'
+  return (
+    <div className="flex items-center gap-1 border-b border-border px-3 py-1.5">
+      <input
+        autoFocus
+        type="text"
+        value={needle}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
+          if (e.key === 'Enter' && count) {
+            e.preventDefault()
+            onStep(e.shiftKey ? -1 : 1)
+          } else if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            onClose()
+          }
+        }}
+        placeholder="查找（Enter 下一个，Shift+Enter 上一个）"
+        aria-label="在原文中查找"
+        className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:font-sans placeholder:text-muted-foreground"
+      />
+      {needle && (
+        <span className="shrink-0 px-1 text-xs tabular-nums text-muted-foreground" aria-live="polite">
+          {count ? `${cursor + 1}/${count}` : '无匹配'}
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={() => onStep(-1)}
+        disabled={!count}
+        aria-label="上一个匹配"
+        title="上一个（Shift+Enter）"
+        className={iconBtn}
+      >
+        <ChevronUp className="size-3.5" aria-hidden />
+      </button>
+      <button type="button" onClick={() => onStep(1)} disabled={!count} aria-label="下一个匹配" title="下一个（Enter）" className={iconBtn}>
+        <ChevronDown className="size-3.5" aria-hidden />
+      </button>
+      <button type="button" onClick={onClose} aria-label="关闭查找" title="关闭（Esc）" className={iconBtn}>
+        <X className="size-3.5" aria-hidden />
+      </button>
+    </div>
   )
 }
 
