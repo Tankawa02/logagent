@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useLocation } from '@tanstack/react-router'
 import { Check, CircleAlert, Eye, EyeOff, Lock, PlugZap } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { isUnknownModel, ModelCombobox } from '../components/ModelCombobox'
 import { McpSettingsSection } from '../components/McpSettingsSection'
-import { Badge, Button, ErrorBox, FormSkeleton, Spinner } from '../components/ui'
+import { Badge, Button, ErrorBox, FormSkeleton, Spinner, Switch } from '../components/ui'
 import { PageScaffold } from '../components/TopBar'
 import { api } from '../lib/api'
 import type { ConnectionTestResult, SettingField, SettingKey, Settings, SettingsUpdate, SettingValue } from '../lib/types'
@@ -74,10 +75,32 @@ function initialDraft(settings: Settings): Draft {
 
 export function SettingsPage() {
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings, staleTime: 0 })
+  const location = useLocation()
+  const hashTarget = (location.hash || '').replace(/^#/, '')
+  // 带 #mcp 冷启动进入时等待 MCP 区块数据就绪再定位，避免服务卡片展开前滚不到顶
+  const mcpForHash = useQuery({
+    queryKey: ['mcp'],
+    queryFn: api.mcp,
+    enabled: Boolean(settings.data && hashTarget === 'mcp'),
+  })
   // 放在外层：保存后表单会按新数据重建，提示不能跟着丢
   const [savedAt, setSavedAt] = useState<number | null>(null)
   const [activeSection, setActiveSection] = useState<string>(SECTIONS[0].id)
   const navRef = useRef<HTMLElement>(null)
+
+  // 带 #hash 跳进设置页（例如新建分析页点「管理 MCP」跳 /settings#mcp）时，等内容挂载后再滚到目标分区
+  useEffect(() => {
+    if (!settings.data) return
+    if (!hashTarget || !SECTIONS.some((s) => s.id === hashTarget)) return
+    if (hashTarget === 'mcp' && mcpForHash.isPending) return
+    const frame = requestAnimationFrame(() => {
+      const el = document.getElementById(hashTarget)
+      if (!el) return
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      setActiveSection(hashTarget)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [settings.data, hashTarget, mcpForHash.isPending])
 
   useEffect(() => {
     if (!settings.data) return
@@ -500,7 +523,14 @@ function SettingsForm({
         )}
       </p>
 
-      <div className="sticky bottom-0 z-10 -mx-1 flex items-center gap-3 rounded-xl border border-border bg-card/95 px-4 py-3 shadow-lg shadow-foreground/5 backdrop-blur dark:shadow-black/30">
+      {/* 有未保存改动或报错时吸底浮起；无改动时静态停在表单底部，不压住下方独立保存的 MCP 区块 */}
+      <div
+        className={`flex flex-wrap items-center gap-3 rounded-xl border border-border px-4 py-3 transition-shadow ${
+          dirty || invalidModel || save.error
+            ? 'sticky bottom-0 z-10 -mx-1 bg-card/95 shadow-lg shadow-foreground/5 backdrop-blur dark:shadow-black/30'
+            : 'bg-card/60'
+        }`}
+      >
         <div className="min-w-0 flex-1 text-[13px]" aria-live="polite">
           {save.error ? (
             <span className="inline-flex items-center gap-1.5 text-red-700 dark:text-red-300">
@@ -569,44 +599,6 @@ function SourceNote({ field }: { field: SettingField }) {
     )
   }
   return null
-}
-
-function Switch({
-  id,
-  checked,
-  disabled,
-  onChange,
-  label,
-}: {
-  id: string
-  checked: boolean
-  disabled?: boolean
-  onChange: (next: boolean) => void
-  label: string
-}) {
-  return (
-    <div className="flex items-center gap-3">
-      <button
-        id={id}
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-50 ${
-          checked ? 'bg-primary' : 'bg-input'
-        }`}
-      >
-        <span
-          aria-hidden
-          className={`inline-block size-4 rounded-full bg-white shadow-sm transition-transform ${checked ? 'translate-x-4.5' : 'translate-x-0.5'}`}
-        />
-      </button>
-      <span className="text-[13px] text-foreground" aria-hidden>
-        {label}
-      </span>
-    </div>
-  )
 }
 
 function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {

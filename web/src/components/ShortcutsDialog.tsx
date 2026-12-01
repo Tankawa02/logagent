@@ -49,7 +49,10 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDivElement>(null)
   const onKeyDown = useModal(dialog, onClose)
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 p-4 pt-[10vh]" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[10vh] backdrop-blur-[2px] animate-backdrop-in motion-reduce:animate-none"
+      onClick={onClose}
+    >
       <div
         ref={dialog}
         role="dialog"

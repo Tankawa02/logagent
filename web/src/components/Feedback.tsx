@@ -88,7 +88,10 @@ function ConfirmDialog({ options, onSettle }: { options: ConfirmOptions; onSettl
   const { title, description, confirmLabel = '确定', cancelLabel = '取消', danger = false } = options
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 p-4 pt-[18vh]" onClick={cancel}>
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[18vh] backdrop-blur-[2px] animate-backdrop-in motion-reduce:animate-none"
+      onClick={cancel}
+    >
       <div
         ref={dialog}
         role="alertdialog"

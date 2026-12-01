@@ -53,7 +53,7 @@ const BUTTON_SIZE = {
 /** 调用方传入的 className 会覆盖默认的圆角、内边距等（用 tailwind-merge 去掉冲突的类） */
 export function buttonClass(variant: keyof typeof BUTTON_VARIANT = 'secondary', size: keyof typeof BUTTON_SIZE = 'sm', className = '') {
   return twMerge(
-    'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-sm font-medium transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-50',
+    'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-sm font-medium transition-[color,background-color,border-color,transform] duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 active:scale-[0.98] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50',
     BUTTON_VARIANT[variant],
     BUTTON_SIZE[size],
     className,
@@ -216,6 +216,51 @@ export function Collapse({ open, id, className = '', children }: { open: boolean
       } ${className}`}
     >
       <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  )
+}
+
+/** 统一开关控件（设置页与 MCP 表单共用，替代原生 checkbox） */
+export function Switch({
+  id,
+  checked,
+  disabled,
+  onChange,
+  label,
+  hint,
+}: {
+  id?: string
+  checked: boolean
+  disabled?: boolean
+  onChange: (next: boolean) => void
+  label: string
+  hint?: string
+}) {
+  return (
+    <div className="flex items-start gap-2.5">
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={id ? undefined : label}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-50 ${
+          checked ? 'bg-primary' : 'bg-input'
+        }`}
+      >
+        <span
+          aria-hidden
+          className={`inline-block size-4 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none ${
+            checked ? 'translate-x-4.5' : 'translate-x-0.5'
+          }`}
+        />
+      </button>
+      <span className="min-w-0 cursor-pointer select-none" onClick={() => !disabled && onChange(!checked)}>
+        <span className="block text-[13px] leading-5 text-foreground">{label}</span>
+        {hint && <span className="block text-xs leading-4 text-muted-foreground">{hint}</span>}
+      </span>
     </div>
   )
 }

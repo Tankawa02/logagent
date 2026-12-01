@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Check, PlugZap, Shield } from 'lucide-react'
 import { api } from '../lib/api'
-import { Badge } from './ui'
 
 /** 在「新建分析」与「调整来源」里勾选要挂载给本次会话的 MCP 服务 */
 export function McpPicker({
@@ -77,10 +76,12 @@ export function McpPicker({
               aria-checked={active}
               onClick={() => toggle(srv.name)}
               title={srv.description ? `${srv.name} — ${srv.description} (${srv.target_preview})` : srv.target_preview}
-              className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-[color,background-color,border-color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] motion-reduce:active:scale-100 ${
                 active
                   ? 'border-primary/40 bg-brand-soft text-brand-strong'
-                  : 'border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground'
+                  : !srv.enabled
+                    ? 'border-border/70 bg-background/60 text-muted-foreground/80 hover:bg-accent hover:text-foreground'
+                    : 'border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground'
               }`}
             >
               <span
@@ -92,9 +93,9 @@ export function McpPicker({
                 {active && <Check className="size-2.5" />}
               </span>
               <span className="truncate font-mono font-medium">{srv.name}</span>
-              <span className="shrink-0 text-[11px] opacity-75">{srv.transport === 'http' ? 'HTTP' : srv.transport}</span>
+              <span className="shrink-0 text-[11px] opacity-75">{srv.transport === 'stdio' ? 'stdio' : srv.transport.toUpperCase()}</span>
               {srv.read_only && <Shield className="size-3 shrink-0 opacity-65" aria-hidden />}
-              {!srv.enabled && <Badge tone="gray">停用</Badge>}
+              {!srv.enabled && <span className="shrink-0 text-[11px] opacity-70">· 停用</span>}
             </button>
           )
         })}

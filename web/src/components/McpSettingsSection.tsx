@@ -4,7 +4,8 @@ import { useRef, useState, type FormEvent } from 'react'
 import { api } from '../lib/api'
 import { useModal } from '../lib/hooks'
 import type { McpConfigResponse, McpServer, McpServerPayload, McpTestResult, McpTransport } from '../lib/types'
-import { Badge, Button, Collapse, ErrorBox, Spinner } from './ui'
+import { useConfirm, useToast } from './Feedback'
+import { Badge, Button, Collapse, ErrorBox, Spinner, Switch } from './ui'
 
 const FIELD =
   'h-9 w-full rounded-lg border border-input bg-background px-3 text-[13px] text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground'
@@ -31,9 +32,10 @@ function splitPatterns(raw: string): string[] {
 
 export function McpSettingsSection() {
   const client = useQueryClient()
+  const toast = useToast()
+  const confirm = useConfirm()
   const mcp = useQuery({ queryKey: ['mcp'], queryFn: api.mcp, staleTime: 0 })
   const [editing, setEditing] = useState<{ mode: 'create' } | { mode: 'edit'; server: McpServer } | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [testResults, setTestResults] = useState<Record<string, McpTestResult>>({})
   const [testingName, setTestingName] = useState<string | null>(null)
   const [testErrors, setTestErrors] = useState<Record<string, string>>({})
@@ -59,11 +61,21 @@ export function McpSettingsSection() {
 
   const deleteServer = useMutation({
     mutationFn: (name: string) => api.deleteMcpServer(name),
-    onSuccess: (next) => {
-      setConfirmDelete(null)
+    onSuccess: (next, name) => {
       client.setQueryData(['mcp'], next)
+      toast(`已删除 MCP 服务「${name}」`)
     },
   })
+
+  async function requestDeleteServer(name: string) {
+    const ok = await confirm({
+      title: `删除 MCP 服务「${name}」？`,
+      description: '将从用户级 ~/.log-agent/config.toml 中移除该服务配置；已保存的密钥不会一并删除。',
+      confirmLabel: '删除',
+      danger: true,
+    })
+    if (ok) deleteServer.mutate(name)
+  }
 
   const data = mcp.data
 
@@ -71,9 +83,12 @@ export function McpSettingsSection() {
     <section id="mcp" aria-labelledby="mcp-title" className="scroll-mt-6 rounded-xl border border-border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
         <div>
-          <h2 id="mcp-title" className="text-sm font-semibold text-foreground">
-            MCP 数据源
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id="mcp-title" className="text-sm font-semibold text-foreground">
+              MCP 数据源
+            </h2>
+            <Badge tone="gray">即时生效</Badge>
+          </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
             接入通用 MCP 服务（stdio / Streamable HTTP / SSE），免下载直连远程日志、指标、文档或其他数据源
           </p>
@@ -112,8 +127,11 @@ export function McpSettingsSection() {
                     const errText = testErrors[srv.name]
                     const testing = testingName === srv.name && testServer.isPending
                     return (
-                      <div key={srv.name} className="rounded-xl border border-border bg-background/60 p-3.5">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div
+                        key={srv.name}
+                        className="rounded-xl border border-border bg-background/60 p-3.5 transition-colors hover:border-border/80"
+                      >
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                           <div className="min-w-0 flex-1 space-y-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-mono text-[13px] font-semibold text-foreground">{srv.name}</span>
@@ -153,7 +171,7 @@ export function McpSettingsSection() {
                               </p>
                             )}
                           </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2.5 sm:shrink-0 sm:border-t-0 sm:pt-0">
                             <Button
                               type="button"
                               variant="secondary"
@@ -176,32 +194,16 @@ export function McpSettingsSection() {
                                   <Pencil className="size-3.5" aria-hidden />
                                   编辑
                                 </Button>
-                                {confirmDelete === srv.name ? (
-                                  <div className="flex items-center gap-1">
-                                    <Button
-                                      type="button"
-                                      variant="danger"
-                                      size="xs"
-                                      disabled={deleteServer.isPending}
-                                      onClick={() => deleteServer.mutate(srv.name)}
-                                    >
-                                      确认删除
-                                    </Button>
-                                    <Button type="button" variant="ghost" size="xs" onClick={() => setConfirmDelete(null)}>
-                                      取消
-                                    </Button>
-                                  </div>
-                                ) : (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="xs"
-                                    onClick={() => setConfirmDelete(srv.name)}
-                                    aria-label={`删除 ${srv.name}`}
-                                  >
-                                    <Trash2 className="size-3.5 text-muted-foreground" aria-hidden />
-                                  </Button>
-                                )}
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="xs"
+                                  disabled={deleteServer.isPending}
+                                  onClick={() => void requestDeleteServer(srv.name)}
+                                  aria-label={`删除 ${srv.name}`}
+                                >
+                                  <Trash2 className="size-3.5 text-muted-foreground" aria-hidden />
+                                </Button>
                               </>
                             )}
                           </div>
@@ -244,9 +246,10 @@ export function McpSettingsSection() {
         <McpServerModal
           mode={editing.mode}
           server={editing.mode === 'edit' ? editing.server : undefined}
-          onSaved={(next) => {
+          onSaved={(next, savedName) => {
             client.setQueryData(['mcp'], next)
             setEditing(null)
+            toast(editing.mode === 'create' ? `已添加 MCP 服务「${savedName}」` : `已保存 MCP 服务「${savedName}」`)
           }}
           onClose={() => setEditing(null)}
         />
@@ -261,18 +264,18 @@ function TestResultBanner({ result }: { result: McpTestResult }) {
 
   if (!result.ok) {
     return (
-      <div className="mt-2.5 rounded-lg border border-red-200 bg-red-50/70 px-3 py-2 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+      <div className="mt-2.5 animate-tab-in rounded-lg border border-red-200 bg-red-50/70 px-3 py-2 text-xs text-red-700 motion-reduce:animate-none dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
         <span className="inline-flex items-center gap-1.5 font-medium">
           <CircleAlert className="size-3.5 shrink-0" aria-hidden />
           连接失败 · {result.latency_s.toFixed(2)}s
         </span>
-        {result.error && <p className="mt-1 break-all font-mono text-[11px]">{result.error}</p>}
+        {result.error && <p className="mt-1 break-words font-mono text-[11px] [overflow-wrap:anywhere]">{result.error}</p>}
       </div>
     )
   }
 
   return (
-    <div className="mt-2.5 rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs dark:border-emerald-500/30 dark:bg-emerald-500/10">
+    <div className="mt-2.5 animate-tab-in rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs motion-reduce:animate-none dark:border-emerald-500/30 dark:bg-emerald-500/10">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex flex-wrap items-center gap-1.5 text-emerald-700 dark:text-emerald-300">
           <Check className="size-3.5 shrink-0" aria-hidden />
@@ -347,6 +350,8 @@ function TestResultBanner({ result }: { result: McpTestResult }) {
 }
 
 function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdated: (secrets: McpConfigResponse['secrets']) => void }) {
+  const toast = useToast()
+  const confirm = useConfirm()
   const [name, setName] = useState('')
   const [value, setValue] = useState('')
   const [visible, setVisible] = useState(false)
@@ -354,17 +359,32 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
   const saveSecret = useMutation({
     mutationFn: () => api.setMcpSecret(name.trim(), value),
     onSuccess: (res) => {
+      const savedName = name.trim()
       onUpdated(res.secrets)
       setName('')
       setValue('')
       setVisible(false)
+      toast(`已保存密钥「${savedName}」`)
     },
   })
 
   const removeSecret = useMutation({
     mutationFn: (secretName: string) => api.deleteMcpSecret(secretName),
-    onSuccess: (res) => onUpdated(res.secrets),
+    onSuccess: (res, secretName) => {
+      onUpdated(res.secrets)
+      toast(`已删除密钥「${secretName}」`)
+    },
   })
+
+  async function requestDeleteSecret(secretName: string) {
+    const ok = await confirm({
+      title: `删除密钥「${secretName}」？`,
+      description: '删除后，使用 ${' + secretName + '} 占位符的 MCP 服务将无法解析该密钥（除非同名环境变量已设置）。',
+      confirmLabel: '删除',
+      danger: true,
+    })
+    if (ok) removeSecret.mutate(secretName)
+  }
 
   return (
     <div className="py-5">
@@ -392,7 +412,7 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
                 variant="ghost"
                 size="xs"
                 disabled={removeSecret.isPending}
-                onClick={() => removeSecret.mutate(sec.name)}
+                onClick={() => void requestDeleteSecret(sec.name)}
               >
                 删除
               </Button>
@@ -451,6 +471,7 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
 }
 
 function McpDefaultsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdated: (next: McpConfigResponse) => void }) {
+  const toast = useToast()
   const [open, setOpen] = useState(false)
   const [defaultTimeout, setDefaultTimeout] = useState(
     data.defaults.user_default_timeout != null ? String(data.defaults.user_default_timeout) : '',
@@ -471,6 +492,7 @@ function McpDefaultsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpda
     onSuccess: (next) => {
       onUpdated(next)
       setSavedNotice(true)
+      toast('已保存 MCP 全局默认参数')
     },
   })
 
@@ -574,7 +596,7 @@ function McpServerModal({
 }: {
   mode: 'create' | 'edit'
   server?: McpServer
-  onSaved: (next: McpConfigResponse) => void
+  onSaved: (next: McpConfigResponse, savedName: string) => void
   onClose: () => void
 }) {
   const dialog = useRef<HTMLFormElement>(null)
@@ -655,7 +677,7 @@ function McpServerModal({
 
   const save = useMutation({
     mutationFn: () => api.saveMcpServer(name.trim(), buildPayload()),
-    onSuccess: onSaved,
+    onSuccess: (next) => onSaved(next, name.trim()),
   })
 
   const test = useMutation({
@@ -677,7 +699,10 @@ function McpServerModal({
     name.trim() !== '' && (transport === 'stdio' ? command.trim() !== '' : url.trim() !== '' || Boolean(server?.url_redacted))
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-black/35 p-4 pt-[6vh]" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 backdrop-blur-[2px] animate-backdrop-in motion-reduce:animate-none sm:p-4"
+      onClick={onClose}
+    >
       <form
         ref={dialog}
         role="dialog"
@@ -687,9 +712,9 @@ function McpServerModal({
         onKeyDown={onKeyDown}
         onSubmit={onSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xl"
+        className="flex max-h-[86dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl animate-dialog-in motion-reduce:animate-none"
       >
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4">
           <div>
             <h2 id="mcp-modal-title" className="text-base font-semibold text-foreground">
               {mode === 'create' ? '添加 MCP 服务' : `编辑 MCP 服务 · ${server?.name}`}
@@ -698,182 +723,175 @@ function McpServerModal({
               保存到用户级 <code className="font-mono">~/.log-agent/config.toml</code>，支持先测试连接再保存。
             </p>
           </div>
-          <Button variant="ghost" type="button" onClick={onClose} aria-label="关闭">
+          <Button variant="ghost" size="icon-sm" type="button" onClick={onClose} aria-label="关闭">
             <X className="size-4" aria-hidden />
           </Button>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="space-y-1">
-            <span className="block text-xs font-medium text-foreground">服务名称</span>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              disabled={mode === 'edit'}
-              placeholder="如 logs、metrics、k8s（不含 __）"
-              className={`${FIELD} font-mono`}
-              required
-            />
-          </label>
-          <div className="space-y-1">
-            <span className="block text-xs font-medium text-foreground">传输协议</span>
-            <div className="grid grid-cols-3 gap-1 rounded-lg border border-input bg-muted/40 p-0.5">
-              {(['stdio', 'http', 'sse'] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setTransport(t)}
-                  className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
-                    transport === t ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {t === 'http' ? 'HTTP' : t}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {transport === 'stdio' ? (
-          <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3.5">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1">
-                <span className="block text-xs font-medium text-foreground">启动命令（command）</span>
-                <input
-                  value={command}
-                  onChange={(e) => setCommand(e.target.value)}
-                  placeholder="如 uvx、npx、python"
-                  className={`${FIELD} font-mono`}
-                  required
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="block text-xs font-medium text-foreground">工作目录（cwd，可选）</span>
-                <input value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="默认当前目录" className={`${FIELD} font-mono`} />
-              </label>
-            </div>
-            <label className="block space-y-1">
-              <span className="block text-xs font-medium text-foreground">命令参数（args，每行一个）</span>
-              <textarea
-                rows={2}
-                value={argsText}
-                onChange={(e) => setArgsText(e.target.value)}
-                placeholder={'your-mcp-server\n--read-only'}
-                className="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-              />
-            </label>
-            <KvEditor
-              label="环境变量（env）"
-              hint="敏感值建议写成 ${VAR_NAME}，并在上方「MCP 密钥」里保存"
-              rows={envRows}
-              onChange={setEnvRows}
-              onAdd={() => {
-                nextId.current += 1
-                setEnvRows((prev) => [...prev, { id: nextId.current, key: '', value: '' }])
-              }}
-            />
-          </div>
-        ) : (
-          <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3.5">
-            <label className="block space-y-1">
-              <span className="block text-xs font-medium text-foreground">
-                服务地址（URL）
-                {server?.url_redacted && !urlTouched && (
-                  <span className="ml-2 font-normal text-amber-700 dark:text-amber-300">（地址中含已脱敏凭据，不修改则保留原值）</span>
-                )}
-              </span>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1">
+              <span className="block text-xs font-medium text-foreground">服务名称</span>
               <input
-                value={url}
-                onChange={(e) => {
-                  setUrl(e.target.value)
-                  setUrlTouched(true)
-                }}
-                placeholder={transport === 'http' ? 'https://mcp.example.com/mcp' : 'https://mcp.example.com/sse'}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={mode === 'edit'}
+                placeholder="如 logs、metrics、k8s（不含 __）"
                 className={`${FIELD} font-mono`}
                 required
               />
             </label>
-            <KvEditor
-              label="请求头（headers）"
-              hint="如 Authorization = Bearer ${METRICS_TOKEN}"
-              rows={headerRows}
-              onChange={setHeaderRows}
-              onAdd={() => {
-                nextId.current += 1
-                setHeaderRows((prev) => [...prev, { id: nextId.current, key: '', value: '' }])
-              }}
-            />
+            <div className="space-y-1">
+              <span className="block text-xs font-medium text-foreground">传输协议</span>
+              <div className="grid grid-cols-3 gap-1 rounded-lg border border-input bg-muted/40 p-0.5">
+                {(['stdio', 'http', 'sse'] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTransport(t)}
+                    className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
+                      transport === t ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {t === 'stdio' ? 'stdio' : t.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
-        )}
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="space-y-1">
-            <span className="block text-xs font-medium text-foreground">简介（给模型看，可选）</span>
-            <input
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="如：生产集群日志查询"
-              className={FIELD}
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="block text-xs font-medium text-foreground">调用超时（秒，可选）</span>
-            <input
-              type="number"
-              min={1}
-              max={3600}
-              value={timeout}
-              onChange={(e) => setTimeoutVal(e.target.value)}
-              placeholder="留空使用全局默认"
-              className={FIELD}
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="block text-xs font-medium text-foreground">允许工具白名单（allow_tools）</span>
-            <input
-              value={allowText}
-              onChange={(e) => setAllowText(e.target.value)}
-              placeholder="逗号分隔通配符，如 query_*, get_*"
-              className={`${FIELD} font-mono`}
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="block text-xs font-medium text-foreground">禁止工具黑名单（deny_tools）</span>
-            <input
-              value={denyText}
-              onChange={(e) => setDenyText(e.target.value)}
-              placeholder="逗号分隔通配符，如 *_admin, delete_*"
-              className={`${FIELD} font-mono`}
-            />
-          </label>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-border bg-muted/20 px-3.5 py-2.5 text-xs">
-          <label className="inline-flex cursor-pointer items-center gap-2">
-            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="accent-primary" />
-            <span>默认启用（新建分析时自动预选）</span>
-          </label>
-          <label className="inline-flex cursor-pointer items-center gap-2">
-            <input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} className="accent-primary" />
-            <span>只读保护（推荐）</span>
-          </label>
-          {readOnly && (
-            <label className="inline-flex cursor-pointer items-center gap-2">
-              <input
-                type="checkbox"
-                checked={strictReadOnly}
-                onChange={(e) => setStrictReadOnly(e.target.checked)}
-                className="accent-primary"
+          {transport === 'stdio' ? (
+            <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3.5">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1">
+                  <span className="block text-xs font-medium text-foreground">启动命令（command）</span>
+                  <input
+                    value={command}
+                    onChange={(e) => setCommand(e.target.value)}
+                    placeholder="如 uvx、npx、python"
+                    className={`${FIELD} font-mono`}
+                    required
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block text-xs font-medium text-foreground">工作目录（cwd，可选）</span>
+                  <input value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="默认当前目录" className={`${FIELD} font-mono`} />
+                </label>
+              </div>
+              <label className="block space-y-1">
+                <span className="block text-xs font-medium text-foreground">命令参数（args，每行一个）</span>
+                <textarea
+                  rows={2}
+                  value={argsText}
+                  onChange={(e) => setArgsText(e.target.value)}
+                  placeholder={'your-mcp-server\n--read-only'}
+                  className="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                />
+              </label>
+              <KvEditor
+                label="环境变量（env）"
+                hint="敏感值建议写成 ${VAR_NAME}，保存后可在设置页「MCP 密钥」中单独录入"
+                rows={envRows}
+                onChange={setEnvRows}
+                onAdd={() => {
+                  nextId.current += 1
+                  setEnvRows((prev) => [...prev, { id: nextId.current, key: '', value: '' }])
+                }}
               />
-              <span>严格只读（仅放行显式 readOnlyHint=true）</span>
-            </label>
+            </div>
+          ) : (
+            <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3.5">
+              <label className="block space-y-1">
+                <span className="block text-xs font-medium text-foreground">
+                  服务地址（URL）
+                  {server?.url_redacted && !urlTouched && (
+                    <span className="ml-2 font-normal text-amber-700 dark:text-amber-300">（地址中含已脱敏凭据，不修改则保留原值）</span>
+                  )}
+                </span>
+                <input
+                  value={url}
+                  onChange={(e) => {
+                    setUrl(e.target.value)
+                    setUrlTouched(true)
+                  }}
+                  placeholder={transport === 'http' ? 'https://mcp.example.com/mcp' : 'https://mcp.example.com/sse'}
+                  className={`${FIELD} font-mono`}
+                  required
+                />
+              </label>
+              <KvEditor
+                label="请求头（headers）"
+                hint="如 Authorization = Bearer ${METRICS_TOKEN}，密钥可在设置页「MCP 密钥」中单独录入"
+                rows={headerRows}
+                onChange={setHeaderRows}
+                onAdd={() => {
+                  nextId.current += 1
+                  setHeaderRows((prev) => [...prev, { id: nextId.current, key: '', value: '' }])
+                }}
+              />
+            </div>
           )}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1">
+              <span className="block text-xs font-medium text-foreground">简介（给模型看，可选）</span>
+              <input
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="如：生产集群日志查询"
+                className={FIELD}
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-xs font-medium text-foreground">调用超时（秒，可选）</span>
+              <input
+                type="number"
+                min={1}
+                max={3600}
+                value={timeout}
+                onChange={(e) => setTimeoutVal(e.target.value)}
+                placeholder="留空使用全局默认"
+                className={FIELD}
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-xs font-medium text-foreground">允许工具白名单（allow_tools）</span>
+              <input
+                value={allowText}
+                onChange={(e) => setAllowText(e.target.value)}
+                placeholder="逗号分隔通配符，如 query_*, get_*"
+                className={`${FIELD} font-mono`}
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-xs font-medium text-foreground">禁止工具黑名单（deny_tools）</span>
+              <input
+                value={denyText}
+                onChange={(e) => setDenyText(e.target.value)}
+                placeholder="逗号分隔通配符，如 *_admin, delete_*"
+                className={`${FIELD} font-mono`}
+              />
+            </label>
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-border bg-muted/20 px-4 py-3">
+            <Switch checked={enabled} onChange={setEnabled} label="默认启用" hint="新建分析时自动预选此 MCP 服务" />
+            <Switch checked={readOnly} onChange={setReadOnly} label="只读保护（推荐）" hint="自动拦截破坏性或疑似写操作的工具" />
+            {readOnly && (
+              <Switch
+                checked={strictReadOnly}
+                onChange={setStrictReadOnly}
+                label="严格只读"
+                hint="仅放行显式声明 readOnlyHint=true 或命中 allow_tools 的工具"
+              />
+            )}
+          </div>
+
+          {draftTest && <TestResultBanner result={draftTest} />}
+          {(test.error || save.error) && <ErrorBox error={(test.error || save.error)!} />}
         </div>
 
-        {draftTest && <TestResultBanner result={draftTest} />}
-        {(test.error || save.error) && <ErrorBox error={(test.error || save.error)!} />}
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-5 py-3.5">
           <Button type="button" variant="secondary" disabled={!canSubmit || test.isPending} onClick={() => test.mutate()}>
             {test.isPending ? <Spinner className="size-3.5" /> : <PlugZap className="size-3.5" aria-hidden />}
             测试连接

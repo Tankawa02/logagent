@@ -1,6 +1,6 @@
 import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { formatDuration, formatTokens } from '../lib/format'
+import { formatDuration, formatTokens, parseMcpToolName } from '../lib/format'
 import { spanMeta, type Span } from './TraceSpanDetail'
 
 export interface SpanGroup {
@@ -54,7 +54,9 @@ function searchText(span: Span): string {
     const names = (span.call.tool_requests ?? []).map((r) => r.name).join(' ')
     return `${span.label} ${names} ${span.call.output_text?.text ?? ''}`.toLowerCase()
   }
-  return `${span.label} ${JSON.stringify(span.call.args ?? {})} ${span.call.summary ?? ''}`.toLowerCase()
+  const mcp = parseMcpToolName(span.call.name)
+  const mcpText = mcp ? `${mcp.server}/${mcp.tool} mcp` : ''
+  return `${span.label} ${mcpText} ${JSON.stringify(span.call.args ?? {})} ${span.call.summary ?? ''}`.toLowerCase()
 }
 
 interface RowProps {
@@ -73,6 +75,7 @@ function TreeRow({ span, depth, total, selected, focusable, expanded, childCount
   const meta = spanMeta(span)
   const Icon = meta.icon
   const failed = span.kind === 'tool' && span.call.failed
+  const mcp = span.kind === 'tool' ? parseMcpToolName(span.call.name) : null
   const incomplete = Boolean(span.call.incomplete)
   const left = Math.min((span.start / total) * 100, 99)
   const width = Math.min(Math.max(1, (span.seconds / total) * 100), 100 - left)
@@ -115,11 +118,19 @@ function TreeRow({ span, depth, total, selected, focusable, expanded, childCount
               <Icon className="size-3.5" aria-hidden />
             </span>
             <span
+              title={mcp ? `MCP · ${mcp.server}/${mcp.tool} (${span.label})` : span.label}
               className={`min-w-0 truncate text-[13px] ${span.kind === 'tool' ? 'font-mono' : 'font-medium'} ${
                 failed ? 'text-red-700 dark:text-red-400' : 'text-foreground'
               }`}
             >
-              {span.label}
+              {mcp ? (
+                <>
+                  <span className="text-muted-foreground">{mcp.server}/</span>
+                  {mcp.tool}
+                </>
+              ) : (
+                span.label
+              )}
             </span>
             {incomplete && (
               <span className="shrink-0 rounded bg-amber-100 px-1.5 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
@@ -169,12 +180,16 @@ export function TraceTree({
 
   const counts = useMemo(() => {
     const all = groups.flatMap((g) => [g.span, ...g.children])
+    const toolSpans = all.filter((s) => s.kind === 'tool')
+    const mcpCount = toolSpans.filter((s) => parseMcpToolName(s.call.name) !== null).length
     return {
       all: all.length,
       llm: all.filter((s) => s.kind === 'llm').length,
-      tool: all.filter((s) => s.kind === 'tool').length,
-      failed: all.filter((s) => s.kind === 'tool' && s.call.failed).length,
-      subagent: all.filter((s) => s.kind === 'tool' && s.call.subagent).length,
+      tool: toolSpans.length,
+      localTool: toolSpans.length - mcpCount,
+      mcp: mcpCount,
+      failed: toolSpans.filter((s) => s.call.failed).length,
+      subagent: toolSpans.filter((s) => s.call.subagent).length,
     }
   }, [groups])
 
@@ -260,7 +275,8 @@ export function TraceTree({
 
   const legend = [
     { label: '模型', className: 'bg-brand-500', show: counts.llm > 0 },
-    { label: '工具', className: 'bg-amber-500', show: counts.tool > 0 },
+    { label: '本地工具', className: 'bg-amber-500', show: counts.localTool > 0 },
+    { label: 'MCP', className: 'bg-sky-500', show: counts.mcp > 0 },
     { label: '子智能体', className: 'bg-violet-500', show: counts.subagent > 0 },
     { label: '失败', className: 'bg-red-500', show: counts.failed > 0 },
   ].filter((l) => l.show)
@@ -292,7 +308,7 @@ export function TraceTree({
               </button>
             ))}
           </div>
-          <label className="relative min-w-32 flex-1">
+          <label className="relative min-w-36 flex-1">
             <span className="sr-only">搜索调用</span>
             <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <input
@@ -305,7 +321,7 @@ export function TraceTree({
                   setQuery('')
                 }
               }}
-              placeholder="搜索工具名、参数或结果"
+              placeholder="搜索工具或参数"
               className="h-8 w-full rounded-lg border border-input bg-background pl-7 pr-7 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
             />
             {query && (

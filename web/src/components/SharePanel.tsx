@@ -43,7 +43,10 @@ export function SharePanel({ session, meta, onClose }: { session: string; meta: 
   })
 
   return (
-    <div className="fixed inset-0 z-40 flex items-start justify-center bg-black/30 p-4 pt-[10vh]" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-3 backdrop-blur-[2px] animate-backdrop-in motion-reduce:animate-none sm:p-4"
+      onClick={onClose}
+    >
       <div
         ref={dialog}
         role="dialog"
@@ -52,7 +55,7 @@ export function SharePanel({ session, meta, onClose }: { session: string; meta: 
         aria-describedby="share-desc"
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className="w-full max-w-lg space-y-4 rounded-lg border border-zinc-200 bg-white p-5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
+        className="w-full max-w-lg space-y-4 rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-xl animate-dialog-in motion-reduce:animate-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
@@ -116,7 +119,7 @@ export function SharePanel({ session, meta, onClose }: { session: string; meta: 
           <h3 className="mb-1.5 text-xs font-semibold text-zinc-500">已生成的链接</h3>
           {shares.isLoading && <Spinner />}
           {shares.data && shares.data.length === 0 && <p className="text-sm text-zinc-400">暂无</p>}
-          <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
+          <ul className="max-h-52 divide-y divide-border overflow-y-auto text-sm">
             {shares.data?.map((share) => (
               <li key={share.id} className="flex items-center justify-between gap-2 py-1.5">
                 <span className="font-mono text-xs text-zinc-600 dark:text-zinc-300">…/s/…{share.hint}</span>
