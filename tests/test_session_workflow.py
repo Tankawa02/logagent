@@ -67,6 +67,35 @@ def test_new_session_clears_answer_and_retry_even_within_same_second(
         assert len(SessionStore(conn).list()) == 3
 
 
+def test_new_session_remains_unique_when_clock_does_not_advance(
+    tmp_path: Path, sample_log: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import datetime as real_datetime
+
+    from log_agent import chat_session
+
+    frozen = real_datetime(2026, 12, 1, 3, 48, 15, 123456)
+
+    class FrozenDateTime:
+        @staticmethod
+        def now() -> real_datetime:
+            return frozen
+
+    monkeypatch.setattr(chat_session, "datetime", FrozenDateTime)
+    _patch(monkeypatch, [AIMessage(content="old answer")])
+    out = run_chat(tmp_path, "问题\n/new\n/new\nexit\n", "-l", str(sample_log))
+    assert out.exit_code == 0, out.output
+    with sqlite3.connect(tmp_path / "sessions.db") as conn:
+        store = SessionStore(conn)
+        assert len(store.list()) == 3
+        tokens = iter(["aaaaaa", "aaaaaa", "bbbbbb"])
+        monkeypatch.setattr(chat_session.secrets, "token_hex", lambda _n: next(tokens))
+        first = chat_session.new_session_name(store)
+        store.touch(first, [], [], "m")
+        second = chat_session.new_session_name(store)
+        assert first != second
+
+
 def test_range_commands_change_tools_and_notify_model(
     tmp_path: Path, sample_log: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
