@@ -191,8 +191,18 @@ class PostProcessor:
             calls[-1]["error"] = f"校验失败：{exc}"[:300]
             return None, calls
 
-    def repair(self, analysis: dict, check: dict, log_paths, code_dirs) -> tuple[dict, dict | None, dict, list[dict]]:
-        return repair_evidence(analysis, check, log_paths, code_dirs, self.models if self.usable else None)
+    def repair(
+        self,
+        analysis: dict,
+        check: dict,
+        log_paths,
+        code_dirs,
+        *,
+        mcp_outputs: Sequence[tuple[str, str]] | None = None,
+    ) -> tuple[dict, dict | None, dict, list[dict]]:
+        return repair_evidence(
+            analysis, check, log_paths, code_dirs, self.models if self.usable else None, mcp_outputs=mcp_outputs
+        )
 
 
 def _evidence(analysis: dict, issue: int, index: int) -> dict | None:
@@ -208,13 +218,20 @@ def _counts(check: dict | None) -> dict[str, int]:
     return {key: int(check.get(key) or 0) for key in ("total", "verified", "shifted", "mismatch", "unresolved")}
 
 
-def repair_evidence(analysis: dict, check: dict, log_paths, code_dirs,
-                    model: Any = None) -> tuple[dict, dict | None, dict, list[dict]]:
+def repair_evidence(
+    analysis: dict,
+    check: dict,
+    log_paths,
+    code_dirs,
+    model: Any = None,
+    *,
+    mcp_outputs: Sequence[tuple[str, str]] | None = None,
+) -> tuple[dict, dict | None, dict, list[dict]]:
     """返回（采用后的 analysis, 采用后的回查结果, 修正记录, 模型调用记录）。没有变好时原样返回前两项。"""
     from .evidence import SourceResolver, check_analysis, relocate, source_window
 
     fixed = deepcopy(analysis)
-    resolver = SourceResolver(log_paths, code_dirs)
+    resolver = SourceResolver(log_paths, code_dirs, mcp_outputs=mcp_outputs)
     record: dict[str, Any] = {"before": _counts(check), "shifted_fixed": 0, "relocated": 0,
                               "model_fixed": 0, "dropped": 0, "adopted": False}
     calls: list[dict] = []
@@ -271,7 +288,7 @@ def repair_evidence(analysis: dict, check: dict, log_paths, code_dirs,
         return analysis, check, record, calls
     try:
         fixed = Analysis.model_validate(fixed).model_dump()
-        new_check = check_analysis(fixed, log_paths, code_dirs)
+        new_check = check_analysis(fixed, log_paths, code_dirs, mcp_outputs=mcp_outputs)
     except Exception as exc:  # noqa: BLE001
         record["error"] = f"{type(exc).__name__}: {exc}"[:300]
         return analysis, check, record, calls

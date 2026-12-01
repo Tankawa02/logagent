@@ -181,8 +181,9 @@ def set_window(state: ChatSession, command: str, arg: str) -> None:
 
 @register("/remove-log", "移除会话中的日志，/remove-log <完整路径或唯一文件名>（不删除文件）")
 def remove_source(state: ChatSession, command: str, arg: str) -> None:
+    has_mcp = bool(state.mcp and getattr(state.mcp, "connected_servers", None))
     try:
-        state.log_paths = remove_log(state.log_paths, arg)
+        state.log_paths = remove_log(state.log_paths, arg, allow_empty=has_mcp)
     except ValueError as exc:
         console.print(Text(str(exc), style="warn"))
         return
@@ -193,10 +194,40 @@ def remove_source(state: ChatSession, command: str, arg: str) -> None:
     console.print(Text(f"{glyphs.ok} 已从会话移除日志，原文件未删除。", style="ok"))
 
 
-@register("/sources", "查看当前会话使用的日志与源码")
+@register("/sources", "查看当前会话使用的日志、源码与 MCP 数据源")
 def show_sources(state: ChatSession, command: str, arg: str) -> None:
-    rows = _base_rows(state.log_paths, state.code_paths, state.model, state.base_url, state.skill_sources)
+    rows = _base_rows(state.log_paths, state.code_paths, state.model, state.base_url, state.skill_sources, mcp=state.mcp)
     console.print(info_panel(rows, "当前会话", state.session))
+
+
+@register("/mcp", "查看当前会话已连接的 MCP 服务与可用工具")
+def show_mcp(state: ChatSession, command: str, arg: str) -> None:
+    if state.mcp is None or not getattr(state.mcp, "statuses", None):
+        console.print(Text("当前会话未启用任何 MCP 服务。可在 config.toml 中配置并通过 --mcp 挂载。", style="muted"))
+        return
+    table = Table(
+        box=glyphs.box,
+        border_style="muted",
+        header_style="accent.strong",
+        show_edge=False,
+        pad_edge=False,
+    )
+    table.add_column("服务", style="accent", no_wrap=True)
+    table.add_column("状态", no_wrap=True)
+    table.add_column("权限", no_wrap=True)
+    table.add_column("可用工具", overflow="fold")
+    for status in state.mcp.statuses:
+        if status.connected:
+            st = Text(f"{glyphs.ok} 已连接", style="ok")
+            tools_text = "、".join(t.exposed_name for t in status.tools) or "（无可用工具）"
+            if status.filtered_tools:
+                tools_text += f"（另拦截 {len(status.filtered_tools)} 个）"
+        else:
+            st = Text(f"{glyphs.fail} 失败", style="warn")
+            tools_text = status.error
+        perm = "只读" if status.read_only else "读写"
+        table.add_row(status.name, st, perm, tools_text)
+    console.print(table)
 
 
 @register("/stats", "查看本次运行的累计用量")

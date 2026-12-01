@@ -65,6 +65,7 @@ class ChatSession:
     last: dict[str, Any] | None = None
     last_question: str | None = None
     totals: ChatTotals = field(default_factory=ChatTotals)
+    mcp: Any = None
 
     def persist(self) -> None:
         self.store.touch(self.session, self.log_paths, self.code_paths, self.model, self.settings)

@@ -51,6 +51,19 @@ _HINT_SUMMARIES = {
 }
 
 
+def _tool_meta(name: str) -> tuple[str, str]:
+    found = _TOOL_META.get(name)
+    if found is not None:
+        return found
+    if name.startswith("mcp__"):
+        rest = name[5:]
+        if "__" in rest:
+            server, tool = rest.split("__", 1)
+            if server and tool:
+                return "other", f"MCP · {server}/{tool}"
+    return "other", name
+
+
 def tool_trail(records: list[ToolRecord]) -> Text | None:
     """非 verbose 模式下，把主代理的工具过程折叠成一行，例如：查了 6 步：日志概览 → 搜索日志 ×3 → 委派子任务。
 
@@ -61,7 +74,7 @@ def tool_trail(records: list[ToolRecord]) -> Text | None:
         return None
     steps: list[list] = []
     for record in main:
-        label = _TOOL_META.get(record.name, ("other", record.name))[1]
+        label = _tool_meta(record.name)[1]
         if steps and steps[-1][0] == label:
             steps[-1][1] += 1
         else:
@@ -251,6 +264,16 @@ def _tool_parts(name: str, args: dict[str, Any]) -> list[tuple[str, str]]:
     elif name == "suggest_memory":
         if arg("text"):
             parts.append((_clip(" ".join(arg("text").split()), 40), "muted"))
+    elif name.startswith("mcp__"):
+        priority = ("query", "pattern", "sql", "service", "app", "namespace", "pod", "since", "start", "until", "end", "limit")
+        ordered_keys = [k for k in priority if k in args] + [k for k in args if k not in priority]
+        for key in ordered_keys:
+            value = args.get(key)
+            if isinstance(value, (str, int, float, bool)) and str(value) != "":
+                style = "accent" if len(parts) == 0 else "muted"
+                parts.append((_clip(f"{key}={value}", 32), style))
+                if len(parts) >= 3:
+                    break
     else:
         for key, value in list(args.items())[:2]:
             if isinstance(value, (str, int, float)) and str(value):
@@ -324,6 +347,10 @@ def _summarize_meta(name: str, meta: dict[str, Any]) -> str:
     if name == "grep_code":
         more = "+" if meta.get("truncated") else ""
         return f"命中 {meta.get('hits', 0)}{more} 处{sep}{meta.get('files', 0)} 个文件"
+    if name.startswith("mcp__") or meta.get("mcp_server"):
+        chars = int(meta.get("chars") or 0)
+        suffix = "（已截断）" if meta.get("truncated") else ""
+        return f"返回 {chars:,} 字{suffix}" if chars else "已完成"
     return ""
 
 
@@ -394,11 +421,11 @@ class ToolRun:
 
     @property
     def kind(self) -> str:
-        return _TOOL_META.get(self.name, ("other", self.name))[0]
+        return _tool_meta(self.name)[0]
 
     @property
     def label(self) -> str:
-        return _TOOL_META.get(self.name, ("other", self.name))[1]
+        return _tool_meta(self.name)[1]
 
     @property
     def completed(self) -> bool:

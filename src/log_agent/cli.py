@@ -40,6 +40,9 @@ def _register_memory_app() -> None:
     from .experience_cli import experience_app
 
     app.add_typer(experience_app, name="experience")
+    from .mcp_cli import mcp_app
+
+    app.add_typer(mcp_app, name="mcp")
 
 
 _register_memory_app()
@@ -108,6 +111,11 @@ _opt_memory = typer.Option(
     MemoryMode.suggest, "--memory",
     help="长期记忆：suggest 会从对话里提议值得记住的内容并请你确认；explicit 只记你明确要求的；off 关闭",
 )
+_opt_mcp = typer.Option(
+    None, "--mcp",
+    help="指定要启用的 MCP 服务名（可重复传或逗号分隔，覆盖默认列表；传 none 禁用全部 MCP）",
+)
+_opt_no_mcp = typer.Option(False, "--no-mcp", help="本次禁用所有已配置的 MCP 服务")
 
 
 @app.callback()
@@ -167,7 +175,7 @@ def _fail(message: str) -> None:
 
 
 def _prepare(
-    log: list[str],
+    log: list[str] | None,
     code: list[Path] | None,
     encoding: str | None,
     no_redact: bool,
@@ -189,15 +197,31 @@ def _prepare(
     except ValueError as exc:
         _fail(str(exc))
     redact.set_enabled(not no_redact)
-    try:
-        log_paths = resolve_log_inputs(log)
-    except LogInputError as exc:
-        _fail(str(exc))
+    if log:
+        try:
+            log_paths = resolve_log_inputs(log)
+        except LogInputError as exc:
+            _fail(str(exc))
+    else:
+        log_paths = []
     code_paths = [str(c.expanduser().resolve()) for c in (code or [])]
     from .scope import set_scope
 
     set_scope(log_paths, code_paths)
     return log_paths, code_paths
+
+
+def _has_selected_mcp(requested: list[str] | None, *, disabled: bool) -> bool:
+    from .config import ConfigError, loaded
+    from .mcp_config import load_mcp_settings, select_servers
+
+    cfg = loaded()
+    settings = load_mcp_settings(cfg.shared.get("mcp") if cfg.files else None)
+    try:
+        return bool(select_servers(settings, requested, disabled=disabled))
+    except ConfigError as exc:
+        _fail(str(exc))
+        return False
 
 
 def _resolve_model(model: str | None) -> str:
@@ -274,7 +298,7 @@ def _finding_exit_code(result, fail_on: FailOn) -> int:
 
 @app.command()
 def analyze(
-    log: list[str] = typer.Option(..., "--log", "-l", help=LOG_HELP),
+    log: list[str] = typer.Option(None, "--log", "-l", help=LOG_HELP + "；启用 MCP 时可省略"),
     code: list[Path] = _opt_code,
     question: str = typer.Option(
         "请分析这份日志，定位异常的根因并给出修复建议。",
@@ -300,6 +324,8 @@ def analyze(
     verbose: bool = _opt_verbose,
     skills: list[Path] = _opt_skills,
     memory: MemoryMode = _opt_memory,
+    mcp: list[str] = _opt_mcp,
+    no_mcp: bool = _opt_no_mcp,
     session: str = typer.Option(
         None, "--session", "-s",
         help="保存成的会话名；默认自动生成（形如 analyze-20260609-165130）。之后可用 chat -s 或 log-agent serve 继续追问",
@@ -310,7 +336,9 @@ def analyze(
     ),
     db: Path = typer.Option(None, "--db", help="会话数据库文件路径（默认 ~/.log-agent/sessions.db）"),
 ) -> None:
-    """单次分析日志，结合源码定位根因（一问一答）。结果默认保存为会话，可在网页里查看或继续追问。"""
+    """单次分析日志（或直连 MCP 数据源），结合源码定位根因（一问一答）。结果默认保存为会话，可在网页里查看或继续追问。"""
+    if not log and not _has_selected_mcp(mcp, disabled=no_mcp):
+        _fail("请用 -l 指定日志文件，或配置/通过 --mcp 启用至少一个 MCP 服务。")
     _check_api_key()
     _configure_timezone(timezone)
     token_budget = _make_budget(budget)
@@ -324,34 +352,44 @@ def analyze(
 
     from .agent import build_agent
     from .experience import open_session as open_experience
+    from .mcp_cli import open_mcp_for_cli
     from .memory_cli import after_turn, end_session, open_session, status_row
 
-    settings = {"since": since, "until": until, "timezone": timezone, "baseline": baseline,
-                "encoding": encoding, "budget": budget, "max_steps": max_steps,
-                "base_url": base_url, "no_redact": no_redact}
+    settings: dict = {"since": since, "until": until, "timezone": timezone, "baseline": baseline,
+                      "encoding": encoding, "budget": budget, "max_steps": max_steps,
+                      "base_url": base_url, "no_redact": no_redact}
     saved_session = None if no_save else _open_analyze_session(db, session)
     session_name = saved_session.name if saved_session else (session or _analyze_session_name())
     mem = None
     exp = None
+    mcp_session = None
     # 管道运行或输出到文件时不弹确认，候选留到下次 chat / log-agent memory review 再处理
-    can_ask = sys.stdin.isatty() and sys.stdout.isatty() and output is None and "-" not in log
+    can_ask = sys.stdin.isatty() and sys.stdout.isatty() and output is None and "-" not in (log or [])
     try:
+        mcp_session = open_mcp_for_cli(mcp, disabled=no_mcp)
+        if not log_paths and (mcp_session is None or not mcp_session.connected_servers or not mcp_session.tools):
+            _fail("未提供本地日志文件，且没有成功连接并提供工具的 MCP 服务，无法开始分析。")
+        if mcp_session is not None and mcp_session.server_names:
+            settings["mcp"] = mcp_session.server_names
         mem = open_session(memory.value, code_paths, session_name)
         exp = open_experience(code_paths, session_name or "analyze")
         if exp is not None and saved_session:
             exp.turn = 1  # analyze 每次都新开会话（同名已存在时直接报错），只有一轮
         reset_cursor_line()
-        rows = _base_rows(log_paths, code_paths, model, base_url, skill_sources)
+        rows = _base_rows(log_paths, code_paths, model, base_url, skill_sources, mcp=mcp_session)
         _extra_rows(rows, token_budget, baseline_window)
         memory_row = status_row(mem, "analyze")
         if memory_row:
             rows.append(memory_row)
         console.print(info_panel(rows, "log-agent", f"v{__version__}"))
         with console.status(Text("正在加载模型与工具…", style="muted"), spinner=glyphs.spinner):
-            agent = build_agent(
-                model=model, base_url=base_url, skill_dirs=skills or [], memory=mem, budget=token_budget,
-                checkpointer=saved_session.checkpointer if saved_session else None, experience=exp,
-            )
+            agent_kwargs: dict = {
+                "model": model, "base_url": base_url, "skill_dirs": skills or [], "memory": mem, "budget": token_budget,
+                "checkpointer": saved_session.checkpointer if saved_session else None, "experience": exp,
+            }
+            if mcp_session is not None:
+                agent_kwargs["mcp"] = mcp_session
+            agent = build_agent(**agent_kwargs)
         if saved_session:
             saved_session.register(log_paths, code_paths, model, settings)
 
@@ -391,6 +429,8 @@ def analyze(
         if can_ask:
             end_session(mem)
     finally:
+        if mcp_session is not None:
+            mcp_session.close()
         if saved_session:
             saved_session.close()
         if mem is not None:
@@ -547,7 +587,9 @@ def _stored_session(db_path: Path, name: str | None, latest: bool):
 
 
 def _show_suggestions(log_paths: list[str]) -> list[str]:
-    """新会话开场时列出候选问题（本地统计，不耗 tokens）；扫描出错或没有错误日志时静默跳过。"""
+    """新会话开场时列出候选问题（本地统计，不耗 tokens）；无本地日志、扫描出错或没有错误日志时静默跳过。"""
+    if not log_paths:
+        return []
     from .suggest import suggest_questions
 
     try:
@@ -590,8 +632,10 @@ def chat(
     verbose: bool = _opt_verbose,
     skills: list[Path] = _opt_skills,
     memory: MemoryMode = _opt_memory,
+    mcp: list[str] = _opt_mcp,
+    no_mcp: bool = _opt_no_mcp,
 ) -> None:
-    """多轮对话模式：连续追问，会话持久化到本地 SQLite，关掉终端后还能续上。"""
+    """多轮对话模式：连续追问，会话持久化到本地 SQLite，关掉终端后还能续上。支持本地日志和/或 MCP 数据源。"""
     if log and "-" in log:
         _fail("chat 模式需要在终端里输入问题，不能用 -l - 从管道读日志；请先把日志保存成文件，或改用 analyze。")
     from .sessions import default_db_path
@@ -609,8 +653,10 @@ def chat(
                     _fail(f"会话 '{stored.name}' 上次使用的日志已不存在：{missing[0]}\n请用 -l 重新指定日志文件。")
                 log, reused_sources = list(stored.logs), True
                 code = code or [Path(p) for p in stored.code]
-    if not log:
-        _fail("请用 -l 指定日志文件；续上已有会话时可以只写 -s <会话名>，或用 --resume 续上最近一次。")
+            if not no_mcp and not mcp and stored.settings.get("mcp"):
+                mcp = list(stored.settings["mcp"])
+    if not log and not _has_selected_mcp(mcp, disabled=no_mcp):
+        _fail("请用 -l 指定日志文件，或配置/通过 --mcp 启用至少一个 MCP 服务；续上已有会话时可以只写 -s <会话名>，或用 --resume 续上最近一次。")
     from .chat_state import SETTING_KEYS, legacy_last_turn, restored_value
 
     saved_settings = stored.settings if stored else {}
@@ -638,6 +684,7 @@ def chat(
     from .chat_loop import run_chat_loop
     from .citations import CitationLinker
     from .experience import open_session as open_experience
+    from .mcp_cli import open_mcp_for_cli
     from .memory_cli import end_session, open_session, status_row
     from .sessions import SessionStore, describe_source_change
 
@@ -651,7 +698,13 @@ def chat(
     mem = open_session(memory.value, code_paths, session)
     exp = open_experience(code_paths, session)
     conn = connect_db(db_path, check_same_thread=False)
+    mcp_session = None
     try:
+        mcp_session = open_mcp_for_cli(mcp, disabled=no_mcp)
+        if not log_paths and (mcp_session is None or not mcp_session.connected_servers or not mcp_session.tools):
+            _fail("未提供本地日志文件，且没有成功连接并提供工具的 MCP 服务，无法开始对话。")
+        if mcp_session is not None and mcp_session.server_names:
+            settings["mcp"] = mcp_session.server_names
         store = SessionStore(conn)
         previous = store.get(session)
         source_note = describe_source_change(previous, log_paths, code_paths) if previous else ""
@@ -679,7 +732,7 @@ def chat(
                 ("Ctrl+C", "accent"), (" 中断当前回答", "muted"),
             )
         )
-        rows = _base_rows(log_paths, code_paths, model, base_url, skill_sources)
+        rows = _base_rows(log_paths, code_paths, model, base_url, skill_sources, mcp=mcp_session)
         _extra_rows(rows, token_budget, baseline_window)
         rows.append(("会话", session_value))
         memory_row = status_row(mem, "chat")
@@ -690,10 +743,13 @@ def chat(
 
         checkpointer = SqliteSaver(conn)
         with console.status(Text("正在加载模型与工具…", style="muted"), spinner=glyphs.spinner):
-            agent = build_agent(
-                model=model, checkpointer=checkpointer, base_url=base_url, skill_dirs=skills or [], memory=mem,
-                budget=token_budget, experience=exp,
-            )
+            agent_kwargs: dict = {
+                "model": model, "checkpointer": checkpointer, "base_url": base_url, "skill_dirs": skills or [],
+                "memory": mem, "budget": token_budget, "experience": exp,
+            }
+            if mcp_session is not None:
+                agent_kwargs["mcp"] = mcp_session
+            agent = build_agent(**agent_kwargs)
 
         def has_history(name: str) -> bool:
             try:
@@ -728,11 +784,13 @@ def chat(
             model=model, settings=settings, linker=linker, mem=mem, base_url=base_url,
             skill_sources=skill_sources, no_redact=no_redact, baseline_window=baseline_window,
             first_turn=first_turn, source_note=source_note, suggestions=suggestions,
-            last=last, last_question=last_question,
+            last=last, last_question=last_question, mcp=mcp_session,
         )
         run_chat_loop(state, chat_input, agent, verbose=verbose, token_budget=token_budget, max_steps=max_steps)
         end_session(mem)
     finally:
+        if mcp_session is not None:
+            mcp_session.close()
         conn.close()
         if mem is not None:
             mem.store.close()
@@ -999,6 +1057,13 @@ _CONFIG_TEMPLATE = """\
 
 # [chat]               # 只对 chat 生效
 # db = "~/.log-agent/sessions.db"
+
+# [mcp.servers.logs]   # 接入外部 MCP 数据源（支持 stdio / http / sse，详见 docs/mcp.md）
+# transport = "stdio"
+# command = "uvx"
+# args = ["your-mcp-server"]
+# env = { API_TOKEN = "${LOG_API_TOKEN}" }
+# read_only = true
 """
 
 
@@ -1044,12 +1109,19 @@ def show_config(
     if not analyze_values and not chat_values:
         console.print(Text("配置文件里还没有生效的配置项（模板中的项默认都是注释，去掉行首的 # 即可启用）。", style="muted"))
         return
+    from .mcp_config import mask_mcp_config
+
     values = Table(box=glyphs.box, border_style="muted", header_style="accent.strong", show_edge=False, pad_edge=False)
     values.add_column("配置项", no_wrap=True)
     values.add_column("analyze", overflow="fold")
     values.add_column("chat", overflow="fold")
     for key in sorted(set(analyze_values) | set(chat_values)):
-        values.add_row(key, str(analyze_values.get(key, "-")), str(chat_values.get(key, "-")))
+        a_val = analyze_values.get(key, "-")
+        c_val = chat_values.get(key, "-")
+        if key == "mcp":
+            a_val = mask_mcp_config(a_val) if isinstance(a_val, dict) else a_val
+            c_val = mask_mcp_config(c_val) if isinstance(c_val, dict) else c_val
+        values.add_row(key, str(a_val), str(c_val))
     console.print(values)
 
 

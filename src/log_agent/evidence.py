@@ -53,6 +53,28 @@ _SPACES = re.compile(r"\s+")
 # 工具输出的头尾说明行（`--- app.log 第 1-20 行 ---`、`... 还有 N 行未显示`），不是原文，摘录里出现时忽略
 _TOOL_CHROME = re.compile(r"^\s*(?:---\s.*\s---|\.\.\.\s*(?:还有|diff\s))")
 _LINE_SUFFIX = re.compile(r":(\d+)(?:\s*[-–~]\s*\d+)?$")
+_MCP_SOURCE_RE = re.compile(
+    r"^(?:mcp://(?P<s1>[^/?#\s:]+)(?:/(?P<t1>[^?#\s:]+))?|"
+    r"mcp:(?P<s2>[^/?#\s:]+)(?:[:/](?P<t2>[^?#\s:]+))?|"
+    r"mcp__(?P<s3>[^_\s][^:\s]*?)__(?P<t3>[^:\s]+))$",
+    re.IGNORECASE,
+)
+
+
+def parse_mcp_source(source: str) -> tuple[str, str] | None:
+    """识别外部 MCP 证据来源（`mcp://<server>/<tool>`、`mcp:<server>/<tool>` 或 `mcp__<server>__<tool>`）。"""
+    ref = source.strip().strip("`\"'").strip()
+    if not ref:
+        return None
+    ref = _LINE_SUFFIX.sub("", ref)
+    m = _MCP_SOURCE_RE.fullmatch(ref)
+    if not m:
+        return None
+    server = (m.group("s1") or m.group("s2") or m.group("s3") or "").strip().lower()
+    tool = (m.group("t1") or m.group("t2") or m.group("t3") or "").strip().lower()
+    if not server:
+        return None
+    return server, tool
 
 
 @dataclass
@@ -74,9 +96,15 @@ class EvidenceResult:
 
 
 class SourceResolver:
-    """把证据里的 source 对应回本次提供的日志文件或源码文件。"""
+    """把证据里的 source 对应回本次提供的日志文件、源码文件或本轮 MCP 工具输出。"""
 
-    def __init__(self, log_paths: Sequence[str | Path], code_dirs: Sequence[str | Path]) -> None:
+    def __init__(
+        self,
+        log_paths: Sequence[str | Path],
+        code_dirs: Sequence[str | Path],
+        *,
+        mcp_outputs: Sequence[tuple[str, str]] | None = None,
+    ) -> None:
         self._logs: dict[str, Path] = {}
         names: dict[str, Path | None] = {}
         for raw in log_paths:
@@ -89,10 +117,33 @@ class SourceResolver:
         self._roots = [Path(d).expanduser().resolve() for d in code_dirs]
         # 跨请求复用的文件名缓存：只记查过的文件名，靠目录 mtime 发现增删的文件
         self._file_names = FileNameLookup()
+        self._mcp_by_pair: dict[tuple[str, str], list[str]] = {}
+        self._mcp_by_server: dict[str, list[str]] = {}
+        for tool_name, text in mcp_outputs or ():
+            if not text:
+                continue
+            parsed = parse_mcp_source(str(tool_name))
+            if parsed is None:
+                continue
+            srv, raw_tool = parsed
+            self._mcp_by_pair.setdefault((srv, raw_tool), []).append(str(text))
+            self._mcp_by_server.setdefault(srv, []).append(str(text))
+
+    def mcp_texts(self, server: str, tool: str) -> list[str]:
+        if tool:
+            exact = self._mcp_by_pair.get((server, tool))
+            if exact:
+                return exact
+            # 工具名里 `-` 与 `_` 规范化兼容（如 query-logs vs query_logs）
+            norm_tool = tool.replace("-", "_")
+            for (srv, candidate_tool), texts in self._mcp_by_pair.items():
+                if srv == server and candidate_tool.replace("-", "_") == norm_tool:
+                    return texts
+        return list(self._mcp_by_server.get(server, ()))
 
     def resolve(self, source: str) -> tuple[Literal["log", "code"], Path] | None:
         ref = source.strip().strip("`\"'").strip()
-        if not ref:
+        if not ref or parse_mcp_source(ref) is not None:
             return None
         # 模型偶尔把行号也写进 source：`app.log:42`
         ref = _LINE_SUFFIX.sub("", ref) if not Path(ref).exists() else ref
@@ -140,7 +191,7 @@ class SourceResolver:
         names: list[str] = []
         for source in sources:
             ref = str(source or "").strip().strip("`\"'").strip()
-            if not ref:
+            if not ref or parse_mcp_source(ref) is not None:
                 continue
             ref = _LINE_SUFFIX.sub("", ref) if not Path(ref).exists() else ref
             path = Path(ref).expanduser()
@@ -316,9 +367,38 @@ def _redact_lines(raw: dict[int, str], redact) -> dict[int, str]:
 # ---------------------------------------------------------------------------
 
 
+def _check_mcp_evidence(
+    resolver: SourceResolver,
+    server: str,
+    tool: str,
+    evidence: dict[str, Any],
+    result: EvidenceResult,
+) -> EvidenceResult:
+    texts = resolver.mcp_texts(server, tool)
+    if not texts:
+        result.note = "外部 MCP 来源（离线或本轮未记录对应工具输出，无法回查原文）"
+        return result
+    reqs = _requirements(evidence["excerpt"])
+    if not reqs:
+        result.status, result.note = "mismatch", "摘录里没有可核对的原文"
+        return result
+    for text in texts:
+        lines = {n: ln for n, ln in enumerate(text.splitlines(), start=1)}
+        if lines and _locate(reqs, lines, 1, len(lines)) is not None:
+            result.status = "verified"
+            result.note = "已核对 MCP 返回原文"
+            return result
+    result.status = "mismatch"
+    result.note = "MCP 返回原文中未找到该摘录"
+    return result
+
+
 def check_one(resolver: SourceResolver, evidence: dict[str, Any], issue: int, index: int) -> EvidenceResult:
     start, end = int(evidence["line_start"]), int(evidence["line_end"])
     result = EvidenceResult(issue, index, evidence["source"], start, end, "unresolved")
+    mcp_ref = parse_mcp_source(str(evidence["source"]))
+    if mcp_ref is not None:
+        return _check_mcp_evidence(resolver, mcp_ref[0], mcp_ref[1], evidence, result)
     target = resolver.resolve(evidence["source"])
     if target is None:
         result.note = "来源对应不到本次提供的日志或源码"
@@ -378,12 +458,16 @@ def _safe_check(resolver: SourceResolver, evidence: dict[str, Any], issue: int, 
 
 
 def check_analysis(
-    analysis: dict[str, Any] | None, log_paths: Sequence[str | Path], code_dirs: Sequence[str | Path],
+    analysis: dict[str, Any] | None,
+    log_paths: Sequence[str | Path],
+    code_dirs: Sequence[str | Path],
+    *,
+    mcp_outputs: Sequence[tuple[str, str]] | None = None,
 ) -> dict[str, Any] | None:
     """核对整份结构化报告的全部证据；没有证据时返回 None。"""
     if not analysis:
         return None
-    resolver = SourceResolver(log_paths, code_dirs)
+    resolver = SourceResolver(log_paths, code_dirs, mcp_outputs=mcp_outputs)
     resolver.prefetch(
         str(evidence.get("source", ""))
         for issue in analysis.get("issues") or []
@@ -461,6 +545,13 @@ def relocate(resolver: SourceResolver, evidence: dict[str, Any]) -> tuple[int, i
 def source_window(resolver: SourceResolver, source: str, start: int, end: int,
                   pad: int = 12, limit: int = 80) -> str | None:
     """所引行前后的原文（带行号、与工具输出同样脱敏），用于让模型对照修正引用。"""
+    mcp_ref = parse_mcp_source(source)
+    if mcp_ref is not None:
+        texts = resolver.mcp_texts(mcp_ref[0], mcp_ref[1])
+        if not texts:
+            return None
+        lines = texts[-1].splitlines()[:limit]
+        return "\n".join(f"{n}: {_clip(text, 400)}" for n, text in enumerate(lines, start=1))
     target = resolver.resolve(source)
     if target is None:
         return None
