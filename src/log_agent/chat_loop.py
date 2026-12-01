@@ -78,6 +78,11 @@ def run_chat_loop(
         result = StreamRenderer(verbose=verbose, linker=state.linker, budget=token_budget).run(
             agent, payload, config=_run_config(max_steps, state.session)
         )
+        if state.mcp is not None and state.mcp.staged_logs:
+            added_staged = [p for p in state.mcp.staged_logs if p not in state.log_paths]
+            if added_staged:
+                state.log_paths = [*state.log_paths, *added_staged]
+                state.refresh_sources()
         state.totals.add(result)
         state.last = build_payload(
             result,

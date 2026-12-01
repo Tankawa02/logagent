@@ -579,11 +579,14 @@ class StreamRenderer:
         elif self.linker is not None:
             from .evidence import check_analysis
 
+            mcp_obj = getattr(agent, "log_agent_mcp", None)
+            staged = list(getattr(mcp_obj, "staged_logs", ()) or ())
+            verify_logs = list(dict.fromkeys([*self.linker.log_paths, *staged]))
             self._on_phase("verifying")
             try:
                 result.evidence_check = check_analysis(
                     result.analysis,
-                    self.linker.log_paths,
+                    verify_logs,
                     self.linker.code_dirs,
                     **({"mcp_outputs": self._mcp_outputs} if self._mcp_outputs else {}),
                 )
@@ -604,7 +607,7 @@ class StreamRenderer:
                     analysis, check, repair, calls = post.repair(
                         result.analysis,
                         check,
-                        self.linker.log_paths,
+                        verify_logs,
                         self.linker.code_dirs,
                         **({"mcp_outputs": self._mcp_outputs} if self._mcp_outputs else {}),
                     )

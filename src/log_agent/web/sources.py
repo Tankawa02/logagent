@@ -13,7 +13,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from ..evidence import SourceResolver
+from ..evidence import SourceResolver, parse_mcp_source
 from ..logfile import clip_line, open_log, read_text_file
 from ..redact import mask_private_key_line, private_key_ranges, redact_code_lines, redact_log
 
@@ -65,6 +65,8 @@ def read_context(
     if line_end - line_start + 1 > MAX_SPAN:
         line_end = line_start + MAX_SPAN - 1
     before, after = (max(0, min(int(n), MAX_CONTEXT)) for n in (before, after))
+    if parse_mcp_source(source) is not None:
+        raise SourceError(422, f"外部 MCP 来源无本地文件，请直接查看证据摘录或执行记录：{source}")
     target = ViewSourceResolver(log_paths, code_dirs).resolve(source)
     if target is None:
         raise SourceError(404, f"来源不属于本会话的日志或源码：{source}")
