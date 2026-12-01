@@ -79,8 +79,10 @@ export function useModal(ref: RefObject<HTMLElement | null>, onClose: () => void
     if (!enabled) return
     const previous = document.activeElement as HTMLElement | null
     const el = ref.current
-    const first = el?.querySelector<HTMLElement>('[data-autofocus]') ?? el?.querySelector<HTMLElement>(FOCUSABLE)
-    ;(first ?? el)?.focus()
+    if (el && !el.contains(document.activeElement)) {
+      const first = el.querySelector<HTMLElement>('[data-autofocus]') ?? el.querySelector<HTMLElement>(FOCUSABLE)
+      ;(first ?? el).focus()
+    }
     return () => {
       if (previous && document.contains(previous)) previous.focus()
     }

@@ -209,7 +209,7 @@ function BucketDetail({
         <span className="text-xs text-zinc-500">
           ERROR {bucket.error} · WARN {bucket.warn} · 共 {bucket.total}
         </span>
-        <Button variant="ghost" className="ml-auto" onClick={onClose} aria-label="关闭时段详情">
+        <Button variant="ghost" size="icon-sm" className="ml-auto text-muted-foreground" onClick={onClose} aria-label="关闭时段详情">
           <X className="h-4 w-4" />
         </Button>
       </div>

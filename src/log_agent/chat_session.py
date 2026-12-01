@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -41,8 +42,12 @@ class ChatTotals:
         )
 
 
-def new_session_name() -> str:
-    return "chat-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+def new_session_name(store: SessionStore | None = None) -> str:
+    # Windows Python 3.11 下 datetime.now() 的时钟粒度约为 15.6ms，附加随机后缀并在提供 store 时避开已有名称。
+    while True:
+        name = f"chat-{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}-{secrets.token_hex(3)}"
+        if store is None or store.get(name) is None:
+            return name
 
 
 @dataclass

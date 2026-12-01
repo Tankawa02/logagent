@@ -143,6 +143,32 @@ export function SettingsPage() {
 
   return (
     <PageScaffold title="设置" width="lg">
+      {settings.data && (
+        <nav
+          aria-label="设置分区"
+          className="sticky top-0 z-20 -mx-4 -mt-6 flex gap-1 overflow-x-auto border-b border-border bg-background/95 px-4 py-2 backdrop-blur [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:-mx-6 sm:px-6 lg:hidden"
+        >
+          {SECTIONS.map((sec) => {
+            const active = activeSection === sec.id
+            return (
+              <button
+                key={sec.id}
+                type="button"
+                aria-current={active ? 'location' : undefined}
+                onClick={() => {
+                  setActiveSection(sec.id)
+                  document.getElementById(sec.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }}
+                className={`shrink-0 rounded-full px-3 py-1 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
+                  active ? 'bg-brand-soft font-medium text-brand-strong' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                }`}
+              >
+                {sec.label}
+              </button>
+            )
+          })}
+        </nav>
+      )}
       <div className="grid gap-8 lg:grid-cols-[160px_minmax(0,1fr)]">
         <nav ref={navRef} aria-label="设置分区" className="hidden lg:block">
           <ul className="sticky top-0 space-y-0.5">
@@ -603,7 +629,7 @@ function SourceNote({ field }: { field: SettingField }) {
 
 function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-6 rounded-xl border border-border bg-card">
+    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-14 rounded-xl border border-border bg-card lg:scroll-mt-6">
       <div className="border-b border-border px-5 py-3.5">
         <h2 id={`${id}-title`} className="text-sm font-semibold text-foreground">
           {title}

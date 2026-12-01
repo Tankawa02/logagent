@@ -52,6 +52,15 @@ describe('followUpsFor', () => {
     const confident = issue({ root_cause_hypotheses: [{ explanation: 'x', confidence: 'high', reasoning: '' }] })
     expect(followUpsFor(payload({ issues: [confident] }))[0]).toContain('修复建议')
   })
+
+  it('strips inline markdown backticks from suggested follow-ups', () => {
+    const result = followUpsFor(
+      payload({
+        open_questions: ['是否需要对 `nexmo_backup` 通道配置独立连接池隔离？'],
+      }),
+    )
+    expect(result[0]).toBe('是否需要对 nexmo_backup 通道配置独立连接池隔离？')
+  })
 })
 
 describe('deferred delete', () => {

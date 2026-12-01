@@ -203,7 +203,9 @@ function ExperienceCard({ entry }: { entry: ExperienceItem }) {
 
   return (
     <li className={`rounded-xl border border-border p-4 ${archived ? 'bg-muted/30' : 'bg-card'}`}>
-      <div className="flex items-start gap-3">
+      <div
+        className={`flex gap-3 ${entry.status === 'candidate' || entry.status === 'retired' ? 'flex-col sm:flex-row sm:items-start' : 'items-start'}`}
+      >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className={`break-words text-[15px] font-medium leading-6 ${archived ? 'text-muted-foreground' : 'text-foreground'}`}>

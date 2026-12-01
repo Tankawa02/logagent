@@ -47,6 +47,7 @@ import {
 } from '../components/Menu'
 import { MobileNavButton } from '../components/TopBar'
 import { ReportView, evidenceTargets } from '../components/ReportView'
+import { ThemeCycleButton } from '../components/ThemeToggle'
 import { TurnFeedbackBar } from '../components/TurnFeedbackBar'
 import { SourceViewer } from '../components/SourceViewer'
 import { TimelinePane } from '../components/TimelinePane'
@@ -389,6 +390,7 @@ function EvidenceNav({
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+      if (document.querySelector('[aria-modal="true"]')) return
       const el = event.target as HTMLElement | null
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
       const target = event.key === '[' ? prev : event.key === ']' ? next : undefined
@@ -943,12 +945,14 @@ function SessionHeader({
             </>
           )
         })()}
-        {onShare && (
+        {onShare ? (
           <button type="button" onClick={onShare} className={buttonClass('primary', 'sm', 'rounded-full')}>
             <Share2 className="size-3.5" aria-hidden />
             <span className="hidden sm:inline">分享</span>
             <span className="sr-only sm:hidden">分享</span>
           </button>
+        ) : (
+          scope.kind === 'share' && <ThemeCycleButton className={buttonClass('ghost', 'icon-sm', 'text-muted-foreground')} />
         )}
       </div>
     </header>

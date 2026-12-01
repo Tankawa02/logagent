@@ -39,22 +39,22 @@ export function MemoryStatus({ memory }: { memory: SessionMemory }) {
         : '暂无记忆'
 
   return (
-    <div ref={root} className="relative">
+    <div ref={root} className="relative min-w-0">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-controls={panelId}
         title="agent 每轮都会带上这些记忆（全局 + 本项目）"
-        className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors ${
+        className={`inline-flex max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
           count && !off
-            ? 'border-brand-200 bg-brand-50 text-brand-700 hover:border-brand-300 dark:border-brand-900 dark:bg-brand-950/40 dark:text-brand-300'
-            : 'border-zinc-200 text-zinc-500 hover:border-zinc-300 hover:text-zinc-700 dark:border-zinc-800 dark:text-zinc-400'
+            ? 'border-brand-200 bg-brand-soft text-brand-strong hover:border-primary/40 dark:border-brand-800'
+            : 'border-border text-muted-foreground hover:border-input hover:text-foreground'
         }`}
       >
-        <Brain className="h-3.5 w-3.5" aria-hidden />
-        {label}
-        <ChevronDown className={`h-3 w-3 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
+        <Brain className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        <span className="truncate">{label}</span>
+        <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
       </button>
       {open && (
         <div
@@ -119,7 +119,7 @@ function MemoryLine({ memory, muted = false }: { memory: MemoryItem; muted?: boo
 export function MemoryConfirm({ memory }: { memory: SessionMemory }) {
   if (memory.mode === 'off' || memory.pending.length === 0) return null
   return (
-    <section aria-label="待确认的记忆" className="ml-10 overflow-hidden rounded-xl border border-primary/25 bg-brand-soft/40">
+    <section aria-label="待确认的记忆" className="overflow-hidden rounded-xl border border-primary/25 bg-brand-soft/40">
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-3">
         <Lightbulb className="size-4 text-brand-strong" aria-hidden />
         <h3 className="text-sm font-semibold text-foreground">要记住这些吗？</h3>

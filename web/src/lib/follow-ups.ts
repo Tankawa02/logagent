@@ -5,7 +5,10 @@ const GENERIC = ['这些失败的请求有什么共同点？', '给出修复建�
 const MAX = 3
 
 function clip(text: string, length = 36): string {
-  const flat = text.replace(/\s+/g, ' ').trim()
+  const flat = text
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
   return flat.length > length ? `${flat.slice(0, length - 1)}…` : flat
 }
 

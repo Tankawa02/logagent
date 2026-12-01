@@ -287,7 +287,7 @@ def new_session(state: ChatSession, command: str, arg: str) -> None:
     state.last_question = None
     state.last = None
     state.suggestions = []
-    state.session = _new_session_name()
+    state.session = _new_session_name(state.store)
     if state.mem is not None:
         state.mem.session = state.session
     state.first_turn = True

@@ -1,6 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useMediaQuery } from '../lib/hooks'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useMediaQuery, useModal } from '../lib/hooks'
 import { hasMod, isEditable, PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
 import { ConnectionBanner } from './ConnectionBanner'
 import { onOpenShortcuts, ShortcutsDialog } from './ShortcutsDialog'
@@ -74,11 +74,17 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   const shell = useMemo(() => ({ openNav: () => setOpen(true) }), [])
+  const drawerRef = useRef<HTMLElement>(null)
+  const closeNav = useCallback(() => setOpen(false), [])
+  const onDrawerKey = useModal(drawerRef, closeNav, { enabled: open })
 
   return (
     <ShellContext.Provider value={shell}>
       <div className="flex h-dvh w-full overflow-hidden bg-sidebar">
-        <aside className={`hidden shrink-0 transition-[width] duration-200 md:block ${collapsed ? 'w-16' : 'w-64'}`} aria-label="侧边栏">
+        <aside
+          className={`hidden shrink-0 overflow-hidden transition-[width] duration-200 md:block ${collapsed ? 'w-16' : 'w-64'}`}
+          aria-label="侧边栏"
+        >
           {collapsed ? (
             <SidebarRail onExpand={() => toggleCollapsed(false)} />
           ) : (
@@ -88,9 +94,22 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {open && (
           <div className="fixed inset-0 z-50 md:hidden">
-            <button type="button" aria-label="关闭导航" className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} />
-            <aside className="absolute inset-y-0 left-0 w-72 max-w-[85%] animate-drawer-in shadow-xl motion-reduce:animate-none">
-              <Sidebar onNavigate={() => setOpen(false)} onClose={() => setOpen(false)} focusSearch={searchNonce} />
+            <button
+              type="button"
+              aria-label="关闭导航"
+              className="absolute inset-0 bg-black/40 animate-backdrop-in motion-reduce:animate-none"
+              onClick={closeNav}
+            />
+            <aside
+              ref={drawerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="主导航"
+              tabIndex={-1}
+              onKeyDown={onDrawerKey}
+              className="absolute inset-y-0 left-0 w-72 max-w-[85%] animate-drawer-in shadow-xl outline-none motion-reduce:animate-none"
+            >
+              <Sidebar onNavigate={closeNav} onClose={closeNav} focusSearch={searchNonce} />
             </aside>
           </div>
         )}

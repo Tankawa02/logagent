@@ -471,11 +471,11 @@ def create_app(config: WebConfig) -> FastAPI:
             known = list_models(config.base_url, config.default_model)["models"]
             if known and model not in known:
                 raise HTTPException(400, f"模型列表里没有「{body.model.strip()}」，请从下拉列表中选择")
-        name = new_session_name()
         config.db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = connect_db(config.db_path, check_same_thread=False)
         try:
             store = SessionStore(conn)
+            name = new_session_name(store)
             store.touch(name, logs, code, model, settings)
             info = store.get(name)
         finally:

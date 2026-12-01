@@ -315,9 +315,9 @@ function Metadata({ span }: { span: Span }) {
     if (call.subagent) items.push({ label: '子智能体', value: call.subagent })
   }
   return (
-    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3">
+    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
       {items.map((m) => (
-        <div key={m.label} className="min-w-0 bg-card px-3 py-2">
+        <div key={m.label} className="min-w-0 rounded-lg border border-border bg-card px-3 py-2">
           <dt className="text-xs text-muted-foreground">{m.label}</dt>
           <dd className="mt-0.5 truncate font-mono text-[13px] tabular-nums text-foreground" title={m.title}>
             {m.value}

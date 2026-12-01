@@ -58,7 +58,7 @@ import { useToast } from './Feedback'
 import { FINISH_PHASES, FinishingStatus, type FinishPhase } from './FinishingStatus'
 import { Markdown } from './Markdown'
 import { MemoryConfirm, MemoryStatus } from './SessionMemory'
-import { Badge, ErrorBox, Spinner } from './ui'
+import { Badge, Button, ErrorBox, Spinner } from './ui'
 
 export interface AskRequest {
   text: string
@@ -601,7 +601,7 @@ export function ChatPanel({
   const showActivity = isLoading || tools.length > 0
 
   return (
-    <div ref={root} className="flex h-full min-h-0 flex-col">
+    <div ref={root} className="@container flex h-full min-h-0 flex-col">
       <div className="relative min-h-0 flex-1">
         <div ref={scroller} className="h-full overflow-auto">
           <div className="mx-auto max-w-3xl px-4 pb-10 pt-8 sm:px-6">
@@ -683,10 +683,12 @@ export function ChatPanel({
             )}
             {!isLoading && messages.length > 0 && (
               <section aria-labelledby="related-heading" className="mt-10">
-                <h3 id="related-heading" className="mb-2 flex items-center gap-2 text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                  <ListPlus className="h-4 w-4 text-brand-600" aria-hidden />
-                  相关追问
-                  <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400">点问题填入输入框可再修改，点右侧箭头直接提问</span>
+                <h3 id="related-heading" className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium text-foreground">
+                  <span className="inline-flex shrink-0 items-center gap-2">
+                    <ListPlus className="h-4 w-4 text-brand-strong" aria-hidden />
+                    相关追问
+                  </span>
+                  <span className="text-xs font-normal text-muted-foreground">点问题填入输入框可再修改，点右侧箭头直接提问</span>
                 </h3>
                 <ul className="divide-y divide-zinc-200/80 border-y border-zinc-200/80 dark:divide-zinc-800 dark:border-zinc-800">
                   {followUps.map((s) => (
@@ -719,7 +721,7 @@ export function ChatPanel({
           <button
             type="button"
             onClick={() => scrollToBottom()}
-            className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 shadow-md transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            className="animate-toast-in absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-md transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:animate-none"
           >
             <ArrowDown className="h-3.5 w-3.5" aria-hidden />
             {isLoading ? '回到最新输出' : '回到底部'}
@@ -782,8 +784,8 @@ export function ChatPanel({
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-            className={`relative rounded-3xl border bg-white p-2 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-12px_rgba(0,0,0,0.1)] transition-shadow focus-within:border-brand-300 focus-within:ring-4 focus-within:ring-brand-500/10 dark:bg-zinc-900 dark:focus-within:border-brand-800 ${
-              dragging ? 'border-brand-400 ring-4 ring-brand-500/15 dark:border-brand-700' : 'border-zinc-200 dark:border-zinc-800'
+            className={`relative rounded-3xl border bg-card p-2 shadow-composer transition-shadow focus-within:border-primary/40 focus-within:ring-4 focus-within:ring-primary/10 ${
+              dragging ? 'border-primary ring-4 ring-primary/15' : 'border-border'
             }`}
           >
             {dragging && (
@@ -855,9 +857,9 @@ export function ChatPanel({
                 </button>
                 {memory.data && <MemoryStatus memory={memory.data} />}
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex shrink-0 items-center gap-3">
                 {inputFocused && (
-                  <span className="hidden text-xs text-zinc-500 sm:inline dark:text-zinc-400">
+                  <span className="hidden whitespace-nowrap text-xs text-muted-foreground @lg:inline">
                     {isLoading ? 'Enter 排队' : 'Enter 发送'} · Shift+Enter 换行
                     {!input && questions.length > 0 ? ' · ↑ 上一问' : ' · 可粘贴截图'}
                   </span>
@@ -869,7 +871,7 @@ export function ChatPanel({
                     disabled={stopping}
                     aria-label={stopping ? '正在停止' : '停止'}
                     title={stopping ? '正在停止，等当前步骤结束后保存已输出的部分' : '停止本轮'}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-white transition-colors hover:bg-zinc-700 disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-[color,background-color,transform] duration-150 hover:opacity-90 active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-60"
                   >
                     {stopping ? <Spinner /> : <Square className="h-3.5 w-3.5 fill-current" />}
                   </button>
@@ -879,7 +881,7 @@ export function ChatPanel({
                     disabled={(!input.trim() && files.length === 0) || readingFiles > 0}
                     title={readingFiles > 0 ? '正在读取附件…' : input.trim() || files.length > 0 ? '发送' : '先输入追问内容或添加附件'}
                     aria-label="发送"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white shadow-sm transition-colors hover:bg-brand-700 disabled:bg-zinc-200 disabled:text-zinc-400 disabled:shadow-none dark:disabled:bg-zinc-800 dark:disabled:text-zinc-500"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xs transition-[color,background-color,transform] duration-150 hover:bg-primary/90 active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
                   >
                     <ArrowUp className="h-4 w-4" />
                   </button>
@@ -1017,13 +1019,9 @@ function RetryForm({ question, onRetry, onCancel }: { question: string; onRetry:
     onRetry(extra.trim())
   }
   return (
-    <form
-      id="retry-form"
-      onSubmit={send}
-      className="mt-4 space-y-2 rounded-2xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900"
-    >
-      <p className="text-xs text-zinc-500 dark:text-zinc-400">
-        重新回答「<span className="text-zinc-800 dark:text-zinc-200">{question.length > 60 ? `${question.slice(0, 59)}…` : question}</span>
+    <form id="retry-form" onSubmit={send} className="mt-4 space-y-2 rounded-2xl border border-border bg-card p-3">
+      <p className="text-xs text-muted-foreground">
+        重新回答「<span className="text-foreground">{question.length > 60 ? `${question.slice(0, 59)}…` : question}</span>
         」， agent 会重新核实证据，不直接沿用上一次的结论。
       </p>
       <label htmlFor="retry-extra" className="sr-only">
@@ -1045,23 +1043,16 @@ function RetryForm({ question, onRetry, onCancel }: { question: string; onRetry:
           }
         }}
         placeholder="补充要求（可选），例如：重点看 14:05 之后的重试日志"
-        className="block w-full resize-none rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-sm outline-none placeholder:text-zinc-400 focus:border-brand-400 focus:ring-4 focus:ring-brand-500/10 dark:border-zinc-700"
+        className="block w-full resize-none rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-4 focus:ring-ring/15"
       />
       <div className="flex justify-end gap-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-        >
+        <Button variant="ghost" size="sm" onClick={onCancel}>
           取消
-        </button>
-        <button
-          type="submit"
-          className="flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700"
-        >
+        </Button>
+        <Button type="submit" variant="primary" size="sm">
           <RotateCcw className="h-3.5 w-3.5" aria-hidden />
           重新回答
-        </button>
+        </Button>
       </div>
     </form>
   )

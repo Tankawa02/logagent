@@ -327,15 +327,15 @@ function MemoryList({ index }: { index: MemoryIndex }) {
         <h2 id="mem-saved" className="text-sm font-semibold text-foreground">
           已保存的记忆 <span className="font-normal text-muted-foreground">({index.memories.length})</span>
         </h2>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <label className="relative">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
+          <label className="relative min-w-0 flex-1 sm:flex-initial">
             <span className="sr-only">搜索记忆</span>
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="搜索"
-              className="h-8 w-40 rounded-lg border border-input bg-background pl-8 pr-2 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+              className="h-8 w-full rounded-lg border border-input bg-background pl-8 pr-2 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40 sm:w-40"
             />
           </label>
           <ScopeMenu

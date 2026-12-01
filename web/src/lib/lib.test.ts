@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isArchiveOrGzip, shouldUploadAsSessionLog } from './attachments'
-import { parseMcpSource, parseMcpToolName, sessionMcpServers, visibleReport } from './format'
+import { formatGenerated, parseMcpSource, parseMcpToolName, parseTimestamp, sessionMcpServers, visibleReport } from './format'
 import { discardPendingQuestion, holdPendingQuestion, setPendingQuestion, takePendingQuestion } from './pending'
 import { validateWorkspaceSearch } from './workspace-search'
 
@@ -89,5 +89,18 @@ describe('MCP formatting helpers', () => {
 
     expect(sessionMcpServers({ mcp: ['logs', 'metrics'] })).toEqual(['logs', 'metrics'])
     expect(sessionMcpServers({})).toEqual([])
+  })
+})
+
+describe('timestamp helpers', () => {
+  it('converts timezone-aware ISO timestamps into browser local time consistently', () => {
+    const iso = '2026-12-01T03:11:35+00:00'
+    const d = new Date(Date.parse(iso))
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const expected = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+    expect(formatGenerated(iso)).toBe(expected)
+    expect(formatGenerated('2026-12-01 11:11:35')).toBe('2026-12-01 11:11:35')
+    expect(formatGenerated(null)).toBe('时间未知')
+    expect(parseTimestamp('2026-12-01 11:11:35')?.getDate()).toBe(1)
   })
 })
