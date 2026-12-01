@@ -1,6 +1,6 @@
-import { ArrowUpRight, Bot, Brain, Check, ChevronLeft, ChevronRight, Copy, CornerLeftUp, Users, Wrench } from 'lucide-react'
+import { ArrowUpRight, Bot, Brain, Check, ChevronLeft, ChevronRight, Copy, CornerLeftUp, PlugZap, Users, Wrench } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { formatDuration } from '../lib/format'
+import { formatDuration, parseMcpToolName } from '../lib/format'
 import { useCopy } from '../lib/hooks'
 import type { ClippedText, LlmCall, TraceMessage, ToolCall, ToolRequest } from '../lib/types'
 
@@ -13,12 +13,20 @@ export type Tab = 'input' | 'output'
 /** 树和详情共用的配色：方形图标底色、时间条颜色、类型名 */
 export function spanMeta(span: Span) {
   if (span.kind === 'llm') return { icon: Bot, kindLabel: '模型调用', chip: 'bg-brand-soft text-brand-strong', bar: 'bg-brand-500' }
+  const mcp = parseMcpToolName(span.call.name)
   if (span.call.failed)
     return {
-      icon: Wrench,
-      kindLabel: span.call.subagent ? '子智能体' : '工具调用',
+      icon: mcp ? PlugZap : Wrench,
+      kindLabel: mcp ? `MCP 工具 · ${mcp.server}` : span.call.subagent ? '子智能体' : '工具调用',
       chip: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300',
       bar: 'bg-red-500',
+    }
+  if (mcp)
+    return {
+      icon: PlugZap,
+      kindLabel: `MCP 工具 · ${mcp.server}`,
+      chip: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
+      bar: 'bg-sky-500',
     }
   if (span.call.subagent)
     return {
@@ -347,6 +355,7 @@ export function TraceSpanDetail({
   const meta = spanMeta(span)
   const Icon = meta.icon
   const failed = span.kind === 'tool' && span.call.failed
+  const mcp = span.kind === 'tool' ? parseMcpToolName(span.call.name) : null
   const navButton =
     'flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30'
   return (
@@ -357,9 +366,15 @@ export function TraceSpanDetail({
         </span>
         <div className="min-w-0 flex-1">
           <h3
-            className={`truncate text-sm font-semibold ${span.kind === 'tool' ? 'font-mono' : ''} ${failed ? 'text-red-700 dark:text-red-400' : 'text-foreground'}`}
+            title={span.label}
+            className={`flex items-center gap-1.5 truncate text-sm font-semibold ${span.kind === 'tool' ? 'font-mono' : ''} ${failed ? 'text-red-700 dark:text-red-400' : 'text-foreground'}`}
           >
-            {span.label}
+            {mcp && (
+              <span className="shrink-0 rounded bg-sky-100 px-1.5 py-0.5 font-sans text-[10px] font-semibold tracking-wide text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+                MCP
+              </span>
+            )}
+            <span className="truncate">{mcp ? `${mcp.server}/${mcp.tool}` : span.label}</span>
           </h3>
           <p className="truncate text-xs text-muted-foreground">
             {meta.kindLabel}

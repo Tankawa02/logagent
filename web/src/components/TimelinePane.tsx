@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { MessageSquarePlus, X } from 'lucide-react'
+import { BarChart3, MessageSquarePlus, PlugZap, SlidersHorizontal, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { api, scopeKey, type Scope } from '../lib/api'
 import { baseName, formatRange, formatWidth, stampParts } from '../lib/format'
@@ -40,15 +40,19 @@ export function peakBucket(data: Timeline): number | null {
 export function TimelinePane({
   scope,
   canAsk,
+  hasMcp = false,
   at,
   onOpen,
   onAsk,
+  onEditSources,
 }: {
   scope: Scope
   canAsk: boolean
+  hasMcp?: boolean
   at?: string
   onOpen: (target: SourceTarget) => void
   onAsk: (question: string) => void
+  onEditSources?: () => void
 }) {
   const [buckets, setBuckets] = useState(120)
   /** undefined：还没手动选过，跟随回答里点的时间点或错误最多的时段；null：用户关掉了详情 */
@@ -68,30 +72,34 @@ export function TimelinePane({
   const selected = picked !== undefined ? picked : (focused ?? (data ? peakBucket(data) : null))
   const setSelected = setPicked
   const bucket = selected !== null ? data?.buckets[selected] : undefined
+  const noFiles = Boolean(data && data.files.length === 0)
+  const hasBuckets = Boolean(data && data.buckets.length > 0)
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
         {data && (
           <span className="text-xs tabular-nums text-muted-foreground">
-            每格 {formatWidth(data.bucket_seconds)} · 时区 {data.timezone}
+            {data.bucket_seconds > 0 ? `每格 ${formatWidth(data.bucket_seconds)} · ` : ''}时区 {data.timezone}
           </span>
         )}
         {timeline.isFetching && <Spinner />}
-        <div className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
-          <label htmlFor="timeline-buckets">精度</label>
-          <Select
-            id="timeline-buckets"
-            size="sm"
-            align="right"
-            value={String(buckets)}
-            onChange={(v) => {
-              setBuckets(Number(v))
-              setSelected(null)
-            }}
-            options={BUCKET_CHOICES.map((n) => ({ value: String(n), label: `约 ${n} 格` }))}
-          />
-        </div>
+        {!noFiles && (
+          <div className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
+            <label htmlFor="timeline-buckets">精度</label>
+            <Select
+              id="timeline-buckets"
+              size="sm"
+              align="right"
+              value={String(buckets)}
+              onChange={(v) => {
+                setBuckets(Number(v))
+                setSelected(null)
+              }}
+              options={BUCKET_CHOICES.map((n) => ({ value: String(n), label: `约 ${n} 格` }))}
+            />
+          </div>
+        )}
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto">
@@ -101,7 +109,28 @@ export function TimelinePane({
           </div>
         )}
         {timeline.isLoading && <Empty>正在扫描日志…（大文件首次扫描需要一点时间，之后会缓存）</Empty>}
-        {data && (
+        {data && noFiles && (
+          <div className="mx-auto flex max-w-sm flex-col items-center px-6 py-12 text-center">
+            <span className="flex size-10 items-center justify-center rounded-xl bg-brand-soft text-brand-strong">
+              {hasMcp ? <PlugZap className="size-5" aria-hidden /> : <BarChart3 className="size-5" aria-hidden />}
+            </span>
+            <p className="mt-3 text-sm font-medium text-foreground">
+              {hasMcp ? '当前为纯 MCP 会话，暂无本地时间线' : '当前会话尚未关联日志文件'}
+            </p>
+            <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
+              {hasMcp
+                ? '添加本地日志，或当 MCP 工具返回大段远程日志并自动暂存到本地后，这里会自动绘制错误时间线与尖峰分布。'
+                : '添加或上传日志文件后，这里会自动识别时间戳并绘制错误时间线。'}
+            </p>
+            {onEditSources && (
+              <Button variant="secondary" size="sm" className="mt-4" onClick={onEditSources}>
+                <SlidersHorizontal className="size-3.5" aria-hidden />
+                调整来源
+              </Button>
+            )}
+          </div>
+        )}
+        {data && !noFiles && (
           <>
             {!!data.spikes.length && (
               <div className="flex flex-wrap items-center gap-1 px-4 pt-3">
@@ -113,7 +142,7 @@ export function TimelinePane({
                       key={i}
                       type="button"
                       onClick={() => setSelected(i)}
-                      className={`rounded-md px-1.5 py-0.5 text-xs ring-1 ring-inset ${
+                      className={`rounded-md px-1.5 py-0.5 text-xs ring-1 ring-inset transition-colors ${
                         selected === i
                           ? 'bg-red-600 text-white ring-red-600'
                           : 'bg-red-50 text-red-700 ring-red-200 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 dark:ring-red-900'
@@ -145,7 +174,9 @@ export function TimelinePane({
                 onClose={() => setSelected(null)}
               />
             )}
-            {!bucket && <p className="px-4 py-3 text-xs text-zinc-500">点击柱子查看该时段的错误分布，并可直接跳到原文或针对该时段追问。</p>}
+            {!bucket && hasBuckets && (
+              <p className="px-4 py-3 text-xs text-muted-foreground">点击柱子查看该时段的错误分布，并可直接跳到原文或针对该时段追问。</p>
+            )}
           </>
         )}
       </div>

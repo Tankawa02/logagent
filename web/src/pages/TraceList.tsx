@@ -7,7 +7,17 @@ import { TopBar, TopBarTitle } from '../components/TopBar'
 import { STATUS_STYLE, TraceStatusBadge } from '../components/TraceStatusBadge'
 import { buttonClass, Card, Empty, ErrorBox, StatsSkeleton } from '../components/ui'
 import { api } from '../lib/api'
-import { formatDayTime, formatDuration, formatGenerated, formatTokens, formatUsd, isToday, shortModel, TURN_STATUS } from '../lib/format'
+import {
+  formatDayTime,
+  formatDuration,
+  formatGenerated,
+  formatTokens,
+  formatUsd,
+  isToday,
+  parseMcpToolName,
+  shortModel,
+  TURN_STATUS,
+} from '../lib/format'
 import type { TraceItem } from '../lib/types'
 
 const PAGE = 300
@@ -149,17 +159,37 @@ function ToolRanking({ items }: { items: TraceItem[] }) {
         <p className="text-sm text-muted-foreground">还没有工具调用</p>
       ) : (
         <ul className="space-y-2.5">
-          {ranking.map(([name, count]) => (
-            <li key={name} className="flex items-center gap-2.5 text-xs">
-              <span className="w-28 shrink-0 truncate font-mono text-foreground/90" title={name}>
-                {name}
-              </span>
-              <span className="h-1.5 min-w-0 flex-1 rounded-full bg-muted" aria-hidden>
-                <span className="block h-full rounded-full bg-amber-500" style={{ width: `${(count / max) * 100}%` }} />
-              </span>
-              <span className="w-6 shrink-0 text-right tabular-nums text-muted-foreground">{count}</span>
-            </li>
-          ))}
+          {ranking.map(([name, count]) => {
+            const mcp = parseMcpToolName(name)
+            return (
+              <li key={name} className="flex items-center gap-2.5 text-xs">
+                <span className="flex w-44 shrink-0 items-center gap-1.5" title={name}>
+                  {mcp && (
+                    <span className="shrink-0 rounded bg-sky-100 px-1 py-0.5 text-[10px] font-semibold leading-none text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+                      MCP
+                    </span>
+                  )}
+                  <span className="min-w-0 truncate font-mono text-foreground/90">
+                    {mcp ? (
+                      <>
+                        <span className="text-muted-foreground">{mcp.server}/</span>
+                        {mcp.tool}
+                      </>
+                    ) : (
+                      name
+                    )}
+                  </span>
+                </span>
+                <span className="h-1.5 min-w-0 flex-1 rounded-full bg-muted" aria-hidden>
+                  <span
+                    className={`block h-full rounded-full ${mcp ? 'bg-sky-500' : 'bg-amber-500'}`}
+                    style={{ width: `${(count / max) * 100}%` }}
+                  />
+                </span>
+                <span className="w-6 shrink-0 text-right tabular-nums text-muted-foreground">{count}</span>
+              </li>
+            )
+          })}
         </ul>
       )}
     </SideCard>

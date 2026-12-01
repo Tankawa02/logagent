@@ -6,7 +6,7 @@ import { TopBar } from '../components/TopBar'
 import { Badge, buttonClass, Card, CardHeader, Empty, ErrorBox, ListSkeleton } from '../components/ui'
 import { TraceStatusBadge } from '../components/TraceStatusBadge'
 import { api } from '../lib/api'
-import { baseName, formatDuration, formatGenerated, formatTokens, formatUsd, TURN_STATUS } from '../lib/format'
+import { baseName, formatDuration, formatGenerated, formatTokens, formatUsd, parseMcpToolName, TURN_STATUS } from '../lib/format'
 import type { ToolCall, TurnPayload } from '../lib/types'
 import { TraceSpanDetail, type Span, type SpanLinks, type Tab } from '../components/TraceSpanDetail'
 import { groupSpans, TraceTree } from '../components/TraceTree'
@@ -87,7 +87,7 @@ function Metric({ label, value, hint }: { label: string; value: string; hint?: R
     <div className="min-w-0 bg-card px-4 py-3">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="mt-0.5 truncate font-heading text-xl font-semibold tabular-nums tracking-tight text-foreground">{value}</dd>
-      {hint && <dd className="mt-0.5 truncate text-xs text-muted-foreground">{hint}</dd>}
+      {hint && <dd className="mt-0.5 text-xs leading-4 text-muted-foreground">{hint}</dd>}
     </div>
   )
 }
@@ -119,16 +119,34 @@ function ToolSummary({ tools }: { tools: ToolCall[] }) {
               <th className="px-4 py-2 text-right font-medium">失败</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-            {rows.map(([name, row]) => (
-              <tr key={name} className="tabular-nums">
-                <td className="px-4 py-2 font-mono text-xs">{name}</td>
-                <td className="px-4 py-2 text-right font-mono text-xs">{row.count}</td>
-                <td className="px-4 py-2 text-right font-mono text-xs">{formatDuration(row.seconds)}</td>
-                <td className="px-4 py-2 text-right font-mono text-xs">{formatDuration(row.seconds / row.count)}</td>
-                <td className={`px-4 py-2 text-right font-mono text-xs ${row.failed ? 'text-red-600' : 'text-zinc-400'}`}>{row.failed}</td>
-              </tr>
-            ))}
+          <tbody className="divide-y divide-border/70">
+            {rows.map(([name, row]) => {
+              const mcp = parseMcpToolName(name)
+              return (
+                <tr key={name} className="tabular-nums">
+                  <td className="px-4 py-2 font-mono text-xs" title={name}>
+                    {mcp ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="rounded bg-sky-100 px-1 py-0.5 font-sans text-[10px] font-semibold leading-none text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+                          MCP
+                        </span>
+                        <span>
+                          {mcp.server}/{mcp.tool}
+                        </span>
+                      </span>
+                    ) : (
+                      name
+                    )}
+                  </td>
+                  <td className="px-4 py-2 text-right font-mono text-xs">{row.count}</td>
+                  <td className="px-4 py-2 text-right font-mono text-xs">{formatDuration(row.seconds)}</td>
+                  <td className="px-4 py-2 text-right font-mono text-xs">{formatDuration(row.seconds / row.count)}</td>
+                  <td className={`px-4 py-2 text-right font-mono text-xs ${row.failed ? 'text-red-600' : 'text-zinc-400'}`}>
+                    {row.failed}
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>
@@ -274,7 +292,7 @@ export function TraceDetail({
             <Metric
               label="Token"
               value={formatTokens(data.usage?.total)}
-              hint={`输入 ${formatTokens(data.usage?.input)} · 输出 ${formatTokens(data.usage?.output)}${
+              hint={`入 ${formatTokens(data.usage?.input)} · 出 ${formatTokens(data.usage?.output)}${
                 data.usage?.cache_read ? ` · 缓存 ${formatTokens(data.usage.cache_read)}` : ''
               }`}
             />

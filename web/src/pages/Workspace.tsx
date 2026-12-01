@@ -337,12 +337,14 @@ export function Workspace({
                   <TimelinePane
                     scope={scope}
                     canAsk={canChat}
+                    hasMcp={sessionMcpServers(info.settings).length > 0}
                     at={search.at}
                     onOpen={openSource}
                     onAsk={(text) => {
                       setAsk({ text, nonce: Date.now() })
                       openPanel(undefined)
                     }}
+                    onEditSources={owner ? () => setEditingSources(true) : undefined}
                   />
                 )}
               </div>
@@ -576,11 +578,13 @@ function MoreMenu({
   scope,
   turnNumber,
   canChat,
+  sourceSummary,
   onEditSources,
 }: {
   scope: Scope
   turnNumber?: number
   canChat: boolean
+  sourceSummary?: string
   onEditSources?: () => void
 }) {
   const toast = useToast()
@@ -601,7 +605,10 @@ function MoreMenu({
           <>
             <DropdownMenuItem onSelect={onEditSources}>
               <SlidersHorizontal />
-              来源与设置
+              <span className="min-w-0 flex-1">
+                来源与设置
+                {sourceSummary && <span className="block truncate text-xs text-muted-foreground">{sourceSummary}</span>}
+              </span>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
           </>
@@ -640,7 +647,7 @@ function MoreMenu({
                   <Copy />
                   <span className="min-w-0 flex-1">
                     复用来源
-                    <span className="block text-xs text-muted-foreground">用同样的日志与源码新建分析</span>
+                    <span className="block text-xs text-muted-foreground">用同样的日志、源码和 MCP 新建分析</span>
                   </span>
                 </Link>
               </DropdownMenuItem>
@@ -666,7 +673,7 @@ function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEd
   const missing = info.logs.some((log) => log.exists === false)
   const rows = [
     { label: '模型', value: info.model || '默认模型' },
-    { label: '时间范围', value: range ?? '整份日志' },
+    { label: '时间范围', value: range ?? (info.logs.length === 0 && mcpServers.length > 0 ? '不限' : '整份日志') },
     { label: '时区', value: settings.timezone ? String(settings.timezone) : 'UTC' },
     { label: '基线', value: settings.baseline ? String(settings.baseline) : '不对比' },
     { label: '编码', value: settings.encoding ? String(settings.encoding).toUpperCase() : '自动识别' },
@@ -910,13 +917,32 @@ function SessionHeader({
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-        {info.logs.length + info.code.length + sessionMcpServers(info.settings).length > 0 && (
-          <div className="hidden md:block">
-            <SessionInfoPopover info={info} onEditSources={onEditSources} />
-          </div>
-        )}
-        <PanelSwitch panels={panels} panel={panel} onPanel={onPanel} />
-        <MoreMenu scope={scope} turnNumber={turnNumber} canChat={!!meta?.can_chat} onEditSources={onEditSources} />
+        {(() => {
+          const mcpList = sessionMcpServers(info.settings)
+          const totalSources = info.logs.length + info.code.length + mcpList.length
+          const summaryParts = [
+            info.logs.length ? `${info.logs.length} 份日志` : null,
+            info.code.length ? `${info.code.length} 个源码` : null,
+            mcpList.length ? `${mcpList.length} 个 MCP` : null,
+          ].filter(Boolean)
+          return (
+            <>
+              {totalSources > 0 && (
+                <div className="hidden sm:block">
+                  <SessionInfoPopover info={info} onEditSources={onEditSources} />
+                </div>
+              )}
+              <PanelSwitch panels={panels} panel={panel} onPanel={onPanel} />
+              <MoreMenu
+                scope={scope}
+                turnNumber={turnNumber}
+                canChat={!!meta?.can_chat}
+                sourceSummary={summaryParts.join(' · ') || undefined}
+                onEditSources={onEditSources}
+              />
+            </>
+          )
+        })()}
         {onShare && (
           <button type="button" onClick={onShare} className={buttonClass('primary', 'sm', 'rounded-full')}>
             <Share2 className="size-3.5" aria-hidden />

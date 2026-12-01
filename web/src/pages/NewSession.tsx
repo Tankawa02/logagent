@@ -192,8 +192,8 @@ export function NewSession({ from }: { from?: string }) {
     baseline.trim() ? '有基线' : null,
     encoding.trim() ? encoding.trim().toUpperCase() : null,
   ].filter(Boolean)
-  // 用户已经开始填了才提示原因；空白页一进来就满屏提示没必要
-  const showBlocker = !!blocker && canChat && (question.trim() !== '' || logs.length > 0 || selectedMcp.length > 0)
+  // 用户已经开始填了才提示原因；自动预选的默认 MCP 不算用户已操作，空白页首屏保持干净
+  const showBlocker = !!blocker && canChat && (question.trim() !== '' || logs.length > 0 || code.length > 0 || mcpChoice !== null)
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -378,7 +378,7 @@ export function NewSession({ from }: { from?: string }) {
                   aria-label="开始分析"
                   aria-describedby={blocker ? 'start-blocker' : undefined}
                   title={blocker ?? '开始分析'}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xs transition-[color,background-color,transform] duration-150 hover:bg-primary/90 active:scale-[0.96] motion-reduce:active:scale-100 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
                 >
                   {create.isPending ? <Spinner className="border-white/40 border-t-white" /> : <ArrowUp className="size-4" />}
                 </button>

@@ -157,13 +157,16 @@ export function FileBrowser({
   const allLogsHere = entries.filter((e) => e.kind === 'file' && LOG_HINT.test(e.name))
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-6" onMouseDown={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-[2px] animate-backdrop-in motion-reduce:animate-none sm:items-center sm:p-6"
+      onMouseDown={onClose}
+    >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
         onMouseDown={(e) => e.stopPropagation()}
-        className="flex h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-xl border border-zinc-200 bg-white shadow-2xl sm:h-[78vh] sm:rounded-xl dark:border-zinc-800 dark:bg-zinc-900"
+        className="flex h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border border-border bg-card text-card-foreground shadow-2xl animate-dialog-in motion-reduce:animate-none sm:h-[78vh] sm:rounded-2xl"
       >
         <header className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
           <div>

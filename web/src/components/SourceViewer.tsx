@@ -83,68 +83,7 @@ export function SourceViewer({ scope, target, toolCalls }: { scope: Scope; targe
   }
 
   if (mcp) {
-    const normTool = mcp.tool.toLowerCase().replace(/-/g, '_')
-    const matchedCalls = (toolCalls ?? []).filter((call) => {
-      if (!call.output) return false
-      const parsed = parseMcpToolName(call.name)
-      if (!parsed || parsed.server.toLowerCase() !== mcp.server.toLowerCase()) return false
-      if (!normTool) return true
-      return parsed.tool.toLowerCase().replace(/-/g, '_') === normTool
-    })
-    const label = mcp.tool ? `${mcp.server}/${mcp.tool}` : mcp.server
-    return (
-      <Card className="flex h-full min-h-0 flex-col">
-        <CardHeader
-          fill
-          title={
-            <span className="flex min-w-0 items-center gap-2" title={target.source}>
-              <Badge tone="blue">
-                <PlugZap className="size-3" aria-hidden />
-                MCP
-              </Badge>
-              <span className="truncate font-mono text-xs font-semibold">{label}</span>
-            </span>
-          }
-        >
-          <Button variant="ghost" className="text-xs" onClick={() => void copy(target.source)}>
-            {state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : '复制引用'}
-          </Button>
-        </CardHeader>
-        <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
-          {target.excerpt && (
-            <div className="space-y-1">
-              <p className="text-xs font-medium text-muted-foreground">证据摘录</p>
-              <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg border border-brand-200/70 bg-brand-soft/40 p-2.5 font-mono text-xs leading-5 text-foreground dark:border-brand-800/70">
-                {target.excerpt}
-              </pre>
-            </div>
-          )}
-          {matchedCalls.length > 0 ? (
-            matchedCalls.map((call, idx) => (
-              <div key={call.call_id ?? idx} className="space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <span className="font-medium text-foreground">本轮 MCP 返回原文{matchedCalls.length > 1 ? ` #${idx + 1}` : ''}</span>
-                  {call.summary && <span className="font-mono text-[11px]">{call.summary}</span>}
-                </div>
-                {call.args && Object.keys(call.args).length > 0 && (
-                  <p className="truncate font-mono text-[11px] text-muted-foreground" title={JSON.stringify(call.args)}>
-                    参数：{JSON.stringify(call.args)}
-                  </p>
-                )}
-                <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg border border-border bg-muted/30 p-2.5 font-mono text-xs leading-5 text-foreground">
-                  {call.output}
-                </pre>
-              </div>
-            ))
-          ) : (
-            <p className="text-xs leading-5 text-muted-foreground">
-              该证据来自外部 MCP 服务（<code className="font-mono">{target.source}</code>），无对应本地文件。
-              {!target.excerpt && '可在执行记录页查看该轮完整 MCP 工具输出。'}
-            </p>
-          )}
-        </div>
-      </Card>
-    )
+    return <McpSourceView target={target} mcp={mcp} toolCalls={toolCalls} />
   }
 
   const data = query.data
@@ -260,7 +199,9 @@ export function SourceViewer({ scope, target, toolCalls }: { scope: Scope; targe
                   >
                     {n}
                   </span>
-                  <span className={`px-3 text-zinc-800 dark:text-zinc-200 ${wrap ? 'whitespace-pre-wrap break-all' : 'whitespace-pre'}`}>
+                  <span
+                    className={`px-3 text-zinc-800 dark:text-zinc-200 ${wrap ? 'whitespace-pre-wrap break-words [overflow-wrap:anywhere]' : 'whitespace-pre'}`}
+                  >
                     {text ? <Highlighted text={text} needle={needle} /> : ' '}
                   </span>
                 </div>
@@ -300,6 +241,232 @@ function Highlighted({ text, needle }: { text: string; needle: string }) {
   }
   if (from < text.length) parts.push(text.slice(from))
   return <>{parts}</>
+}
+
+function McpSourceView({
+  target,
+  mcp,
+  toolCalls,
+}: {
+  target: SourceTarget
+  mcp: { server: string; tool: string }
+  toolCalls?: ToolCall[]
+}) {
+  const { state, copy } = useCopy()
+  const [wrap, setWrap] = useState(true)
+  const [finding, setFinding] = useState(false)
+  const [needle, setNeedle] = useState('')
+  const [cursor, setCursor] = useState(0)
+  const scroller = useRef<HTMLDivElement>(null)
+  const firstExcerptHit = useRef<HTMLDivElement | null>(null)
+  const currentMatch = useRef<HTMLDivElement | null>(null)
+
+  const normTool = mcp.tool.toLowerCase().replace(/-/g, '_')
+  const matchedCalls = useMemo(
+    () =>
+      (toolCalls ?? []).filter((call) => {
+        if (!call.output) return false
+        const parsed = parseMcpToolName(call.name)
+        if (!parsed || parsed.server.toLowerCase() !== mcp.server.toLowerCase()) return false
+        if (!normTool) return true
+        return parsed.tool.toLowerCase().replace(/-/g, '_') === normTool
+      }),
+    [toolCalls, mcp.server, normTool],
+  )
+
+  const excerptLines = useMemo(
+    () =>
+      (target.excerpt ?? '')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length >= 6),
+    [target.excerpt],
+  )
+
+  const parsedCalls = useMemo(
+    () =>
+      matchedCalls.map((call, callIdx) => ({
+        call,
+        callIdx,
+        lines: (call.output ?? '').split(/\r?\n/).map((text, idx) => {
+          const trimmed = text.trim()
+          const hit =
+            trimmed.length > 0 && excerptLines.some((ex) => trimmed.includes(ex) || (trimmed.length >= 12 && ex.includes(trimmed)))
+          return { key: `${callIdx}-${idx + 1}`, n: idx + 1, text, hit }
+        }),
+      })),
+    [matchedCalls, excerptLines],
+  )
+
+  const matches = useMemo(() => {
+    const q = needle.trim().toLowerCase()
+    if (!q) return []
+    const out: string[] = []
+    for (const block of parsedCalls) {
+      for (const line of block.lines) {
+        if (line.text.toLowerCase().includes(q)) out.push(line.key)
+      }
+    }
+    return out
+  }, [needle, parsedCalls])
+
+  const targetKey = `${target.source}:${target.excerpt ?? ''}`
+  const scrolledFor = useRef('')
+  useEffect(() => {
+    if (scrolledFor.current === targetKey) return
+    const node = firstExcerptHit.current
+    const box = scroller.current
+    if (node && box) {
+      box.scrollTo({ top: Math.max(0, node.offsetTop - box.clientHeight / 3), behavior: 'smooth' })
+      scrolledFor.current = targetKey
+    }
+  }, [targetKey, parsedCalls])
+
+  useEffect(() => {
+    const node = currentMatch.current
+    const box = scroller.current
+    if (!matches.length || !node || !box) return
+    box.scrollTo({ top: Math.max(0, node.offsetTop - box.clientHeight / 2), behavior: 'smooth' })
+  }, [matches, cursor])
+
+  const label = mcp.tool ? `${mcp.server}/${mcp.tool}` : mcp.server
+  let assignedFirstHit = false
+
+  return (
+    <Card className="flex h-full min-h-0 flex-col">
+      <CardHeader
+        fill
+        title={
+          <span className="flex min-w-0 items-center gap-2" title={target.source}>
+            <Badge tone="blue">
+              <PlugZap className="size-3" aria-hidden />
+              MCP
+            </Badge>
+            <span className="truncate font-mono text-xs font-semibold">{label}</span>
+          </span>
+        }
+      >
+        {parsedCalls.length > 0 && (
+          <>
+            <button
+              type="button"
+              onClick={() => setFinding((v) => !v)}
+              aria-pressed={finding}
+              aria-label="在原文中查找"
+              title="在 MCP 返回原文中查找"
+              className={`rounded-lg p-1.5 transition-colors ${finding ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50' : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'}`}
+            >
+              <Search className="h-3.5 w-3.5" aria-hidden />
+            </button>
+            <button
+              type="button"
+              onClick={() => setWrap((v) => !v)}
+              aria-pressed={wrap}
+              aria-label="自动换行"
+              title={wrap ? '自动换行：开' : '自动换行：关'}
+              className={`rounded-lg p-1.5 transition-colors ${wrap ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50' : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'}`}
+            >
+              <WrapText className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          </>
+        )}
+        <Button variant="ghost" className="text-xs" onClick={() => void copy(target.source)}>
+          {state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : '复制引用'}
+        </Button>
+      </CardHeader>
+      {finding && parsedCalls.length > 0 && (
+        <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
+          <input
+            autoFocus
+            type="search"
+            value={needle}
+            onChange={(e) => {
+              setNeedle(e.target.value)
+              setCursor(0)
+            }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return
+              if (e.key === 'Enter' && matches.length) {
+                e.preventDefault()
+                setCursor((c) => (c + (e.shiftKey ? -1 : 1) + matches.length) % matches.length)
+              } else if (e.key === 'Escape') {
+                e.preventDefault()
+                e.stopPropagation()
+                setFinding(false)
+                setNeedle('')
+              }
+            }}
+            placeholder="查找（Enter 下一个，Shift+Enter 上一个）"
+            aria-label="在原文中查找"
+            className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:font-sans placeholder:text-muted-foreground"
+          />
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground" aria-live="polite">
+            {needle ? (matches.length ? `${cursor + 1}/${matches.length}` : '无匹配') : ''}
+          </span>
+        </div>
+      )}
+      <div ref={scroller} className="relative min-h-0 flex-1 space-y-3 overflow-auto p-3">
+        {target.excerpt && (
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">证据摘录</p>
+            <pre className="overflow-auto whitespace-pre-wrap break-words rounded-lg border border-brand-200/70 bg-brand-soft/40 p-2.5 font-mono text-xs leading-5 text-foreground [overflow-wrap:anywhere] dark:border-brand-800/70">
+              {target.excerpt}
+            </pre>
+          </div>
+        )}
+        {parsedCalls.length > 0 ? (
+          parsedCalls.map(({ call, callIdx, lines }) => (
+            <div key={call.call_id ?? callIdx} className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span className="font-medium text-foreground">本轮 MCP 返回原文{parsedCalls.length > 1 ? ` #${callIdx + 1}` : ''}</span>
+                {call.summary && <span className="font-mono text-[11px]">{call.summary}</span>}
+              </div>
+              {call.args && Object.keys(call.args).length > 0 && (
+                <p className="truncate font-mono text-[11px] text-muted-foreground" title={JSON.stringify(call.args)}>
+                  参数：{JSON.stringify(call.args)}
+                </p>
+              )}
+              <div className="overflow-x-auto rounded-lg border border-border bg-background/70">
+                <div className={`font-mono text-xs leading-5 ${wrap ? '' : 'w-max min-w-full'}`}>
+                  {lines.map((line) => {
+                    const isCurrent = matches[cursor] === line.key
+                    const setFirstHit = line.hit && !assignedFirstHit
+                    if (setFirstHit) assignedFirstHit = true
+                    return (
+                      <div
+                        key={line.key}
+                        ref={(node) => {
+                          if (setFirstHit) firstExcerptHit.current = node
+                          if (isCurrent) currentMatch.current = node
+                        }}
+                        className={`flex ${line.hit ? 'bg-amber-100/80 dark:bg-amber-900/30' : 'hover:bg-muted/40'} ${isCurrent ? 'outline outline-1 -outline-offset-1 outline-brand-400' : ''}`}
+                      >
+                        <span
+                          className={`sticky left-0 w-10 shrink-0 select-none border-r px-2 text-right tabular-nums ${line.hit ? 'border-amber-400 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' : 'border-border/70 bg-card text-muted-foreground/70'}`}
+                        >
+                          {line.n}
+                        </span>
+                        <span
+                          className={`px-2.5 text-foreground ${wrap ? 'whitespace-pre-wrap break-words [overflow-wrap:anywhere]' : 'whitespace-pre'}`}
+                        >
+                          {line.text ? <Highlighted text={line.text} needle={needle} /> : ' '}
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          ))
+        ) : (
+          <p className="text-xs leading-5 text-muted-foreground">
+            该证据来自外部 MCP 服务（<code className="font-mono">{target.source}</code>），无对应本地文件。
+            {!target.excerpt && '可在执行记录页查看该轮完整 MCP 工具输出。'}
+          </p>
+        )}
+      </div>
+    </Card>
+  )
 }
 
 function LoadMore({ onClick, label }: { onClick: () => void; label: string }) {
