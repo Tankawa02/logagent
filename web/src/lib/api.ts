@@ -11,6 +11,10 @@ import type {
   FsGlob,
   FsListing,
   LiveRun,
+  McpConfigResponse,
+  McpSecretItem,
+  McpServerPayload,
+  McpTestResult,
   MemoryIndex,
   MemoryItem,
   MemoryKind,
@@ -186,6 +190,34 @@ export const api = {
     request<Settings>('/api/settings', { method: 'PUT', headers: CSRF_HEADERS, body: JSON.stringify(body) }),
   testConnection: (body: { model?: string; base_url?: string; api_key?: string }) =>
     request<ConnectionTestResult>('/api/settings/test', { method: 'POST', headers: CSRF_HEADERS, body: JSON.stringify(body) }),
+
+  mcp: () => request<McpConfigResponse>('/api/mcp'),
+  saveMcpDefaults: (body: { default_timeout: number | null; connect_timeout: number | null; max_output_chars: number | null }) =>
+    request<McpConfigResponse>('/api/mcp/defaults', { method: 'PUT', headers: CSRF_HEADERS, body: JSON.stringify(body) }),
+  saveMcpServer: (name: string, body: McpServerPayload) =>
+    request<McpConfigResponse>(`/api/mcp/servers/${encodeURIComponent(name)}`, {
+      method: 'PUT',
+      headers: CSRF_HEADERS,
+      body: JSON.stringify(body),
+    }),
+  deleteMcpServer: (name: string) =>
+    request<McpConfigResponse>(`/api/mcp/servers/${encodeURIComponent(name)}`, {
+      method: 'DELETE',
+      headers: CSRF_HEADERS,
+    }),
+  testMcp: (body: { name?: string; server_name?: string; server?: McpServerPayload }) =>
+    request<McpTestResult>('/api/mcp/test', { method: 'POST', headers: CSRF_HEADERS, body: JSON.stringify(body) }),
+  setMcpSecret: (name: string, value: string) =>
+    request<{ secrets: McpSecretItem[] }>(`/api/mcp/secrets/${encodeURIComponent(name)}`, {
+      method: 'PUT',
+      headers: CSRF_HEADERS,
+      body: JSON.stringify({ value }),
+    }),
+  deleteMcpSecret: (name: string) =>
+    request<{ deleted: boolean; secrets: McpSecretItem[] }>(`/api/mcp/secrets/${encodeURIComponent(name)}`, {
+      method: 'DELETE',
+      headers: CSRF_HEADERS,
+    }),
 
   memory: () => request<MemoryIndex>('/api/memory'),
   sessionMemory: (name: string) => request<SessionMemory>(`/api/sessions/${encodeURIComponent(name)}/memory`),

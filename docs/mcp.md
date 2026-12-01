@@ -14,7 +14,7 @@
 
 为了稳步推进并保证每期都可独立验收，MCP 能力按两期实现：
 
-### 一期：通用核心框架与 CLI 完整打通（当前阶段）
+### 一期：通用核心框架与 CLI 完整打通（已完成）
 
 - **通用多传输 MCP 运行时**（`src/log_agent/mcp_client.py`）
   - 独立后台 `asyncio` 事件循环线程托管多 Server 长连接，供同步的 `StreamRenderer`（CLI / Web）安全调用，多轮会话复用连接、退出时统一清理；
@@ -38,19 +38,19 @@
   - 终端活动行与轨迹清晰展示 `MCP · <server>/<tool>`、关键参数及返回字数/截断标记；
   - 证据核对支持 `mcp://<server>/<tool>`（及 `mcp:<server>/<tool>` / `mcp__<server>__<tool>`）来源：当本轮记录到对应 MCP 调用输出时，逐字核对 `excerpt` 真实性（`verified` / `mismatch`），使 `--fail-on` 在纯 MCP 场景下同样可信；离线复查未提供工具输出时标注 `unresolved` 并说明外部 MCP 来源。
 
-### 二期：Web 界面集成与远程日志深化（待实现）
+### 二期：Web 界面集成、MCP Resources 与远程日志本地暂存（已完成）
 
-- **Web 设置页可视化管理**
-  - 在「设置」页新增 MCP 配置区：可视化增删改查用户级 MCP Server（stdio / http / sse、只读开关、allow/deny 规则、超时）；
-  - 敏感密钥直接写入 `~/.log-agent/credentials.toml` 的 `[mcp_secrets]`（接口仅返回掩码，从不回传原文）；
-  - 提供「测试连接」按钮，实时展示延迟、放行工具清单与被只读规则拦截的工具原因。
-- **Web 会话按需挂载与纯 MCP 分析**
-  - 放宽 `src/log_agent/web/workspace.py` 中“必须选择至少一个本地日志文件”的限制，允许在「新建分析」页面选择“仅使用 MCP”或“本地日志 + MCP”；
-  - 新建会话与会话详情支持按会话勾选启用的 MCP Server（持久化到 `settings["mcp"]`），并在 `web/runner.py` 复用或按会话托管 `McpSession`；
-  - 前端 `ActivityTimeline` 对 `mcp__*` 工具显示专属 MCP 标签、Server 名称与返回摘要；证据面板清晰展示 `mcp://` 来源标签。
-- **MCP Resources 与远程日志本地桥接（可选增强）**
-  - 支持读取 MCP Server 暴露的 `resources`（如静态配置、Runbook、日志对象 URI）；
-  - 提供“将 MCP 拉回的大段远程日志暂存到当前会话隔离目录”的能力，让现有的 `aggregate_logs`、`compare_windows`、`trace_request` 和 Web 错误时间轴可以直接作用在远程日志上。
+- **Web 设置页可视化管理**（`src/log_agent/web/mcp_api.py`、`web/src/components/McpSettingsSection.tsx`）
+  - 在「设置 → MCP 数据源」提供完整配置区：可视化增删改查用户级 MCP Server（`stdio` / `http` / `sse`、只读开关、严格只读、`allow_tools` / `deny_tools`、超时与全局默认值）；项目级 `.log-agent.toml` 同名配置以只读提示展示，避免误覆盖；
+  - 敏感密钥直接写入 `~/.log-agent/credentials.toml` 的 `[mcp_secrets]`（接口仅返回掩码预览，从不回传原文）；
+  - 提供「测试连接」按钮，实时展示握手延迟、放行工具、MCP Resources 数量以及被只读规则拦截的工具与原因。
+- **Web 会话按需挂载与纯 MCP 分析**（`web/workspace.py`、`web/runner.py`、`web/src/components/McpPicker.tsx`、`SourceViewer.tsx`、`ActivityTimeline.tsx`）
+  - 放宽“必须选择至少一个本地日志文件”的限制：勾选至少一个 MCP 服务即可直接发起纯 MCP 会话，也支持“本地日志 + 源码 + 多 MCP”混合排查；
+  - 新建分析页与会话内「调整来源」弹窗支持按会话勾选 MCP 服务（持久化到 `settings["mcp"]`），并在 `web/runner.py` 中按轮托管 `McpSession` 与自动清理；
+  - 前端 `ActivityTimeline` 对 `mcp__*` 工具展示专属 MCP 标签与 `server/tool`；报告证据卡片与原文面板原生展示 `mcp://` 引用，直接呈现本轮对应 MCP 调用返回与摘录。
+- **MCP Resources 与远程日志本地桥接**（`src/log_agent/mcp_client.py`、`scope.py`、`render.py`、`cli.py`、`chat_loop.py`、`web/runner.py`）
+  - 自动探测 MCP Server 暴露的 `resources` / `resource_templates`，当服务端支持资源读取时自动为 agent 挂载 `mcp__<server>__list_resources` 与 `mcp__<server>__read_resource` 只读工具；
+  - 当 MCP 工具或 Resource 返回超过 `max_output_chars` 的大段远程内容时，自动将完整脱敏文本写入当前会话隔离目录（Web 落在 `<session>/mcp_logs/`，CLI 落在 `~/.log-agent/mcp-logs/<session>/`，`0600` 权限，单文件 20 MiB / 单会话 50 MiB 上限），动态加入 `AccessScope` 与会话日志清单；随后内置的 `search_logs`、`aggregate_logs`、`compare_windows`、`trace_request` 及 Web 错误时间轴即可直接作用于远程日志，并支持证据精确行号回查。
 
 ---
 

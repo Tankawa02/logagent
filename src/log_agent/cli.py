@@ -366,7 +366,7 @@ def analyze(
     # 管道运行或输出到文件时不弹确认，候选留到下次 chat / log-agent memory review 再处理
     can_ask = sys.stdin.isatty() and sys.stdout.isatty() and output is None and "-" not in (log or [])
     try:
-        mcp_session = open_mcp_for_cli(mcp, disabled=no_mcp)
+        mcp_session = open_mcp_for_cli(mcp, disabled=no_mcp, session_name=session_name)
         if not log_paths and (mcp_session is None or not mcp_session.connected_servers or not mcp_session.tools):
             _fail("未提供本地日志文件，且没有成功连接并提供工具的 MCP 服务，无法开始分析。")
         if mcp_session is not None and mcp_session.server_names:
@@ -408,6 +408,12 @@ def analyze(
         result = StreamRenderer(verbose=verbose, linker=linker, budget=token_budget).run(
             agent, payload, config=_run_config(max_steps, session_name if saved_session else None)
         )
+        if mcp_session is not None and mcp_session.staged_logs:
+            for staged in mcp_session.staged_logs:
+                if staged not in log_paths:
+                    log_paths.append(staged)
+            if saved_session:
+                saved_session.register(log_paths, code_paths, model, settings)
         data = build_payload(
             result, question=question, logs=log_paths, code=code_paths, model=model,
             settings={**settings, "no_redact": no_redact},
@@ -700,7 +706,7 @@ def chat(
     conn = connect_db(db_path, check_same_thread=False)
     mcp_session = None
     try:
-        mcp_session = open_mcp_for_cli(mcp, disabled=no_mcp)
+        mcp_session = open_mcp_for_cli(mcp, disabled=no_mcp, session_name=session)
         if not log_paths and (mcp_session is None or not mcp_session.connected_servers or not mcp_session.tools):
             _fail("未提供本地日志文件，且没有成功连接并提供工具的 MCP 服务，无法开始对话。")
         if mcp_session is not None and mcp_session.server_names:
@@ -1203,14 +1209,14 @@ _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 def _web_agent_factory(
     *, model: str, checkpointer, base_url: str | None, budget, skill_dirs: tuple[str, ...] = (), memory=None,
-    experience=None,
+    experience=None, mcp=None,
 ):
     # 调用时再取 build_agent，测试里替换 agent.build_agent 就能换成脚本化模型
     from . import agent as agent_module
 
     return agent_module.build_agent(
         model=model, checkpointer=checkpointer, base_url=base_url, skill_dirs=list(skill_dirs), memory=memory, budget=budget,
-        experience=experience,
+        experience=experience, mcp=mcp,
     )
 
 

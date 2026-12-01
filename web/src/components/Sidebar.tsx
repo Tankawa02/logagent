@@ -24,7 +24,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { api } from '../lib/api'
 import { dismissDeleteError, scheduleDelete, undoDelete, useDeferredDelete } from '../lib/deferred-delete'
-import { ASSESSMENT, relativeTime } from '../lib/format'
+import { ASSESSMENT, relativeTime, sessionMcpServers } from '../lib/format'
 import { MOD } from '../lib/shortcuts'
 import type { SessionSummary } from '../lib/types'
 import { useToast } from './Feedback'
@@ -499,7 +499,13 @@ function SessionRow({
   const tone = s.last?.assessment ? ASSESSMENT[s.last.assessment].tone : 'gray'
   const label = s.title || '新的分析'
   const status = s.last?.assessment ? ASSESSMENT[s.last.assessment].label : s.turns ? '暂无结论' : '未提问'
-  const source = `${s.logs[0]?.name ?? '无日志'}${s.logs.length > 1 ? ` +${s.logs.length - 1}` : ''}${s.origin === 'analyze' ? ' · CLI' : ''}`
+  const mcp = sessionMcpServers(s.settings)
+  const baseSource = s.logs[0]?.name
+    ? `${s.logs[0].name}${s.logs.length > 1 ? ` +${s.logs.length - 1}` : ''}`
+    : mcp.length > 0
+      ? `MCP · ${mcp.join(', ')}`
+      : '无日志'
+  const source = `${baseSource}${s.origin === 'analyze' ? ' · CLI' : ''}`
 
   return (
     <li

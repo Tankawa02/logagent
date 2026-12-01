@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, CircleAlert, Eye, EyeOff, Lock, PlugZap } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { isUnknownModel, ModelCombobox } from '../components/ModelCombobox'
+import { McpSettingsSection } from '../components/McpSettingsSection'
 import { Badge, Button, ErrorBox, FormSkeleton, Spinner } from '../components/ui'
 import { PageScaffold } from '../components/TopBar'
 import { api } from '../lib/api'
@@ -16,6 +17,7 @@ const SECTIONS = [
   { id: 'request', label: '请求' },
   { id: 'defaults', label: '分析默认值' },
   { id: 'experience', label: '排查经验' },
+  { id: 'mcp', label: 'MCP 数据源' },
 ] as const
 
 const KEYS: SettingKey[] = [
@@ -143,11 +145,12 @@ export function SettingsPage() {
             })}
           </ul>
         </nav>
-        <div className="min-w-0">
+        <div className="min-w-0 space-y-6">
           {settings.isLoading && <FormSkeleton fields={8} label="加载设置" />}
           {settings.error && <ErrorBox error={settings.error} />}
           {/* 保存后用新数据重建表单，草稿自然回到「已保存」状态 */}
           {settings.data && <SettingsForm key={settings.dataUpdatedAt} settings={settings.data} savedAt={savedAt} onSaved={setSavedAt} />}
+          {settings.data && <McpSettingsSection />}
         </div>
       </div>
     </PageScaffold>

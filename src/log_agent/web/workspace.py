@@ -28,6 +28,7 @@ _models_lock = threading.Lock()
 class CreateSessionRequest(BaseModel):
     logs: list[str] = Field(default_factory=list)
     code: list[str] = Field(default_factory=list)
+    mcp: list[str] = Field(default_factory=list)
     model: str | None = None
     since: str | None = None
     until: str | None = None
@@ -237,24 +238,36 @@ def list_models(base_url: str | None, default: str) -> dict[str, Any]:
     return {"default": default, "models": models}
 
 
-def validate_request(body: CreateSessionRequest) -> tuple[list[str], list[str], dict[str, Any]]:
-    """校验并展开路径 / 时间设置；返回 (日志绝对路径, 源码绝对路径, 会话设置)。"""
+def validate_request(body: CreateSessionRequest, *, cwd: Path | None = None) -> tuple[list[str], list[str], dict[str, Any]]:
+    """校验并展开路径 / MCP / 时间设置；返回 (日志绝对路径, 源码绝对路径, 会话设置)。"""
     from ..compare import parse_range
+    from ..config import ConfigError, load_config
     from ..inputs import LogInputError, resolve_log_inputs
+    from ..mcp_config import load_mcp_settings, parse_mcp_flag, select_servers
     from ..timefilter import parse_bound, parse_timezone
 
     raw_logs = [p.strip() for p in body.logs if p and p.strip()]
-    if not raw_logs:
-        raise HTTPException(400, "至少选择一个日志文件")
+    mcp_names = parse_mcp_flag(body.mcp)
+    if mcp_names:
+        try:
+            mcp_settings = load_mcp_settings(load_config(cwd).shared.get("mcp"))
+            mcp_names = [s.name for s in select_servers(mcp_settings, mcp_names)]
+        except ConfigError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    if not raw_logs and not mcp_names:
+        raise HTTPException(400, "至少选择一个日志文件，或启用至少一个 MCP 服务")
     if "-" in raw_logs:
         raise HTTPException(400, "网页里不能从标准输入读取日志，请选择日志文件")
-    try:
-        logs = resolve_log_inputs(raw_logs)
-    except LogInputError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    for path in logs:
-        if not Path(path).is_file():
-            raise HTTPException(400, f"不是文件：{path}")
+    logs: list[str] = []
+    if raw_logs:
+        try:
+            logs = resolve_log_inputs(raw_logs)
+        except LogInputError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        for path in logs:
+            if not Path(path).is_file():
+                raise HTTPException(400, f"不是文件：{path}")
 
     code: list[str] = []
     for raw in body.code:
@@ -290,9 +303,11 @@ def validate_request(body: CreateSessionRequest) -> tuple[list[str], list[str], 
         except LookupError as exc:
             raise HTTPException(400, f"不认识的编码名：{encoding}") from exc
 
-    settings = {
+    settings: dict[str, Any] = {
         "since": since, "until": until, "timezone": timezone, "baseline": baseline,
         "encoding": encoding, "budget": None, "max_steps": 120, "base_url": None,
         "no_redact": False, "origin": "chat",
     }
+    if mcp_names:
+        settings["mcp"] = mcp_names
     return logs, code, settings

@@ -386,6 +386,8 @@ def run_turn(
     prefix: str = "",
     experience_path: Path | None = None,
     attachments: list[Any] | None = None,
+    mcp_cwd: Path | None = None,
+    uploads_dir: Path | None = None,
 ) -> dict[str, Any] | None:
     """执行一轮续问并存进会话；返回本轮报告快照。调用方负责持有该会话的 session_lock。"""
     from langgraph.checkpoint.sqlite import SqliteSaver
@@ -429,10 +431,48 @@ def run_turn(
             if experience is not None:
                 current = store.get(info.name)
                 experience.turn = (current.turns if current else info.turns) + 1
+
+            mcp_session = None
+            requested_mcp = settings.get("mcp")
+            if isinstance(requested_mcp, list) and requested_mcp:
+                from ..config import ConfigError, load_config
+                from ..mcp_client import McpSession
+                from ..mcp_config import load_mcp_settings, select_servers
+
+                try:
+                    mcp_settings = load_mcp_settings(load_config(mcp_cwd).shared.get("mcp"))
+                    selected_mcp = select_servers(mcp_settings, requested_mcp)
+                except ConfigError as exc:
+                    raise RuntimeError(f"MCP 配置无效：{exc}") from exc
+                if selected_mcp:
+                    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", info.name).strip("_") or "session"
+                    staging_root = (uploads_dir or (db_path.parent / "uploads")).expanduser().resolve()
+                    mcp_session = stack.enter_context(
+                        McpSession.open(
+                            selected_mcp,
+                            settings=mcp_settings,
+                            staging_dir=staging_root / "mcp" / safe_name,
+                        )
+                    )
+                    if not info.logs and (not mcp_session.connected_servers or not mcp_session.tools):
+                        reasons = "；".join(f"{f.name}: {f.error}" for f in mcp_session.failed_servers)
+                        raise RuntimeError(
+                            "未提供本地日志文件，且所有 MCP 服务均未能提供可用工具"
+                            + (f"（{reasons}）" if reasons else "")
+                        )
+
             checkpointer = SqliteSaver(conn)
-            agent = agent_factory(model=info.model, checkpointer=checkpointer,
-                                  base_url=settings.get("base_url") or base_url, budget=budget, memory=memory,
-                                  experience=experience)
+            factory_kwargs: dict[str, Any] = {
+                "model": info.model,
+                "checkpointer": checkpointer,
+                "base_url": settings.get("base_url") or base_url,
+                "budget": budget,
+                "memory": memory,
+                "experience": experience,
+            }
+            if mcp_session is not None:
+                factory_kwargs["mcp"] = mcp_session
+            agent = agent_factory(**factory_kwargs)
             try:
                 first_turn = checkpointer.get(config) is None
             except Exception:
@@ -474,8 +514,18 @@ def run_turn(
                     immediate, pending = [], 0
                 emit(custom("log_agent.memory", {"immediate": len(immediate), "pending": pending}))
 
+            effective_logs = list(info.logs)
+            if mcp_session is not None and mcp_session.staged_logs:
+                added_staged = [p for p in mcp_session.staged_logs if p not in effective_logs]
+                if added_staged:
+                    effective_logs.extend(added_staged)
+                    latest_for_logs = store.get(info.name)
+                    if latest_for_logs is not None:
+                        merged_logs = list(dict.fromkeys([*latest_for_logs.logs, *added_staged]))
+                        store.touch(info.name, merged_logs, latest_for_logs.code, latest_for_logs.model, latest_for_logs.settings)
+
             payload = build_payload(
-                result, question=question, logs=info.logs, code=info.code, model=info.model,
+                result, question=question, logs=effective_logs, code=info.code, model=info.model,
                 settings={**settings, "no_redact": no_redact},
             )
             if similar:

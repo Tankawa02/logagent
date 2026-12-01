@@ -51,8 +51,13 @@ def open_mcp_for_cli(
     requested: Sequence[str] | None,
     *,
     disabled: bool = False,
+    session_name: str | None = None,
 ) -> McpSession | None:
     """供 analyze / chat 调用：按配置和 --mcp / --no-mcp 打开本轮需要的 MCP 连接。"""
+    import re
+
+    from .inputs import data_dir
+
     cfg = loaded()
     raw_mcp = cfg.shared.get("mcp") if cfg.files else None
     settings = load_mcp_settings(raw_mcp)
@@ -62,9 +67,13 @@ def open_mcp_for_cli(
         _fail(str(exc))
     if not selected:
         return None
+    staging_dir = None
+    if session_name:
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "_", session_name).strip("_") or "session"
+        staging_dir = data_dir() / "mcp-logs" / safe
     names = "、".join(s.name for s in selected)
     with console.status(Text(f"正在连接 MCP 服务（{names}）…", style="muted"), spinner=glyphs.spinner):
-        session = McpSession.open(selected, settings=settings)
+        session = McpSession.open(selected, settings=settings, staging_dir=staging_dir)
     for failed in session.failed_servers:
         console.print(Text(f"{glyphs.fail} MCP 服务 '{failed.name}' 连接失败：{failed.error}", style="warn"))
     return session
@@ -161,12 +170,15 @@ def mcp_test(
     for status in statuses:
         if status.connected:
             info_part = f" · {status.server_info}" if status.server_info else ""
+            res_count = len(status.resources) + status.resource_templates_count
+            res_part = f" · 资源 {res_count} 个" if res_count else ""
             filtered_part = f"（已拦截 {len(status.filtered_tools)} 个非只读/禁用工具）" if status.filtered_tools else ""
             console.print(
                 Text.assemble(
                     (f"{glyphs.ok} {status.name}", "ok"),
                     (f"  [{status.transport}]  {status.latency_s:.2f}s{info_part}  ", "muted"),
                     (f"可用工具 {len(status.tools)} 个", "accent"),
+                    (res_part, "muted"),
                     (filtered_part, "muted"),
                 )
             )

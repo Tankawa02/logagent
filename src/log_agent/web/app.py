@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 
 from .. import __version__
 from ..db import connect_db
-from ..evidence import SourceResolver
+from ..evidence import SourceResolver, parse_mcp_source
 from ..redact import mask_private_keys, redact_log
 from ..sessions import SessionInfo, SessionStore
 from .shares import ShareStore
@@ -100,7 +100,8 @@ def _redacted_copy(value: Any, enabled: bool, resolver: SourceResolver | None = 
         return {
             (redact_log(key, enabled=True) if enabled and isinstance(key, str) else key):
             item if (enabled and key == "source" and isinstance(item, str)
-                          and resolver is not None and resolver.resolve(item) is not None)
+                          and ((resolver is not None and resolver.resolve(item) is not None)
+                               or parse_mcp_source(item) is not None))
             else _redacted_copy(item, enabled, resolver)
             for key, item in value.items()
         }
@@ -178,7 +179,7 @@ def _shared_session_dict(info: SessionInfo) -> dict[str, Any]:
         "total_tokens": info.total_tokens,
         "created_at": info.created_at,
         "updated_at": info.updated_at,
-        "settings": {key: info.settings[key] for key in ("since", "until", "timezone", "baseline")
+        "settings": {key: info.settings[key] for key in ("since", "until", "timezone", "baseline", "mcp")
                      if key in info.settings},
     }
 
@@ -195,7 +196,7 @@ def _shared_copy(value: Any, info: SessionInfo) -> Any:
         return [_shared_copy(item, info) for item in value]
     if isinstance(value, dict):
         result = {key: _shared_copy(
-            {k: v for k, v in item.items() if k in {"since", "until", "timezone", "baseline"}}
+            {k: v for k, v in item.items() if k in {"since", "until", "timezone", "baseline", "mcp"}}
             if key == "settings" and isinstance(item, dict) else item, info,
         ) for key, item in value.items()}
         # Browser source handles use URL separators, including on Windows hosts.
@@ -273,6 +274,7 @@ class SessionPatchRequest(BaseModel):
 class SessionSourcesRequest(BaseModel):
     logs: list[str] = Field(default_factory=list)
     code: list[str] = Field(default_factory=list)
+    mcp: list[str] | None = None
     since: str | None = None
     until: str | None = None
     baseline: str | None = None
@@ -457,7 +459,8 @@ def create_app(config: WebConfig) -> FastAPI:
 
         if config.agent_factory is None or not config.can_chat:
             raise HTTPException(503, "当前服务不能新建分析：还没有 API Key（可在「设置」页填写），或启动时用了 --read-only")
-        logs, code, settings = validate_request(body)
+        mcp_cwd = config.settings.cwd if config.settings is not None else None
+        logs, code, settings = validate_request(body, cwd=mcp_cwd)
         model = (body.model or "").strip() or config.default_model
         if ":" not in model:
             model = f"openai:{model}"
@@ -536,12 +539,24 @@ def create_app(config: WebConfig) -> FastAPI:
         with _connect(config) as conn:
             store, info = _load(conn, scope.name)
             current = info.settings
-            logs, code, checked = validate_request(CreateSessionRequest(
-                logs=body.logs, code=body.code, since=body.since, until=body.until, baseline=body.baseline,
-                timezone=current.get("timezone"), encoding=current.get("encoding"),
-            ))
+            next_mcp = list(current.get("mcp") or []) if body.mcp is None else list(body.mcp)
+            mcp_cwd = config.settings.cwd if config.settings is not None else None
+            logs, code, checked = validate_request(
+                CreateSessionRequest(
+                    logs=body.logs, code=body.code, mcp=next_mcp,
+                    since=body.since, until=body.until, baseline=body.baseline,
+                    timezone=current.get("timezone"), encoding=current.get("encoding"),
+                ),
+                cwd=mcp_cwd,
+            )
             settings = {**current, **{k: checked[k] for k in ("since", "until", "baseline")}}
-            changed_sources = logs != info.logs or code != info.code
+            checked_mcp = checked.get("mcp") or []
+            if checked_mcp:
+                settings["mcp"] = checked_mcp
+            else:
+                settings.pop("mcp", None)
+            prev_mcp = list(current.get("mcp") or [])
+            changed_sources = logs != info.logs or code != info.code or checked_mcp != prev_mcp
             changed_window = any(current.get(k) != settings[k] for k in ("since", "until", "baseline"))
             if not changed_sources and not changed_window:
                 return _session_dict(info)
@@ -549,6 +564,13 @@ def create_app(config: WebConfig) -> FastAPI:
             if info.turns:
                 baseline = parse_range(settings["baseline"]) if settings.get("baseline") else None
                 note = describe_source_change(info, logs, code)
+                if checked_mcp != prev_mcp:
+                    mcp_line = (
+                        f"已挂载的 MCP 服务已更新为：{'、'.join(checked_mcp)}"
+                        if checked_mcp
+                        else "已取消挂载所有 MCP 服务。"
+                    )
+                    note = f"{note}\n{mcp_line}" if note else mcp_line
                 note += ("\n" if note else "") + "分析设置已更新，请以下列来源和范围重新核实，之前的范围和基线不再适用：\n"
                 note += _build_context_message(logs, code, "继续排查", baseline)
                 note += f"\n范围：{settings['since'] or '开头'} → {settings['until'] or '结尾'}；基线：{settings['baseline'] or '未设置'}。"
@@ -729,6 +751,8 @@ def create_app(config: WebConfig) -> FastAPI:
         missing = [p for p in info.logs if not Path(p).is_file()]
         if missing:
             raise HTTPException(409, f"会话使用的日志已不存在：{missing[0]}")
+        if not info.logs and not info.settings.get("mcp"):
+            raise HTTPException(409, "当前会话没有可用的日志文件或 MCP 服务，请先在来源设置中添加")
         return _start_turn(config, info, question, body, attachments)
 
     @app.get("/api/sessions/{name}/chat/live")
@@ -789,6 +813,10 @@ def create_app(config: WebConfig) -> FastAPI:
     from . import settings as settings_routes
 
     settings_routes.register(app, require_owner=require_owner, config=config)
+
+    from . import mcp_api
+
+    mcp_api.register(app, require_owner=require_owner, config=config)
 
     # ---- 前端页面 ----------------------------------------------------------
 
@@ -971,6 +999,8 @@ def _start_turn(config: WebConfig, info: SessionInfo, question: str, body: dict[
                 agent_factory=config.agent_factory, base_url=config.base_url, thread_id=thread_id, run_id=run_id,
                 redact_owner=config.redact_owner, memory_path=config.memory_path, memory_mode=config.memory_mode,
                 prefix=prefix, experience_path=config.experience_path, attachments=attachments,
+                mcp_cwd=config.settings.cwd if config.settings is not None else None,
+                uploads_dir=config.uploads_dir,
             )
         except Exception as exc:  # noqa: BLE001 — 任何失败都要以 RUN_ERROR 告知浏览器，而不是让流悄悄断开
             from ..redact import redact_log

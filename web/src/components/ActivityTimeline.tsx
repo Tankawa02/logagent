@@ -12,6 +12,7 @@ import {
   GitCompare,
   History,
   Lightbulb,
+  PlugZap,
   Route,
   ScanSearch,
   Search,
@@ -20,7 +21,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { memo, useState } from 'react'
-import { visibleReport } from '../lib/format'
+import { parseMcpToolName, visibleReport } from '../lib/format'
 import { Collapse, Spinner } from './ui'
 
 export interface ToolActivity {
@@ -160,14 +161,17 @@ export const ActivityTimeline = memo(function ActivityTimeline({
 const DRAFT_PREVIEW_CHARS = 600
 
 function Step({ tool, last }: { tool: ToolActivity; last: boolean }) {
-  const Icon = TOOL_ICONS[tool.name] ?? Wrench
+  const mcp = parseMcpToolName(tool.name)
+  const Icon = mcp ? PlugZap : (TOOL_ICONS[tool.name] ?? Wrench)
   const state = !tool.done ? 'running' : tool.failed ? 'failed' : 'done'
   const iconClass =
     state === 'running'
       ? 'border-brand-200 bg-brand-50 text-brand-600 dark:border-brand-900 dark:bg-brand-950/60 dark:text-brand-300'
       : state === 'failed'
         ? 'border-red-200 bg-red-50 text-red-500 dark:border-red-900 dark:bg-red-950/50'
-        : 'border-zinc-200 bg-zinc-50 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400'
+        : mcp
+          ? 'border-brand-200/80 bg-brand-soft text-brand-strong dark:border-brand-800/80'
+          : 'border-zinc-200 bg-zinc-50 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400'
 
   return (
     <li className={`flex gap-3 ${tool.subagent ? 'pl-6' : ''}`}>
@@ -191,7 +195,16 @@ function Step({ tool, last }: { tool: ToolActivity; last: boolean }) {
           </p>
         )}
         <div className={`flex min-w-0 items-center gap-1.5 text-xs leading-5 ${tool.note ? 'mt-0.5 text-zinc-400' : 'text-zinc-500'}`}>
-          <span className={`shrink-0 ${tool.note ? '' : 'font-medium text-zinc-700 dark:text-zinc-200'}`}>{tool.label || tool.name}</span>
+          {mcp ? (
+            <span className="inline-flex shrink-0 items-center gap-1">
+              <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-brand-strong">MCP</span>
+              <span className={`font-mono ${tool.note ? '' : 'font-medium text-zinc-700 dark:text-zinc-200'}`}>
+                {mcp.server}/{mcp.tool}
+              </span>
+            </span>
+          ) : (
+            <span className={`shrink-0 ${tool.note ? '' : 'font-medium text-zinc-700 dark:text-zinc-200'}`}>{tool.label || tool.name}</span>
+          )}
           {tool.detail && (
             <code
               className="min-w-0 truncate rounded bg-zinc-100 px-1.5 font-mono text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"

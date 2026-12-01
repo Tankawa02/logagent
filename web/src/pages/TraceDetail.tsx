@@ -137,6 +137,7 @@ function ToolSummary({ tools }: { tools: ToolCall[] }) {
 }
 
 const SETTING_LABELS: Record<string, string> = {
+  mcp: 'MCP 服务',
   since: '开始时间',
   until: '结束时间',
   timezone: '时区',
@@ -204,7 +205,9 @@ export function TraceDetail({
   const firstTokens = llm.flatMap((c) => (c.first_token != null ? [c.first_token] : []))
   const avgFirstToken = firstTokens.reduce((sum, s) => sum + s, 0) / Math.max(1, firstTokens.length)
   const cost = data.cost?.usd != null ? data.cost : null
-  const settings = Object.entries(data.settings ?? {}).filter(([key, value]) => key in SETTING_LABELS && value !== null && value !== '')
+  const settings = Object.entries(data.settings ?? {}).filter(
+    ([key, value]) => key in SETTING_LABELS && value !== null && value !== '' && (!Array.isArray(value) || value.length > 0),
+  )
   const legacy = data.provenance === 'legacy_unknown'
 
   return (
@@ -389,7 +392,9 @@ export function TraceDetail({
                 {settings.map(([key, value]) => (
                   <div key={key} className="flex justify-between gap-3">
                     <dt className="text-xs text-zinc-500">{SETTING_LABELS[key]}</dt>
-                    <dd className="truncate font-mono text-xs text-zinc-700 dark:text-zinc-300">{String(value)}</dd>
+                    <dd className="truncate font-mono text-xs text-zinc-700 dark:text-zinc-300">
+                      {Array.isArray(value) ? value.join(', ') : String(value)}
+                    </dd>
                   </div>
                 ))}
               </dl>

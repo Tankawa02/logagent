@@ -1,16 +1,16 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Search, WrapText } from 'lucide-react'
+import { PlugZap, Search, WrapText } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, scopeKey, type Scope } from '../lib/api'
-import { splitPath } from '../lib/format'
+import { parseMcpSource, parseMcpToolName, splitPath } from '../lib/format'
 import { useCopy } from '../lib/hooks'
-import type { SourceTarget } from '../lib/types'
+import type { SourceTarget, ToolCall } from '../lib/types'
 import { Badge, Button, Card, CardHeader, Empty, ErrorBox, Spinner } from './ui'
 
 const STEP = 50
 const MAX_CONTEXT = 200 // Keep in sync with web/sources.py.
 
-export function SourceViewer({ scope, target }: { scope: Scope; target: SourceTarget | null }) {
+export function SourceViewer({ scope, target, toolCalls }: { scope: Scope; target: SourceTarget | null; toolCalls?: ToolCall[] }) {
   const [before, setBefore] = useState(15)
   const [after, setAfter] = useState(15)
   const { state, copy } = useCopy()
@@ -22,6 +22,8 @@ export function SourceViewer({ scope, target }: { scope: Scope; target: SourceTa
   const currentMatch = useRef<HTMLDivElement | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
 
+  const mcp = target ? parseMcpSource(target.source) : null
+
   // 换一处引用时上下文恢复默认范围
   const key = target ? `${target.source}:${target.start}-${target.end}` : ''
   useEffect(() => {
@@ -32,7 +34,7 @@ export function SourceViewer({ scope, target }: { scope: Scope; target: SourceTa
   const query = useQuery({
     queryKey: [...scopeKey(scope), 'source', key, before, after],
     queryFn: () => api.source(scope, target!.source, target!.start, target!.end, before, after),
-    enabled: !!target,
+    enabled: !!target && !mcp,
     placeholderData: keepPreviousData,
     retry: false,
   })
@@ -74,8 +76,73 @@ export function SourceViewer({ scope, target }: { scope: Scope; target: SourceTa
         <Empty>
           点击左侧证据、报告里的 <code className="font-mono">文件:行号</code> 引用，或时间线里的错误，
           <br />
-          在这里查看日志 / 源码原文和上下文。
+          在这里查看日志 / 源码原文或 MCP 调用返回。
         </Empty>
+      </Card>
+    )
+  }
+
+  if (mcp) {
+    const normTool = mcp.tool.toLowerCase().replace(/-/g, '_')
+    const matchedCalls = (toolCalls ?? []).filter((call) => {
+      if (!call.output) return false
+      const parsed = parseMcpToolName(call.name)
+      if (!parsed || parsed.server.toLowerCase() !== mcp.server.toLowerCase()) return false
+      if (!normTool) return true
+      return parsed.tool.toLowerCase().replace(/-/g, '_') === normTool
+    })
+    const label = mcp.tool ? `${mcp.server}/${mcp.tool}` : mcp.server
+    return (
+      <Card className="flex h-full min-h-0 flex-col">
+        <CardHeader
+          fill
+          title={
+            <span className="flex min-w-0 items-center gap-2" title={target.source}>
+              <Badge tone="blue">
+                <PlugZap className="size-3" aria-hidden />
+                MCP
+              </Badge>
+              <span className="truncate font-mono text-xs font-semibold">{label}</span>
+            </span>
+          }
+        >
+          <Button variant="ghost" className="text-xs" onClick={() => void copy(target.source)}>
+            {state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : '复制引用'}
+          </Button>
+        </CardHeader>
+        <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
+          {target.excerpt && (
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-muted-foreground">证据摘录</p>
+              <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg border border-brand-200/70 bg-brand-soft/40 p-2.5 font-mono text-xs leading-5 text-foreground dark:border-brand-800/70">
+                {target.excerpt}
+              </pre>
+            </div>
+          )}
+          {matchedCalls.length > 0 ? (
+            matchedCalls.map((call, idx) => (
+              <div key={call.call_id ?? idx} className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span className="font-medium text-foreground">本轮 MCP 返回原文{matchedCalls.length > 1 ? ` #${idx + 1}` : ''}</span>
+                  {call.summary && <span className="font-mono text-[11px]">{call.summary}</span>}
+                </div>
+                {call.args && Object.keys(call.args).length > 0 && (
+                  <p className="truncate font-mono text-[11px] text-muted-foreground" title={JSON.stringify(call.args)}>
+                    参数：{JSON.stringify(call.args)}
+                  </p>
+                )}
+                <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg border border-border bg-muted/30 p-2.5 font-mono text-xs leading-5 text-foreground">
+                  {call.output}
+                </pre>
+              </div>
+            ))
+          ) : (
+            <p className="text-xs leading-5 text-muted-foreground">
+              该证据来自外部 MCP 服务（<code className="font-mono">{target.source}</code>），无对应本地文件。
+              {!target.excerpt && '可在执行记录页查看该轮完整 MCP 工具输出。'}
+            </p>
+          )}
+        </div>
       </Card>
     )
   }

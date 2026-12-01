@@ -389,6 +389,7 @@ export interface ModelList {
 export interface CreateSessionBody {
   logs: string[]
   code: string[]
+  mcp?: string[]
   model?: string
   since?: string
   until?: string
@@ -400,6 +401,7 @@ export interface CreateSessionBody {
 export interface SessionSourcesBody {
   logs: string[]
   code: string[]
+  mcp?: string[]
   since?: string
   until?: string
   baseline?: string
@@ -468,6 +470,8 @@ export interface SourceTarget {
   end: number
   /** 来自哪条证据（issue-index），用于高亮左侧卡片 */
   evidenceKey?: string
+  /** 外部 MCP 证据摘录（分享视图或无 tool output 时兜底展示） */
+  excerpt?: string
 }
 
 export interface SkillSummary {
@@ -726,4 +730,116 @@ export interface SessionUploadResult {
   upload: UploadResult
   added: number
   session: SessionSummary
+}
+
+export type McpTransport = 'stdio' | 'http' | 'sse'
+
+export interface McpServer {
+  name: string
+  transport: McpTransport
+  enabled: boolean
+  read_only: boolean
+  strict_read_only: boolean
+  command: string | null
+  args: string[]
+  cwd: string | null
+  env: Record<string, string>
+  masked_env: Record<string, string>
+  url: string | null
+  url_redacted: boolean
+  headers: Record<string, string>
+  masked_headers: Record<string, string>
+  allow_tools: string[]
+  deny_tools: string[]
+  timeout: number | null
+  connect_timeout: number | null
+  max_output_chars: number | null
+  description: string
+  target_preview: string
+  source: 'user' | 'project' | 'user_overridden'
+  editable: boolean
+  overridden_by_project: boolean
+  default_active: boolean
+}
+
+export interface McpSecretItem {
+  name: string
+  masked: string
+  overridden_by_env: boolean
+}
+
+export interface McpDefaults {
+  default_timeout: number
+  connect_timeout: number
+  max_output_chars: number
+  default_servers: string[] | null
+  user_default_timeout: number | null
+  user_connect_timeout: number | null
+  user_max_output_chars: number | null
+}
+
+export interface McpConfigResponse {
+  config_path: string
+  credentials_path: string
+  project_config: string | null
+  defaults: McpDefaults
+  servers: McpServer[]
+  secrets: McpSecretItem[]
+}
+
+export interface McpServerPayload {
+  transport: McpTransport
+  enabled: boolean
+  read_only: boolean
+  strict_read_only: boolean
+  command?: string | null
+  args?: string[]
+  cwd?: string | null
+  env?: Record<string, string>
+  url?: string | null
+  headers?: Record<string, string>
+  allow_tools?: string[]
+  deny_tools?: string[]
+  timeout?: number | null
+  connect_timeout?: number | null
+  max_output_chars?: number | null
+  description?: string
+  preserve_env?: string[]
+  preserve_headers?: string[]
+  preserve_url?: boolean
+}
+
+export interface McpTestTool {
+  exposed_name: string
+  raw_name: string
+  description: string
+  reason: string
+}
+
+export interface McpTestFilteredTool {
+  raw_name: string
+  reason: string
+  description: string
+}
+
+export interface McpTestResource {
+  uri: string
+  name: string
+  description: string
+  mime_type: string
+}
+
+export interface McpTestResult {
+  ok: boolean
+  name: string
+  transport: string
+  target: string
+  latency_s: number
+  server_info: string
+  error: string
+  tools: McpTestTool[]
+  filtered_tools: McpTestFilteredTool[]
+  resources_count: number
+  resource_templates_count: number
+  resources: McpTestResource[]
 }
