@@ -163,3 +163,33 @@ export const TONE_CLASS: Record<Tone, string> = {
 
 /** 报告里反引号包着的 `文件:行号` / `文件:起-止`，与 citations._CITATION 相同的写法 */
 export const CITATION = /^([^`\s:]+):(\d+)(?:\s*[-–~]\s*(\d+))?$/
+
+const MCP_SOURCE_RE = /^(?:mcp:\/\/([^/?#\s:]+)(?:\/([^?#\s:]+))?|mcp:([^/?#\s:]+)(?:[:/]([^?#\s:]+))?|mcp__([^_\s][^:\s]*?)__([^:\s]+))$/i
+
+/** 识别 `mcp://<server>/<tool>` / `mcp:<server>/<tool>` / `mcp__<server>__<tool>` */
+export function parseMcpSource(source: string): { server: string; tool: string } | null {
+  const cleaned = source
+    .trim()
+    .replace(/^`+|`+$/g, '')
+    .replace(/:\d+(?:\s*[-–~]\s*\d+)?$/, '')
+  const match = MCP_SOURCE_RE.exec(cleaned)
+  if (!match) return null
+  const server = (match[1] || match[3] || match[5] || '').trim()
+  const tool = (match[2] || match[4] || match[6] || '').trim()
+  return server ? { server, tool } : null
+}
+
+/** 解析代理内工具名 `mcp__<server>__<tool>` */
+export function parseMcpToolName(name: string): { server: string; tool: string } | null {
+  if (!name.startsWith('mcp__')) return null
+  const rest = name.slice(5)
+  const sep = rest.indexOf('__')
+  if (sep <= 0 || sep + 2 >= rest.length) return null
+  return { server: rest.slice(0, sep), tool: rest.slice(sep + 2) }
+}
+
+/** 从会话 settings 读取已挂载的 MCP 服务列表 */
+export function sessionMcpServers(settings: Record<string, unknown> | undefined): string[] {
+  const raw = settings?.mcp
+  return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string' && v.trim() !== '') : []
+}

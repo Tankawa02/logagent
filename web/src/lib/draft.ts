@@ -7,6 +7,8 @@ export interface NewSessionDraft {
   question: string
   logs: string[]
   code: string[]
+  /** null 表示用户尚未手动改动 MCP 选择（页面按服务端默认启用项自动预选） */
+  mcp: string[] | null
   model: string
   since: string
   until: string
@@ -21,6 +23,7 @@ export const EMPTY_DRAFT: NewSessionDraft = {
   question: '',
   logs: [],
   code: [],
+  mcp: null,
   model: '',
   since: '',
   until: '',
@@ -41,6 +44,7 @@ export function readDraft(): NewSessionDraft {
       ),
       logs: Array.isArray(parsed.logs) ? parsed.logs.filter((p): p is string => typeof p === 'string') : [],
       code: Array.isArray(parsed.code) ? parsed.code.filter((p): p is string => typeof p === 'string') : [],
+      mcp: Array.isArray(parsed.mcp) ? parsed.mcp.filter((p): p is string => typeof p === 'string') : null,
     }
   } catch {
     return EMPTY_DRAFT
@@ -49,7 +53,7 @@ export function readDraft(): NewSessionDraft {
 
 export function writeDraft(draft: NewSessionDraft) {
   try {
-    const empty = Object.entries(draft).every(([, v]) => (Array.isArray(v) ? v.length === 0 : v === ''))
+    const empty = Object.entries(draft).every(([, v]) => (v === null ? true : Array.isArray(v) ? v.length === 0 : v === ''))
     if (empty) sessionStorage.removeItem(KEY)
     else sessionStorage.setItem(KEY, JSON.stringify(draft))
   } catch {

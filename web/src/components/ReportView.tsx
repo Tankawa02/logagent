@@ -23,6 +23,7 @@ import {
   formatDuration,
   formatGenerated,
   formatUsd,
+  parseMcpSource,
   splitPath,
   visibleReport,
 } from '../lib/format'
@@ -37,7 +38,12 @@ function itemFor(check: EvidenceCheck | null, issue: number, index: number): Evi
 
 /** 行号偏移时跳到核对出的真实位置；对不上的证据仍然打开所引行，方便人工判断 */
 function targetFor(evidence: Evidence, item?: EvidenceItem): SourceTarget {
-  return { source: evidence.source, start: item?.actual_start ?? evidence.line_start, end: item?.actual_end ?? evidence.line_end }
+  return {
+    source: evidence.source,
+    start: item?.actual_start ?? evidence.line_start,
+    end: item?.actual_end ?? evidence.line_end,
+    excerpt: evidence.excerpt,
+  }
 }
 
 /** 本轮报告里所有证据的原文位置，按问题、证据顺序排列；原文面板用它做上一条 / 下一条 */
@@ -409,6 +415,7 @@ function EvidenceCard({
 }) {
   const status = item ? EVIDENCE[item.status] : null
   const range = `${evidence.line_start}${evidence.line_end !== evidence.line_start ? `-${evidence.line_end}` : ''}`
+  const mcp = parseMcpSource(evidence.source)
   const { dir, name } = splitPath(evidence.source)
   const { state, copy } = useCopy()
   const card = useRef<HTMLDivElement>(null)
@@ -439,10 +446,21 @@ function EvidenceCard({
         className="group flex w-full items-start gap-2 px-3 pb-1 pt-2 text-left hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
       >
         <span className="min-w-0 flex-1">
-          <span className="block break-all font-mono text-xs font-semibold leading-5 text-brand-700 group-hover:underline dark:text-brand-300">
-            {name}:{range}
-          </span>
-          {dir && <span className="block truncate font-mono text-xs leading-4 text-zinc-500 dark:text-zinc-400">{dir}</span>}
+          {mcp ? (
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              <Badge tone="blue">MCP</Badge>
+              <span className="break-all font-mono text-xs font-semibold leading-5 text-brand-700 group-hover:underline dark:text-brand-300">
+                {mcp.tool ? `${mcp.server}/${mcp.tool}` : mcp.server}
+              </span>
+            </span>
+          ) : (
+            <>
+              <span className="block break-all font-mono text-xs font-semibold leading-5 text-brand-700 group-hover:underline dark:text-brand-300">
+                {name}:{range}
+              </span>
+              {dir && <span className="block truncate font-mono text-xs leading-4 text-zinc-500 dark:text-zinc-400">{dir}</span>}
+            </>
+          )}
         </span>
         <span className="flex shrink-0 items-center gap-2">
           {status && (
@@ -451,7 +469,7 @@ function EvidenceCard({
             </Badge>
           )}
           <span className="whitespace-nowrap text-xs leading-5 text-zinc-500 group-hover:text-brand-700 dark:text-zinc-400 dark:group-hover:text-brand-300">
-            查看原文 →
+            {mcp ? '查看调用原文 →' : '查看原文 →'}
           </span>
         </span>
       </button>

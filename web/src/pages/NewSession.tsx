@@ -3,12 +3,14 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { Activity, ArrowRight, ArrowUp, ChevronDown, GitCompare, Network, Settings2, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { isUnknownModel, ModelCombobox } from '../components/ModelCombobox'
+import { McpPicker } from '../components/McpPicker'
 import { SourcePicker, type SourceValidity } from '../components/SourcePicker'
 import { browserTimezone, FIELD, FIELD_OK, TimeField, TimePresets } from '../components/TimeField'
 import { TopBar } from '../components/TopBar'
 import { buttonClass, Collapse, ErrorBox, Spinner } from '../components/ui'
 import { api } from '../lib/api'
 import { clearDraft, EMPTY_DRAFT, readDraft, writeDraft } from '../lib/draft'
+import { sessionMcpServers } from '../lib/format'
 import { setPendingQuestion } from '../lib/pending'
 import { PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
 import { checkBound, checkRange, checkTimezone, type BoundCheck } from '../lib/time-input'
@@ -48,6 +50,7 @@ export function NewSession({ from }: { from?: string }) {
   const [initial] = useState(() => (from ? EMPTY_DRAFT : readDraft()))
   const [logs, setLogs] = useState<string[]>(initial.logs)
   const [code, setCode] = useState<string[]>(initial.code)
+  const [mcpChoice, setMcpChoice] = useState<string[] | null>(initial.mcp)
   const [question, setQuestion] = useState(initial.question)
   const [model, setModel] = useState(initial.model)
   const [since, setSince] = useState(initial.since)
@@ -60,6 +63,7 @@ export function NewSession({ from }: { from?: string }) {
   const [codeValidity, setCodeValidity] = useState(NO_ISSUES)
 
   const meta = useQuery({ queryKey: ['meta'], queryFn: api.meta })
+  const mcpConfig = useQuery({ queryKey: ['mcp'], queryFn: api.mcp, staleTime: 30_000 })
   const models = useQuery({ queryKey: ['models'], queryFn: api.models, staleTime: 300_000, enabled: !!meta.data?.can_chat })
   // 和侧边栏同一个查询（搜索词为空），共用缓存
   const history = useQuery({ queryKey: ['sessions', ''], queryFn: () => api.sessions('') })
@@ -70,10 +74,20 @@ export function NewSession({ from }: { from?: string }) {
     enabled: !!from,
   })
 
+  // 用户未手动调整 MCP 勾选时，自动预选配置里默认启用的 MCP 服务
+  const configuredMcpNames = useMemo(() => new Set((mcpConfig.data?.servers ?? []).map((s) => s.name)), [mcpConfig.data])
+  const defaultMcp = useMemo(() => (mcpConfig.data?.servers ?? []).filter((s) => s.default_active).map((s) => s.name), [mcpConfig.data])
+  const selectedMcp = useMemo(() => {
+    const raw = mcpChoice ?? defaultMcp
+    if (!mcpConfig.data) return raw
+    return raw.filter((name) => configuredMcpNames.has(name))
+  }, [mcpChoice, defaultMcp, mcpConfig.data, configuredMcpNames])
+
   useEffect(() => {
     if (!source.data) return
     setLogs(source.data.logs.filter((l) => l.exists !== false).map((l) => l.path))
     setCode(source.data.code.map((c) => c.path))
+    setMcpChoice(sessionMcpServers(source.data.settings))
     setModel(source.data.model)
     const s = source.data.settings as Record<string, string | null>
     setSince(s.since ?? '')
@@ -84,14 +98,15 @@ export function NewSession({ from }: { from?: string }) {
   }, [source.data])
 
   useEffect(() => {
-    writeDraft({ question, logs, code, model, since, until, timezone, baseline, encoding })
-  }, [question, logs, code, model, since, until, timezone, baseline, encoding])
+    writeDraft({ question, logs, code, mcp: mcpChoice, model, since, until, timezone, baseline, encoding })
+  }, [question, logs, code, mcpChoice, model, since, until, timezone, baseline, encoding])
 
   const create = useMutation({
     mutationFn: () =>
       api.createSession({
         logs,
         code,
+        mcp: selectedMcp,
         model: model || undefined,
         since: since || undefined,
         until: until || undefined,
@@ -131,8 +146,8 @@ export function NewSession({ from }: { from?: string }) {
     ? { text: '还没有配置 API Key，暂时不能提问' }
     : !question.trim()
       ? { text: '先写下要排查的问题', field: 'question' }
-      : logs.length === 0
-        ? { text: '先添加至少一个日志文件', field: 'log-path-input' }
+      : logs.length === 0 && selectedMcp.length === 0
+        ? { text: '先添加日志文件，或勾选至少一个 MCP 服务', field: 'log-path-input' }
         : logValidity.invalid > 0
           ? { text: '有日志路径不存在或类型不对，先修正标红的路径', field: 'log-path-input' }
           : codeValidity.invalid > 0
@@ -178,7 +193,7 @@ export function NewSession({ from }: { from?: string }) {
     encoding.trim() ? encoding.trim().toUpperCase() : null,
   ].filter(Boolean)
   // 用户已经开始填了才提示原因；空白页一进来就满屏提示没必要
-  const showBlocker = !!blocker && canChat && (question.trim() !== '' || logs.length > 0)
+  const showBlocker = !!blocker && canChat && (question.trim() !== '' || logs.length > 0 || selectedMcp.length > 0)
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -193,7 +208,7 @@ export function NewSession({ from }: { from?: string }) {
               要排查什么问题？
             </h2>
             <p className="mx-auto mt-2 max-w-2xl text-pretty text-sm leading-6 text-muted-foreground">
-              选好日志和源码，用自然语言提问。agent 会自己检索日志、对照代码，给出带证据行号的结论。
+              选好本地日志或勾选已接入的 MCP 数据源，再配上源码目录，用自然语言提问。agent 会自动取证并给出带引用的根因结论。
             </p>
           </div>
 
@@ -230,9 +245,18 @@ export function NewSession({ from }: { from?: string }) {
             />
 
             <div className="grid gap-5 border-t border-border px-4 py-4 md:grid-cols-2">
-              <SourcePicker kind="log" values={logs} onChange={setLogs} onValidity={setLogValidity} recent={recent.logs} />
+              <SourcePicker
+                kind="log"
+                values={logs}
+                onChange={setLogs}
+                onValidity={setLogValidity}
+                recent={recent.logs}
+                optional={selectedMcp.length > 0}
+              />
               <SourcePicker kind="code" values={code} onChange={setCode} onValidity={setCodeValidity} recent={recent.code} />
             </div>
+
+            <McpPicker selected={selectedMcp} onChange={setMcpChoice} />
 
             <Collapse open={advanced} id="advanced-settings">
               <div className="grid gap-3 border-t border-border px-4 py-4 sm:grid-cols-2">

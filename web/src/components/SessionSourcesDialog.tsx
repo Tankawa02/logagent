@@ -2,10 +2,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { api } from '../lib/api'
+import { sessionMcpServers } from '../lib/format'
 import { useModal } from '../lib/hooks'
 import { checkBound, checkRange, type BoundCheck } from '../lib/time-input'
 import type { SessionDetail } from '../lib/types'
 import { useToast } from './Feedback'
+import { McpPicker } from './McpPicker'
 import { SourcePicker, type SourceValidity } from './SourcePicker'
 import { TimeField, TimePresets } from './TimeField'
 import { Button, ErrorBox, Spinner } from './ui'
@@ -21,6 +23,7 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
   const settings = info.settings as Record<string, string | null>
   const [logs, setLogs] = useState(() => info.logs.map((l) => l.path))
   const [code, setCode] = useState(() => info.code.map((c) => c.path))
+  const [mcp, setMcp] = useState(() => sessionMcpServers(info.settings))
   const [since, setSince] = useState(settings.since ?? '')
   const [until, setUntil] = useState(settings.until ?? '')
   const [baseline, setBaseline] = useState(settings.baseline ?? '')
@@ -33,6 +36,7 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
       api.updateSources(info.name, {
         logs,
         code,
+        mcp,
         since: since.trim() || undefined,
         until: until.trim() || undefined,
         baseline: baseline.trim() || undefined,
@@ -54,8 +58,8 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
       : untilRaw
   const baselineCheck = checkRange(baseline)
   const blocker =
-    logs.length === 0
-      ? '至少保留一个日志文件'
+    logs.length === 0 && mcp.length === 0
+      ? '至少保留一个日志文件或 MCP 服务'
       : logValidity.invalid + codeValidity.invalid > 0
         ? '有路径不存在或类型不对'
         : logValidity.checking + codeValidity.checking > 0
@@ -100,8 +104,9 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
         </div>
 
         <div className="space-y-4 rounded-xl bg-zinc-50/70 p-4 dark:bg-zinc-950/40">
-          <SourcePicker kind="log" values={logs} onChange={setLogs} onValidity={setLogValidity} />
+          <SourcePicker kind="log" values={logs} onChange={setLogs} onValidity={setLogValidity} optional={mcp.length > 0} />
           <SourcePicker kind="code" values={code} onChange={setCode} onValidity={setCodeValidity} />
+          <McpPicker selected={mcp} onChange={setMcp} compact />
         </div>
 
         <fieldset className="grid gap-3 sm:grid-cols-2">

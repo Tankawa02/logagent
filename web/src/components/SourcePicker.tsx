@@ -49,6 +49,7 @@ export function SourcePicker({
   onChange,
   onValidity,
   recent = [],
+  optional,
 }: {
   kind: 'log' | 'code'
   values: string[]
@@ -56,6 +57,8 @@ export function SourcePicker({
   onValidity?: (validity: SourceValidity) => void
   /** 之前会话里用过的路径，点一下就加进来 */
   recent?: string[]
+  /** 覆盖默认的必填标记（例如已勾选 MCP 时，本地日志变为可选） */
+  optional?: boolean
 }) {
   const [browsing, setBrowsing] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -168,6 +171,8 @@ export function SourcePicker({
 
   const last = values.at(-1)
 
+  const isRequired = optional !== undefined ? !optional : isLog
+
   return (
     <div className="min-w-0">
       <div className="mb-1.5 flex items-center gap-2">
@@ -175,8 +180,8 @@ export function SourcePicker({
           <Icon className="size-3.5 text-muted-foreground" aria-hidden />
           {label}
         </label>
-        <span className={`rounded px-1.5 text-xs ${isLog ? 'bg-brand-soft text-brand-strong' : 'bg-muted text-muted-foreground'}`}>
-          {isLog ? '必填' : '可选'}
+        <span className={`rounded px-1.5 text-xs ${isRequired ? 'bg-brand-soft text-brand-strong' : 'bg-muted text-muted-foreground'}`}>
+          {isRequired ? '必填' : '可选'}
         </span>
       </div>
 

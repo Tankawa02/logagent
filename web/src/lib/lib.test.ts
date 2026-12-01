@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isArchiveOrGzip, shouldUploadAsSessionLog } from './attachments'
-import { visibleReport } from './format'
+import { parseMcpSource, parseMcpToolName, sessionMcpServers, visibleReport } from './format'
 import { discardPendingQuestion, holdPendingQuestion, setPendingQuestion, takePendingQuestion } from './pending'
 import { validateWorkspaceSearch } from './workspace-search'
 
@@ -74,5 +74,20 @@ describe('attachment upload classification', () => {
     const big = new File(['x'], 'huge.log', { type: 'text/plain' })
     Object.defineProperty(big, 'size', { value: 3 * 1024 * 1024 })
     expect(shouldUploadAsSessionLog(big)).toBe(true)
+  })
+})
+
+describe('MCP formatting helpers', () => {
+  it('parses MCP evidence sources and exposed tool names', () => {
+    expect(parseMcpSource('mcp://logs/query_logs')).toEqual({ server: 'logs', tool: 'query_logs' })
+    expect(parseMcpSource('mcp:metrics/get_p99:1')).toEqual({ server: 'metrics', tool: 'get_p99' })
+    expect(parseMcpSource('mcp__logs__query_logs')).toEqual({ server: 'logs', tool: 'query_logs' })
+    expect(parseMcpSource('app.log')).toBeNull()
+
+    expect(parseMcpToolName('mcp__logs__query_logs')).toEqual({ server: 'logs', tool: 'query_logs' })
+    expect(parseMcpToolName('search_logs')).toBeNull()
+
+    expect(sessionMcpServers({ mcp: ['logs', 'metrics'] })).toEqual(['logs', 'metrics'])
+    expect(sessionMcpServers({})).toEqual([])
   })
 })

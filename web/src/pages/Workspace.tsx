@@ -18,6 +18,7 @@ import {
   Minimize2,
   MoreHorizontal,
   Pencil,
+  PlugZap,
   Share2,
   SlidersHorizontal,
   X,
@@ -57,7 +58,7 @@ const SharePanel = lazy(() => import('../components/SharePanel').then((m) => ({ 
 import { useToast } from '../components/Feedback'
 import { Badge, buttonClass, Empty, ErrorBox, PageSkeleton } from '../components/ui'
 import { api, scopeKey, type Scope } from '../lib/api'
-import { ASSESSMENT, formatGenerated, shortModel } from '../lib/format'
+import { ASSESSMENT, formatGenerated, sessionMcpServers, shortModel } from '../lib/format'
 import { useMediaQuery, useModal } from '../lib/hooks'
 import { discardPendingQuestion, holdPendingQuestion } from '../lib/pending'
 import { TimeJumpContext } from '../lib/time-jump'
@@ -117,8 +118,11 @@ export function Workspace({
   useEffect(() => (handoffName ? holdPendingQuestion(handoffName) : undefined), [handoffName])
 
   // 直接点「原文」没有指定位置时，默认打开本轮第一条证据，而不是一块空面板
+  const matchedEv = search.ev ? evidence.find((e) => e.evidenceKey === search.ev) : undefined
   const explicitTarget: SourceTarget | null =
-    search.src && search.start ? { source: search.src, start: search.start, end: search.end ?? search.start } : null
+    search.src && search.start
+      ? { source: search.src, start: search.start, end: search.end ?? search.start, excerpt: matchedEv?.excerpt }
+      : null
   const target = explicitTarget ?? evidence[0] ?? null
   const activeEvidence = explicitTarget ? search.ev : evidence[0]?.evidenceKey
   const owner = scope.kind === 'owner'
@@ -172,6 +176,7 @@ export function Workspace({
   const onTurnSaved = useCallback(
     (n: number) => {
       void client.invalidateQueries({ queryKey: [...scopeKey(scope), 'session'] })
+      void client.invalidateQueries({ queryKey: [...scopeKey(scope), 'timeline'] })
       void client.invalidateQueries({ queryKey: ['sessions'] })
       setSearch((prev) => ({ ...prev, turn: n, ev: undefined }))
     },
@@ -324,7 +329,7 @@ export function Workspace({
                       />
                     )}
                     <div className="min-h-0 flex-1">
-                      <SourceViewer scope={scope} target={target} />
+                      <SourceViewer scope={scope} target={target} toolCalls={turnPayload.data?.tool_calls} />
                     </div>
                   </div>
                 )}
@@ -651,10 +656,12 @@ function MoreMenu({
 function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEditSources?: () => void }) {
   const [open, setOpen] = useState(false)
   const settings = info.settings as Record<string, string | number | null>
+  const mcpServers = sessionMcpServers(info.settings)
   const range = settings.since || settings.until ? `${settings.since || '开头'} → ${settings.until || '结尾'}` : null
   const sources = [
     ...info.logs.map((ref) => ({ ...ref, kind: 'log' as const })),
     ...info.code.map((ref) => ({ ...ref, kind: 'code' as const })),
+    ...mcpServers.map((name) => ({ path: `mcp://${name}`, name, kind: 'mcp' as const, exists: true as boolean | undefined })),
   ]
   const missing = info.logs.some((log) => log.exists === false)
   const rows = [
@@ -703,17 +710,27 @@ function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEd
                   <li key={`${s.kind}-${s.path}`} className="flex items-center gap-2.5">
                     <span
                       className={`flex size-7 shrink-0 items-center justify-center rounded-md ${
-                        lost ? 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-300' : 'bg-muted text-muted-foreground'
+                        lost
+                          ? 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-300'
+                          : s.kind === 'mcp'
+                            ? 'bg-brand-soft text-brand-strong'
+                            : 'bg-muted text-muted-foreground'
                       }`}
                     >
-                      {s.kind === 'code' ? <FolderCode className="size-3.5" /> : <FileText className="size-3.5" />}
+                      {s.kind === 'mcp' ? (
+                        <PlugZap className="size-3.5" />
+                      ) : s.kind === 'code' ? (
+                        <FolderCode className="size-3.5" />
+                      ) : (
+                        <FileText className="size-3.5" />
+                      )}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-mono text-[13px]" title={s.path}>
                         {s.name}
                       </span>
                       <span className={`block truncate text-xs ${lost ? 'text-red-600 dark:text-red-300' : 'text-muted-foreground'}`}>
-                        {lost ? '文件已不存在' : s.kind === 'code' ? '源码目录' : '日志文件'}
+                        {lost ? '文件已不存在' : s.kind === 'mcp' ? 'MCP 数据源' : s.kind === 'code' ? '源码目录' : '日志文件'}
                       </span>
                     </span>
                   </li>
@@ -893,7 +910,7 @@ function SessionHeader({
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-        {info.logs.length + info.code.length > 0 && (
+        {info.logs.length + info.code.length + sessionMcpServers(info.settings).length > 0 && (
           <div className="hidden md:block">
             <SessionInfoPopover info={info} onEditSources={onEditSources} />
           </div>

@@ -66,7 +66,14 @@ export interface AskRequest {
 }
 
 const ARG_KEYS = [
+  'query',
   'pattern',
+  'sql',
+  'service',
+  'app',
+  'namespace',
+  'pod',
+  'uri',
   'field',
   'extract_regex',
   'key',
@@ -86,6 +93,12 @@ function describeArgs(args: Record<string, unknown> | undefined): string {
     const value = args[key]
     if (typeof value === 'string' && value) {
       const text = key === 'path' || key === 'code_dir' ? value.split(/[\\/]/).pop() || value : value
+      return text.length > 60 ? `${text.slice(0, 59)}…` : text
+    }
+  }
+  for (const [key, value] of Object.entries(args)) {
+    if ((typeof value === 'string' && value) || typeof value === 'number' || typeof value === 'boolean') {
+      const text = `${key}=${value}`
       return text.length > 60 ? `${text.slice(0, 59)}…` : text
     }
   }
