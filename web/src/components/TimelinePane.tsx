@@ -202,11 +202,15 @@ function BucketDetail({
   const firstError = bucket.first_error[0]
   const first = bucket.first[0]
   return (
-    <div className="space-y-3 border-t border-zinc-100 px-4 py-3 dark:border-zinc-800">
+    <div className="space-y-3 border-t border-border px-4 py-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="font-medium">{formatRange(bucket.start, bucket.end, data.time_only)}</span>
-        {bucket.spike && <Badge tone="red">错误尖峰</Badge>}
-        <span className="text-xs text-zinc-500">
+        <span className="font-medium tabular-nums">{formatRange(bucket.start, bucket.end, data.time_only)}</span>
+        {bucket.spike && (
+          <Badge dot tone="red">
+            错误尖峰
+          </Badge>
+        )}
+        <span className="text-xs tabular-nums text-muted-foreground">
           ERROR {bucket.error} · WARN {bucket.warn} · 共 {bucket.total}
         </span>
         <Button variant="ghost" size="icon-sm" className="ml-auto text-muted-foreground" onClick={onClose} aria-label="关闭时段详情">
@@ -236,7 +240,7 @@ function BucketDetail({
               <button
                 type="button"
                 onClick={() => onOpen({ source: t.source, start: t.line, end: t.line })}
-                className="min-w-0 flex-1 truncate text-left font-mono text-zinc-700 hover:text-brand-700 hover:underline dark:text-zinc-300"
+                className="min-w-0 flex-1 truncate text-left font-mono text-foreground/85 hover:text-brand-strong hover:underline"
                 title="查看首次出现的原文"
               >
                 {t.signature}

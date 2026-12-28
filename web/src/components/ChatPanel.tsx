@@ -1,7 +1,6 @@
 import { useChat, type UIMessage } from '@tanstack/ai-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Activity as ActivityIcon,
   ArrowDown,
   ArrowRight,
   ArrowUp,
@@ -13,6 +12,7 @@ import {
   ListPlus,
   Paperclip,
   RotateCcw,
+  ScanSearch,
   Square,
   Upload,
   X,
@@ -46,7 +46,7 @@ import {
   type PendingAttachment,
 } from '../lib/attachments'
 import { followUpsFor } from '../lib/follow-ups'
-import { ASSESSMENT, CHECK_STATUS, visibleReport } from '../lib/format'
+import { ASSESSMENT, CHECK_STATUS, formatDayTime, formatGenerated, visibleReport } from '../lib/format'
 import { useCopy, useStickToBottom } from '../lib/hooks'
 import { liveChatConnection } from '../lib/live-chat'
 import { takePendingQuestion } from '../lib/pending'
@@ -608,12 +608,24 @@ export function ChatPanel({
 
   return (
     <div ref={root} className="@container flex h-full min-h-0 flex-col">
-      <div className="relative min-h-0 flex-1">
+      <div className="relative isolate min-h-0 flex-1">
+        {/* 点阵只在两侧留白处可见，正文正下方是干净的纸面 */}
+        <div
+          aria-hidden
+          className="dot-grid pointer-events-none absolute inset-0 -z-10 hidden [mask-composite:intersect] [mask-image:linear-gradient(90deg,#000,transparent_22%,transparent_78%,#000),linear-gradient(#000_70%,transparent)] @4xl:block"
+        />
         <div ref={scroller} className="h-full overflow-auto [scrollbar-gutter:stable]">
           <div className="mx-auto max-w-3xl px-4 pb-10 pt-8 sm:px-6">
             {messages.length === 0 && !isLoading && (
-              <div className="py-20 text-center">
-                <p className="text-sm text-zinc-500">还没有对话记录。在下方提一个问题，agent 会读取这个会话的日志与源码开始排查。</p>
+              <div className="stagger relative isolate py-20 text-center">
+                <span className="ambient-glow inset-x-0 -top-10 h-80" aria-hidden />
+                <span className="mx-auto flex size-12 items-center justify-center rounded-2xl border border-border bg-card text-brand-strong shadow-lift">
+                  <ScanSearch className="size-5" aria-hidden />
+                </span>
+                <h2 className="mt-4 text-lg font-semibold tracking-tight text-foreground">从哪里开始查？</h2>
+                <p className="mx-auto mt-1.5 max-w-sm text-balance text-sm leading-6 text-muted-foreground">
+                  在下方描述现象，agent 会读取这个会话的日志与源码开始排查。
+                </p>
               </div>
             )}
             {messages.map((message, index) => {
@@ -628,7 +640,7 @@ export function ChatPanel({
                     }`}
                   >
                     <AttachmentList items={sentFiles[message.id] ?? savedFiles.get(message.id) ?? []} />
-                    <h2 className="max-w-[85%] whitespace-pre-wrap break-words text-pretty rounded-2xl rounded-br-md bg-brand-50 px-4 py-2.5 text-[15px] font-normal leading-relaxed text-zinc-900 ring-1 ring-inset ring-brand-100 dark:bg-brand-950/50 dark:text-zinc-50 dark:ring-brand-900/70">
+                    <h2 className="max-w-[85%] whitespace-pre-wrap break-words text-pretty rounded-2xl rounded-br-md bg-brand-soft px-4 py-2.5 text-[15px] font-normal leading-relaxed text-foreground shadow-[inset_0_1px_0_var(--edge)] ring-1 ring-inset ring-primary/15">
                       <span className="sr-only">问题：</span>
                       {text}
                     </h2>
@@ -639,7 +651,8 @@ export function ChatPanel({
                     text={text}
                     brief={turn !== undefined ? briefs.get(turn) : undefined}
                     historic={turn !== undefined}
-                    streaming={isLoading && message === lastAssistant && index > lastUserIndex}
+                    // 进入收尾阶段说明正文已经写完，光标和「正在回答」就该停了
+                    streaming={isLoading && !phase && message === lastAssistant && index > lastUserIndex}
                     savedTurn={
                       // 被中断、还没产出回答的一轮不能把「已保存」标到上一轮的回答上
                       message === lastAssistant && index > lastUserIndex && turn === undefined && !isLoading ? savedTurn : null
@@ -698,14 +711,14 @@ export function ChatPanel({
                   </span>
                   <span className="text-xs font-normal text-muted-foreground">点问题填入输入框可再修改，点右侧箭头直接提问</span>
                 </h3>
-                <ul className="divide-y divide-zinc-200/80 border-y border-zinc-200/80 dark:divide-zinc-800 dark:border-zinc-800">
+                <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-card">
                   {followUps.map((s) => (
-                    <li key={s} className="flex items-center gap-2">
+                    <li key={s} className="group/ask flex items-center gap-2 pr-2 transition-colors hover:bg-accent/60">
                       <button
                         type="button"
                         onClick={() => fillInput(s)}
                         title="填入输入框，改一改再发送"
-                        className="min-w-0 flex-1 py-3 text-left text-sm text-zinc-700 transition-colors hover:text-brand-700 dark:text-zinc-300 dark:hover:text-brand-300"
+                        className="min-w-0 flex-1 py-2.5 pl-4 text-left text-sm text-foreground/85 transition-colors hover:text-foreground"
                       >
                         {s}
                       </button>
@@ -714,7 +727,7 @@ export function ChatPanel({
                         onClick={() => submit(s)}
                         aria-label={`直接提问：${s}`}
                         title="直接提问"
-                        className="group shrink-0 rounded-full p-1.5 text-zinc-400 transition-colors hover:bg-brand-50 hover:text-brand-600 dark:hover:bg-brand-950/40"
+                        className="group shrink-0 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-primary hover:text-primary-foreground group-hover/ask:text-brand-strong"
                       >
                         <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
                       </button>
@@ -795,8 +808,8 @@ export function ChatPanel({
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-            className={`relative rounded-3xl border bg-card p-2 shadow-composer transition-shadow focus-within:border-primary/40 focus-within:ring-4 focus-within:ring-primary/10 ${
-              dragging ? 'border-primary ring-4 ring-primary/15' : 'border-border'
+            className={`relative rounded-3xl border bg-card p-2 shadow-composer transition-[border-color,box-shadow] duration-300 focus-within:border-primary/50 focus-within:shadow-composer-active focus-within:ring-4 focus-within:ring-primary/10 ${
+              dragging ? 'border-primary ring-4 ring-primary/15' : 'border-input hover:border-primary/30'
             }`}
           >
             {dragging && (
@@ -884,9 +897,9 @@ export function ChatPanel({
                     disabled={(!input.trim() && files.length === 0) || readingFiles > 0}
                     title={readingFiles > 0 ? '正在读取附件…' : input.trim() || files.length > 0 ? '发送' : '先输入追问内容或添加附件'}
                     aria-label="发送"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xs transition-[color,background-color,transform] duration-150 hover:bg-primary/90 active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
+                    className="flex h-9 w-9 group/send shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_1px_2px_rgb(0_0_0/0.12)] transition-[color,background-color,transform] duration-150 hover:bg-primary/90 active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
                   >
-                    <ArrowUp className="h-4 w-4" />
+                    <ArrowUp className="h-4 w-4 transition-transform duration-200 group-hover/send:-translate-y-0.5" />
                   </button>
                 )}
               </div>
@@ -949,27 +962,43 @@ const AssistantMessage = memo(function AssistantMessage({
   const { state: copyState, copy } = useCopy()
   const reportTurn = turn ?? savedTurn ?? undefined
   return (
-    <article className={`mt-6 space-y-3 ${historic ? '' : 'animate-message-in'}`}>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="flex items-center gap-1.5 text-sm font-medium text-zinc-900 dark:text-zinc-100">
-          <ActivityIcon className="h-4 w-4 text-brand-600" aria-hidden />
-          回答
+    <article
+      className={`mt-6 overflow-hidden rounded-2xl border border-border bg-card shadow-card ${historic ? '' : 'animate-message-in'} ${
+        streaming ? 'is-streaming' : ''
+      }`}
+    >
+      <div className="flex min-h-10 flex-wrap items-center gap-2 border-b border-border bg-muted/40 px-4 py-2">
+        <span className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+          <ScanSearch className="size-4 text-brand-strong" aria-hidden />
+          {streaming ? <span className="text-shimmer">正在回答</span> : '回答'}
         </span>
         {brief && (brief.assessment || brief.evidence_status || brief.status === 'error' || brief.status === 'interrupted') && (
           <div className="flex flex-wrap gap-1.5">
-            {brief.assessment && <Badge tone={ASSESSMENT[brief.assessment].tone}>{ASSESSMENT[brief.assessment].label}</Badge>}
+            {brief.assessment && (
+              <Badge dot tone={ASSESSMENT[brief.assessment].tone}>
+                {ASSESSMENT[brief.assessment].label}
+              </Badge>
+            )}
             {brief.evidence_status && (
-              <Badge tone={CHECK_STATUS[brief.evidence_status].tone}>{CHECK_STATUS[brief.evidence_status].label}</Badge>
+              <Badge dot tone={CHECK_STATUS[brief.evidence_status].tone}>
+                {CHECK_STATUS[brief.evidence_status].label}
+              </Badge>
             )}
             {brief.status === 'error' && <Badge tone="red">出错</Badge>}
             {brief.status === 'interrupted' && <Badge tone="amber">已中断</Badge>}
           </div>
         )}
+        {reportTurn !== undefined && (
+          <span className="num ml-auto text-[11px] text-muted-foreground" title={formatGenerated(brief?.generated_at)}>
+            #{reportTurn}
+            {brief?.generated_at ? ` · ${formatDayTime(brief.generated_at)}` : ''}
+          </span>
+        )}
       </div>
-      <div className="answer-lead">
+      <div className="answer-lead px-4 py-4">
         <Markdown text={historic ? text : visibleReport(text)} onOpen={onOpen} />
       </div>
-      <div className="-ml-2 flex flex-wrap items-center gap-1 pt-1">
+      <div className={`flex flex-wrap items-center gap-1 border-t border-border px-2 py-1.5 ${streaming ? 'hidden' : ''}`}>
         {reportTurn !== undefined && (
           <button
             type="button"

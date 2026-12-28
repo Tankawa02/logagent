@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   Activity,
@@ -21,18 +21,21 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { dismissDeleteError, scheduleDelete, undoDelete, useDeferredDelete } from '../lib/deferred-delete'
 import { ASSESSMENT, parseTimestamp, relativeTime, sessionMcpServers } from '../lib/format'
 import { MOD } from '../lib/shortcuts'
 import type { SessionSummary } from '../lib/types'
+import { openCommandPalette } from './CommandPalette'
 import { useToast } from './Feedback'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './Menu'
 import { Presence } from './Presence'
+import { SegmentThumb } from './SegmentThumb'
 import { openShortcuts } from './ShortcutsDialog'
+import { StatusDot } from './StatusDot'
 import { ThemeCycleButton } from './ThemeToggle'
-import { ErrorBox, Skeleton } from './ui'
+import { buttonClass, ErrorBox, Skeleton } from './ui'
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -56,14 +59,6 @@ function groupLabel(stamp: string): string {
   return '更早'
 }
 
-const DOT: Record<string, string> = {
-  red: 'bg-red-500',
-  green: 'bg-emerald-500',
-  amber: 'bg-amber-500',
-  gray: 'bg-muted-foreground/40',
-  blue: 'bg-primary',
-}
-
 const NAV: { to: '/trace' | '/skills' | '/memory' | '/experience'; icon: LucideIcon; label: string; hint: string }[] = [
   { to: '/trace', icon: Activity, label: '执行记录', hint: 'Trace · 模型、耗时与工具调用' },
   { to: '/skills', icon: Sparkles, label: '技能', hint: 'Skills · 排查手册' },
@@ -72,22 +67,26 @@ const NAV: { to: '/trace' | '/skills' | '/memory' | '/experience'; icon: LucideI
 ]
 
 const NAV_ITEM =
-  'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm text-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
-const NAV_ACTIVE = 'bg-card font-medium text-foreground shadow-sm ring-1 ring-border hover:bg-card'
+  'group/nav relative flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm text-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+const NAV_ACTIVE = 'bg-card font-medium text-foreground shadow-card ring-1 ring-border hover:bg-card'
+/** 主导航的选中底由滑块画，链接自己只变字重 */
+const NAV_CURRENT = 'font-medium text-foreground hover:bg-transparent'
 const ICON_BUTTON =
   'inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
 function LogoMark() {
   return (
-    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground" aria-hidden>
+    <span
+      className="group/logo relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-linear-to-br from-brand-500 to-brand-700 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_1px_2px_rgb(0_0_0/0.15)]"
+      aria-hidden
+    >
       <ScanSearch className="size-[18px]" />
+      <span className="absolute inset-y-0 -left-full w-full bg-linear-to-r from-transparent via-white/35 to-transparent transition-transform duration-700 group-hover/home:translate-x-[200%]" />
     </span>
   )
 }
 
 const NEW_HINT = `新建分析（${MOD}+Shift+O）`
-
-let handledSearchFocus = 0
 
 /** 折叠后的窄栏：只留图标入口 */
 export function SidebarRail({ onExpand }: { onExpand: () => void }) {
@@ -95,7 +94,7 @@ export function SidebarRail({ onExpand }: { onExpand: () => void }) {
   return (
     <nav aria-label="主导航" className="flex h-full flex-col items-center bg-sidebar text-sidebar-foreground">
       <div className="flex h-14 items-center justify-center">
-        <Link to="/" aria-label="log-agent 首页">
+        <Link to="/" aria-label="log-agent 首页" className="group/home">
           <LogoMark />
         </Link>
       </div>
@@ -131,6 +130,17 @@ export function SidebarRail({ onExpand }: { onExpand: () => void }) {
         <li>
           <button
             type="button"
+            onClick={openCommandPalette}
+            title={`搜索或跳转（${MOD}+K）`}
+            aria-label="搜索或跳转"
+            className={`${NAV_ITEM} size-9 justify-center px-0`}
+          >
+            <Search className="size-4 text-muted-foreground" aria-hidden />
+          </button>
+        </li>
+        <li>
+          <button
+            type="button"
             onClick={onExpand}
             title="历史会话"
             aria-label="历史会话"
@@ -163,45 +173,24 @@ export function Sidebar({
   onNavigate,
   onCollapse,
   onClose,
-  focusSearch = 0,
 }: {
   onNavigate?: () => void
   onCollapse?: () => void
   /** 移动端抽屉里显示关闭按钮 */
   onClose?: () => void
-  /** 每次 +1 就把焦点放到搜索框（⌘K） */
-  focusSearch?: number
 }) {
-  const [text, setText] = useState('')
-  const [q, setQ] = useState('')
-  const [searchFocused, setSearchFocused] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
-  const searchInput = useRef<HTMLInputElement>(null)
   const toast = useToast()
 
-  useEffect(() => {
-    const input = searchInput.current
-    // 桌面侧栏在小屏上仍挂载但被隐藏；只由看得见的那一个处理，也不在之后重新挂载时重复抢焦点
-    if (!input || focusSearch <= handledSearchFocus || input.offsetParent === null) return
-    handledSearchFocus = focusSearch
-    input.focus()
-    input.select()
-  }, [focusSearch])
   const client = useQueryClient()
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
 
-  useEffect(() => {
-    const timer = setTimeout(() => setQ(text.trim()), 250)
-    return () => clearTimeout(timer)
-  }, [text])
-
   const meta = useQuery({ queryKey: ['meta'], queryFn: api.meta })
   const sessions = useQuery({
-    queryKey: ['sessions', q],
-    queryFn: () => api.sessions(q),
+    queryKey: ['sessions', ''],
+    queryFn: () => api.sessions(''),
     enabled: !!meta.data?.authenticated,
-    placeholderData: keepPreviousData,
   })
 
   const deletion = useDeferredDelete()
@@ -254,48 +243,17 @@ export function Sidebar({
     }
     return [...map.entries()].sort(([a], [b]) => rank(a) - rank(b))
   }, [sessions.data, deletion.pending?.name])
-  const flat = useMemo(() => groups.flatMap(([, items]) => items), [groups])
-
-  // 搜索框里 ↑ / ↓ 在结果间移动，Enter 打开；换了搜索词就回到第一条
-  const [cursor, setCursor] = useState(-1)
-  useEffect(() => setCursor(q ? 0 : -1), [q])
-  const activeName = searchFocused && cursor >= 0 ? flat[cursor]?.name : undefined
-
-  function openSession(s: SessionSummary, input: HTMLInputElement) {
-    input.blur()
-    setText('')
-    onNavigate?.()
-    void navigate({ to: '/sessions/$name', params: { name: s.name } })
-  }
-
-  function onSearchKey(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      setText('')
-      event.currentTarget.blur()
-    } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && flat.length) {
-      event.preventDefault()
-      const step = event.key === 'ArrowDown' ? 1 : -1
-      setCursor((c) => (c < 0 ? (step > 0 ? 0 : flat.length - 1) : (c + step + flat.length) % flat.length))
-    } else if (event.key === 'Enter') {
-      const target = flat[cursor] ?? (q ? flat[0] : undefined)
-      if (!target) return
-      event.preventDefault()
-      openSession(target, event.currentTarget)
-    }
-  }
-
-  useEffect(() => {
-    if (activeName) document.getElementById(`session-option-${activeName}`)?.scrollIntoView({ block: 'nearest' })
-  }, [activeName])
-
   const canChat = meta.data?.can_chat
 
   return (
     <nav aria-label="主导航" className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
       <div className="flex h-14 shrink-0 items-center gap-2 px-3">
-        <Link to="/" onClick={onNavigate} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg" aria-label="log-agent 首页">
+        <Link
+          to="/"
+          onClick={onNavigate}
+          className="group/home flex min-w-0 flex-1 items-center gap-2 rounded-lg"
+          aria-label="log-agent 首页"
+        >
           <LogoMark />
           <span className="truncate font-heading text-[15px] font-semibold tracking-tight">log-agent</span>
         </Link>
@@ -317,9 +275,9 @@ export function Sidebar({
           to="/"
           onClick={onNavigate}
           title={NEW_HINT}
-          className="flex h-9 w-full items-center gap-2 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40"
+          className={buttonClass('primary', 'md', 'group w-full justify-start gap-2 rounded-full')}
         >
-          <Plus className="size-4" aria-hidden />
+          <Plus className="size-4 transition-transform duration-300 group-hover:rotate-90" aria-hidden />
           新建分析
           <kbd className="ml-auto rounded bg-primary-foreground/15 px-1.5 py-0.5 font-mono text-xs" aria-hidden>
             {MOD === '⌘' ? '⌘⇧O' : 'Ctrl⇧O'}
@@ -327,13 +285,17 @@ export function Sidebar({
         </Link>
       </div>
 
-      <ul className="mt-3 space-y-0.5 px-3">
+      <ul className="relative mx-3 mt-3 space-y-0.5">
+        <SegmentThumb active={NAV.find((n) => pathname.startsWith(n.to))?.to} className="rounded-lg bg-card ring-1 ring-border" />
         {NAV.map(({ to, icon: Icon, label, hint }) => {
           const active = pathname.startsWith(to)
           return (
             <li key={to}>
-              <Link to={to} onClick={onNavigate} title={hint} className={`${NAV_ITEM} ${active ? NAV_ACTIVE : ''}`}>
-                <Icon className={`size-4 shrink-0 ${active ? 'text-brand-strong' : 'text-muted-foreground'}`} aria-hidden />
+              <Link to={to} onClick={onNavigate} title={hint} data-segment={to} className={`${NAV_ITEM} ${active ? NAV_CURRENT : ''}`}>
+                <Icon
+                  className={`size-4 shrink-0 transition-[color,transform] duration-200 group-hover/nav:scale-110 ${active ? 'text-brand-strong' : 'text-muted-foreground'}`}
+                  aria-hidden
+                />
                 {label}
               </Link>
             </li>
@@ -342,38 +304,23 @@ export function Sidebar({
       </ul>
 
       <div className="mt-4 px-3">
-        <label className="relative block">
-          <span className="sr-only">搜索会话（↑↓ 选择，Enter 打开）</span>
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <input
-            ref={searchInput}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={onSearchKey}
-            onFocus={() => setSearchFocused(true)}
-            onBlur={() => setSearchFocused(false)}
-            placeholder="搜索会话"
-            aria-controls="session-list"
-            aria-activedescendant={activeName ? `session-option-${activeName}` : undefined}
-            aria-keyshortcuts={MOD === '⌘' ? 'Meta+K' : 'Control+K'}
-            className="h-9 w-full rounded-lg border border-input bg-background pl-8 pr-12 text-sm outline-none transition-shadow placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
-          />
-          {!searchFocused && !text && (
-            <kbd
-              aria-hidden
-              className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-border bg-muted px-1.5 font-mono text-xs text-muted-foreground"
-            >
-              {MOD}K
-            </kbd>
-          )}
-        </label>
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate?.()
+            openCommandPalette()
+          }}
+          aria-keyshortcuts={MOD === '⌘' ? 'Meta+K' : 'Control+K'}
+          className="flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-background px-2.5 text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+        >
+          <Search className="size-4" aria-hidden />
+          搜索或跳转
+          <kbd className="ml-auto rounded border border-border bg-muted px-1.5 font-mono text-[11px]" aria-hidden>
+            {MOD}K
+          </kbd>
+        </button>
       </div>
 
-      {searchFocused && flat.length > 0 && (
-        <p className="mt-1.5 px-4 text-[11px] text-muted-foreground" aria-hidden>
-          ↑↓ 选择 · Enter 打开 · Esc 清空
-        </p>
-      )}
       <div id="session-list" aria-label="会话列表" className="mt-3 min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {sessions.isLoading && (
           <div role="status" aria-label="加载会话列表" className="space-y-3 px-2.5 pt-1">
@@ -409,13 +356,11 @@ export function Sidebar({
           </div>
         )}
         {sessions.data?.length === 0 && (
-          <p className="px-2.5 py-6 text-center text-sm leading-relaxed text-muted-foreground">
-            {q ? `没有匹配「${q}」的会话` : '还没有会话，点上方「新建分析」开始'}
-          </p>
+          <p className="px-2.5 py-6 text-center text-sm leading-relaxed text-muted-foreground">还没有会话，点上方「新建分析」开始</p>
         )}
         {groups.map(([label, items]) => (
           <section key={label} aria-label={label} className="mt-3 first:mt-0">
-            <h2 className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">{label}</h2>
+            <h2 className="micro-label px-2.5 pb-1">{label}</h2>
             <ul className="space-y-0.5">
               {items.map((s) =>
                 editing === s.name ? (
@@ -427,8 +372,6 @@ export function Sidebar({
                     key={s.name}
                     session={s}
                     active={pathname === `/sessions/${encodeURIComponent(s.name)}` || pathname === `/sessions/${s.name}`}
-                    highlighted={activeName === s.name}
-                    showSummary={!!q}
                     onNavigate={onNavigate}
                     onTogglePin={() => void patch(s, { pinned: !s.pinned })}
                     onRename={() => setEditing(s.name)}
@@ -456,7 +399,7 @@ export function Sidebar({
             className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground"
             title={`log-agent v${meta.data.version}${meta.data.db ? ` · ${meta.data.db}` : ''}`}
           >
-            <span className={`size-1.5 rounded-full ${canChat ? 'bg-emerald-500' : 'bg-amber-500'}`} aria-hidden />
+            <StatusDot tone={canChat ? 'green' : 'amber'} />
             {canChat ? '已连接' : '只读'}
           </span>
         )}
@@ -492,8 +435,6 @@ export function Sidebar({
 function SessionRow({
   session: s,
   active,
-  highlighted,
-  showSummary,
   onNavigate,
   onTogglePin,
   onRename,
@@ -501,8 +442,6 @@ function SessionRow({
 }: {
   session: SessionSummary
   active: boolean
-  highlighted: boolean
-  showSummary: boolean
   onNavigate?: () => void
   onTogglePin: () => void
   onRename: () => void
@@ -523,11 +462,10 @@ function SessionRow({
   return (
     <li
       className={`group relative rounded-lg transition-colors ${
-        active ? 'bg-card shadow-sm ring-1 ring-border' : 'hover:bg-sidebar-accent'
-      } ${highlighted ? 'ring-2 ring-inset ring-primary/60' : ''}`}
+        active ? 'bg-card shadow-card ring-1 ring-border' : 'hover:bg-sidebar-accent'
+      }`}
     >
       <Link
-        id={`session-option-${s.name}`}
         to="/sessions/$name"
         params={{ name: s.name }}
         onClick={onNavigate}
@@ -539,7 +477,7 @@ function SessionRow({
         aria-current={active ? 'page' : undefined}
         className="flex min-w-0 items-start gap-2.5 rounded-lg px-2.5 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:pr-9"
       >
-        <span className={`mt-[7px] size-2 shrink-0 rounded-full ${DOT[tone]}`} aria-hidden />
+        <StatusDot tone={tone} className="mt-2" />
         <span className="min-w-0 flex-1">
           <span className={`flex items-center gap-1 text-sm ${active ? 'font-medium text-foreground' : 'text-foreground/90'}`}>
             {s.pinned && <Pin className="size-3 shrink-0 text-brand-strong" aria-label="已置顶" />}
@@ -552,10 +490,6 @@ function SessionRow({
               {relativeTime(s.updated_at)}
             </time>
           </span>
-          {/* 搜索时多给一行最近一轮的结论，方便认出要找的是哪个会话 */}
-          {showSummary && s.last?.summary && (
-            <span className="mt-0.5 line-clamp-2 text-xs leading-snug text-muted-foreground">{s.last.summary}</span>
-          )}
         </span>
       </Link>
       <DropdownMenu>

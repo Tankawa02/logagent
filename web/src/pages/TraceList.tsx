@@ -3,8 +3,10 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { ArrowDownUp, Check, ChevronDown, Clock, Coins, Hash, MessagesSquare, Plus, Search, Wrench, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../components/Menu'
+import { CountUp } from '../components/CountUp'
+import { LatencyStrip } from '../components/LatencyStrip'
 import { TopBar, TopBarTitle } from '../components/TopBar'
-import { STATUS_STYLE, TraceStatusBadge } from '../components/TraceStatusBadge'
+import { STATUS_BAR, TraceStatusBadge } from '../components/TraceStatusBadge'
 import { buttonClass, Card, Empty, ErrorBox, StatsSkeleton } from '../components/ui'
 import { api } from '../lib/api'
 import {
@@ -62,27 +64,27 @@ function Stat({
   icon: Icon,
   label,
   value,
+  format = String,
   hint,
   empty,
   danger,
 }: {
   icon: typeof Clock
   label: string
-  value: string
+  value: number
+  format?: (value: number) => string
   hint?: string
   empty?: boolean
   danger?: boolean
 }) {
   return (
-    <div className="rounded-xl border border-border bg-card px-4 py-3.5">
-      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+    <div className="bg-card px-4 py-3.5">
+      <div className="micro-label flex items-center gap-1.5">
         <Icon className="size-3.5" aria-hidden />
         {label}
       </div>
-      <div
-        className={`mt-1.5 text-2xl font-semibold tabular-nums tracking-tight ${empty ? 'text-muted-foreground/50' : 'text-foreground'}`}
-      >
-        {value}
+      <div className={`num mt-1.5 text-2xl font-medium ${empty ? 'text-muted-foreground/50' : 'text-foreground'}`}>
+        {empty ? '—' : <CountUp value={value} format={format} />}
       </div>
       {hint && (
         <div className={`mt-0.5 truncate text-xs ${danger ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'}`} title={hint}>
@@ -101,7 +103,8 @@ const TRACE_FEATURES = [
 
 function TraceEmpty({ session }: { session?: string }) {
   return (
-    <Card className="px-6 py-12 text-center">
+    <Card className="relative isolate overflow-hidden px-6 py-14 text-center">
+      <span className="ambient-glow -top-24 left-1/2 h-72 w-[34rem] -translate-x-1/2" aria-hidden />
       <span className="mx-auto flex size-11 items-center justify-center rounded-full bg-brand-soft text-brand-strong">
         <MessagesSquare className="size-5" aria-hidden />
       </span>
@@ -113,7 +116,7 @@ function TraceEmpty({ session }: { session?: string }) {
       </p>
       <ul className="mx-auto mt-6 grid max-w-xl gap-3 text-left sm:grid-cols-3">
         {TRACE_FEATURES.map(({ icon: Icon, title, text }) => (
-          <li key={title} className="rounded-lg border border-border px-3 py-2.5">
+          <li key={title} className="rounded-lg border border-border bg-card/70 px-3 py-2.5">
             <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
               <Icon className="size-3.5 text-muted-foreground" aria-hidden />
               {title}
@@ -140,8 +143,8 @@ function TraceEmpty({ session }: { session?: string }) {
 
 function SideCard({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-xl border border-border bg-card p-4">
-      <h2 className="mb-3 text-[13px] font-semibold text-foreground">{title}</h2>
+    <section className="rounded-xl border border-border bg-card p-4 shadow-card">
+      <h2 className="micro-label mb-3">{title}</h2>
       {children}
     </section>
   )
@@ -183,11 +186,11 @@ function ToolRanking({ items }: { items: TraceItem[] }) {
                 </span>
                 <span className="h-1.5 min-w-0 flex-1 rounded-full bg-muted" aria-hidden>
                   <span
-                    className={`block h-full rounded-full ${mcp ? 'bg-sky-500' : 'bg-amber-500'}`}
+                    className={`block h-full origin-left animate-grow-x rounded-full ${mcp ? 'bg-sky-500' : 'bg-amber-500'}`}
                     style={{ width: `${(count / max) * 100}%` }}
                   />
                 </span>
-                <span className="w-6 shrink-0 text-right tabular-nums text-muted-foreground">{count}</span>
+                <span className="num w-6 shrink-0 text-right text-muted-foreground">{count}</span>
               </li>
             )
           })}
@@ -231,7 +234,7 @@ function ModelBreakdown({ items }: { items: TraceItem[] }) {
                   {model || '未知模型'}
                 </span>
                 <span
-                  className="shrink-0 tabular-nums text-muted-foreground"
+                  className="num shrink-0 text-xs text-muted-foreground"
                   title={
                     row.measured
                       ? `平均 ${formatTokens(row.tokens / row.measured)} tokens${row.priced ? ` · 平均 ${formatUsd(row.cost / row.priced)}/轮` : ''}`
@@ -242,7 +245,10 @@ function ModelBreakdown({ items }: { items: TraceItem[] }) {
                 </span>
               </div>
               <div className="mt-1.5 h-1.5 rounded-full bg-muted" aria-hidden>
-                <div className="h-full rounded-full bg-primary" style={{ width: `${(row.turns / max) * 100}%` }} />
+                <div
+                  className="h-full origin-left animate-grow-x rounded-full bg-primary"
+                  style={{ width: `${(row.turns / max) * 100}%` }}
+                />
               </div>
             </li>
           ))}
@@ -252,7 +258,7 @@ function ModelBreakdown({ items }: { items: TraceItem[] }) {
   )
 }
 
-const TH = 'whitespace-nowrap px-3 py-2.5 text-left text-xs font-medium text-muted-foreground'
+const TH = 'micro-label whitespace-nowrap px-3 py-2 text-left'
 
 function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: number }) {
   const navigate = useNavigate()
@@ -278,7 +284,7 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
   }, [items.length])
 
   return (
-    <div className="relative overflow-hidden rounded-xl border border-border bg-card">
+    <div className="relative overflow-hidden rounded-xl border border-border bg-card shadow-card">
       <div ref={scroller} className="overflow-x-auto">
         <table className="w-full min-w-[780px] border-collapse text-sm">
           <thead className="border-b border-border bg-muted/40">
@@ -307,8 +313,8 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {items.map((item) => {
-              const style = STATUS_STYLE[item.status] ?? STATUS_STYLE.ok
+            {items.map((item, i) => {
+              const bar = STATUS_BAR[item.status] ?? STATUS_BAR.ok
               const to = { to: '/trace/$name/$turn', params: { name: item.session, turn: String(item.turn) } } as const
               return (
                 <tr
@@ -317,15 +323,21 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
                     if ((e.target as HTMLElement).closest('a')) return
                     void navigate(to)
                   }}
-                  className="cursor-pointer transition-colors hover:bg-accent/60"
+                  // 只有首屏看得到的几行依次淡入，长列表不排队
+                  style={i < 12 ? { animationDelay: `${i * 25}ms` } : undefined}
+                  className={`group cursor-pointer transition-colors duration-150 hover:bg-accent/60 ${i < 12 ? 'animate-fade-in [animation-fill-mode:backwards]' : ''}`}
                 >
-                  <td className="py-3 pl-4 pr-3 align-middle">
+                  <td className="relative py-2.5 pl-4 pr-3 align-middle">
+                    <span
+                      aria-hidden
+                      className="absolute inset-y-0 left-0 w-0.5 origin-center scale-y-0 bg-primary transition-transform duration-200 group-hover:scale-y-100"
+                    />
                     <TraceStatusBadge status={item.status} />
                   </td>
-                  <td className="w-full max-w-0 px-3 py-3 align-middle">
+                  <td className="w-full max-w-0 px-3 py-2.5 align-middle">
                     <Link
                       {...to}
-                      className="block truncate font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="block truncate text-[13px] font-medium text-foreground transition-colors group-hover:text-brand-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {item.question || '（无问题文本）'}
                     </Link>
@@ -333,21 +345,21 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
                       {item.title || item.session} · 第 {item.turn} 轮{item.legacy ? ' · 旧版记录' : ''}
                     </span>
                   </td>
-                  <td className="whitespace-nowrap px-3 py-3 align-middle font-mono text-xs text-muted-foreground" title={item.model}>
+                  <td className="whitespace-nowrap px-3 py-2.5 align-middle font-mono text-xs text-muted-foreground" title={item.model}>
                     {shortModel(item.model)}
                   </td>
-                  <td className="px-3 py-3 align-middle">
+                  <td className="px-3 py-2.5 align-middle">
                     <div className="flex items-center gap-2.5">
                       <span className="h-1.5 w-12 shrink-0 rounded-full bg-muted" aria-hidden>
                         {item.elapsed_seconds != null && (
                           <span
-                            className={`block h-full rounded-full ${style.bar}`}
+                            className={`block h-full origin-left animate-grow-x rounded-full ${bar}`}
                             style={{ width: `${Math.max(4, (item.elapsed_seconds / maxSeconds) * 100)}%` }}
                           />
                         )}
                       </span>
                       <span
-                        className="w-14 text-right tabular-nums text-foreground"
+                        className="num w-14 text-right text-xs text-foreground"
                         title={item.elapsed_seconds == null ? '未记录耗时' : undefined}
                       >
                         {item.elapsed_seconds == null ? '—' : formatDuration(item.elapsed_seconds)}
@@ -355,13 +367,13 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
                     </div>
                   </td>
                   <td
-                    className="whitespace-nowrap px-3 py-3 text-right align-middle tabular-nums text-foreground"
+                    className="num whitespace-nowrap px-3 py-2.5 text-right align-middle text-xs text-foreground"
                     title={item.usage ? 'tokens' : '未记录用量'}
                   >
                     {item.usage ? formatTokens(item.usage.total) : '—'}
                   </td>
                   <td
-                    className="whitespace-nowrap px-3 py-3 text-right align-middle tabular-nums text-foreground"
+                    className="num whitespace-nowrap px-3 py-2.5 text-right align-middle text-xs text-foreground"
                     title={
                       item.failed_tools ? `工具调用 ${item.tool_count} 次，${item.failed_tools} 次失败` : `工具调用 ${item.tool_count} 次`
                     }
@@ -369,19 +381,19 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
                     <span className="inline-flex items-center justify-end gap-1.5">
                       <span>{item.tool_count}</span>
                       {item.failed_tools > 0 && (
-                        <span className="rounded-full bg-red-50 px-1.5 py-0.5 text-[11px] font-medium leading-none text-red-700 ring-1 ring-inset ring-red-200 dark:bg-red-500/15 dark:text-red-300 dark:ring-red-500/30">
+                        <span className="rounded-full bg-red-50 px-1.5 py-0.5 font-sans text-[11px] font-medium leading-none text-red-700 ring-1 ring-inset ring-red-200 dark:bg-red-500/15 dark:text-red-300 dark:ring-red-500/30">
                           {item.failed_tools} 失败
                         </span>
                       )}
                       {item.incomplete_tools > 0 && (
-                        <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium leading-none text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30">
+                        <span className="rounded-full bg-amber-50 px-1.5 py-0.5 font-sans text-[11px] font-medium leading-none text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30">
                           {item.incomplete_tools} 未完成
                         </span>
                       )}
                     </span>
                   </td>
                   <td
-                    className="whitespace-nowrap py-3 pl-3 pr-4 text-right align-middle text-xs tabular-nums text-muted-foreground"
+                    className="num whitespace-nowrap py-2.5 pl-3 pr-4 text-right align-middle text-xs text-muted-foreground"
                     title={formatGenerated(item.generated_at)}
                   >
                     {formatDayTime(item.generated_at)}
@@ -487,7 +499,7 @@ export function TraceList({ session }: { session?: string }) {
         <TopBarTitle>执行记录</TopBarTitle>
       </TopBar>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+        <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
           <p className="max-w-2xl text-sm leading-6 text-muted-foreground">每次分析中模型和工具的调用明细。用来排查慢、贵或失败的执行。</p>
 
           {trace.isLoading && <StatsSkeleton label="加载执行记录" />}
@@ -511,26 +523,29 @@ export function TraceList({ session }: { session?: string }) {
                   )}
                 </div>
               )}
-              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border shadow-card lg:grid-cols-4">
                 <Stat
                   icon={Hash}
                   empty={!items.length}
                   label={capped ? '最近执行次数' : '执行次数'}
-                  value={String(items.length)}
+                  value={items.length}
+                  format={(n) => String(Math.round(n))}
                   hint={`今天 ${totals.today} 次${totals.errors ? ` · ${totals.errors} 次未正常完成` : ''}`}
                 />
                 <Stat
                   icon={Clock}
                   empty={!totals.measured}
                   label="平均耗时"
-                  value={totals.measured ? formatDuration(totals.seconds / totals.measured) : '—'}
+                  value={totals.seconds / Math.max(1, totals.measured)}
+                  format={formatDuration}
                   hint={`P95 ${formatDuration(totals.p95)}${unmeasuredHint}`}
                 />
                 <Stat
                   icon={Coins}
                   empty={!totals.measured}
                   label="Token 消耗"
-                  value={formatTokens(totals.tokens)}
+                  value={totals.tokens}
+                  format={(n) => formatTokens(Math.round(n))}
                   hint={`${
                     totals.priced
                       ? `费用约 ${formatUsd(totals.cost)}${totals.priced < totals.measured ? '+' : ''}`
@@ -541,7 +556,8 @@ export function TraceList({ session }: { session?: string }) {
                   icon={Wrench}
                   label="工具调用"
                   empty={!items.length}
-                  value={String(totals.tools)}
+                  value={totals.tools}
+                  format={(n) => String(Math.round(n))}
                   danger={totals.failed > 0}
                   hint={
                     totals.failed
@@ -551,7 +567,9 @@ export function TraceList({ session }: { session?: string }) {
                 />
               </div>
 
-              <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_18rem]">
+              <LatencyStrip items={items} />
+
+              <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_18rem]">
                 <div className="min-w-0 space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <div
@@ -575,7 +593,7 @@ export function TraceList({ session }: { session?: string }) {
                             }`}
                           >
                             {tab.label}
-                            <span className={`tabular-nums ${tab.value === 'error' && tab.count ? 'text-red-600 dark:text-red-400' : ''}`}>
+                            <span className={`num text-xs ${tab.value === 'error' && tab.count ? 'text-red-600 dark:text-red-400' : ''}`}>
                               {tab.count}
                             </span>
                           </button>

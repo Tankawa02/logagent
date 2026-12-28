@@ -65,7 +65,7 @@ export function PageScaffold({
         <TopBarTitle>{title}</TopBarTitle>
       </TopBar>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className={`mx-auto space-y-6 px-4 py-6 sm:px-6 ${WIDTHS[width]}`}>
+        <div className={`stagger mx-auto space-y-6 px-4 py-6 sm:px-6 ${WIDTHS[width]}`}>
           {description && <p className="max-w-2xl text-pretty text-sm leading-6 text-muted-foreground">{description}</p>}
           {children}
         </div>

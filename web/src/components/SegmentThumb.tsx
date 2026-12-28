@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
+import { twMerge } from 'tailwind-merge'
 
 /**
  * 分段控件的选中滑块：放在 `relative` 的轨道里，滑到 `data-segment` 等于 active 的按钮下面。
@@ -44,7 +45,10 @@ export function SegmentThumb({ active, className = 'rounded-md' }: { active: str
     <span
       ref={ref}
       aria-hidden
-      className={`pointer-events-none absolute left-0 top-0 bg-raised opacity-0 shadow-sm transition-[transform,width,opacity] duration-200 ${className}`}
+      className={twMerge(
+        'pointer-events-none absolute left-0 top-0 bg-raised opacity-0 shadow-[inset_0_1px_0_var(--edge),0_1px_2px_rgb(0_0_0/0.12)] transition-[transform,width,opacity] duration-200',
+        className,
+      )}
     />
   )
 }

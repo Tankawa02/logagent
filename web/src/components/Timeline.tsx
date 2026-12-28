@@ -171,22 +171,39 @@ export function TimelineChart({
                             : 'fill-transparent'
                     }
                   />
-                  <rect
-                    x={x + gap}
-                    y={base - otherH - warnH - errorH}
-                    width={Math.max(barWidth - 2 * gap, 0.5)}
-                    height={otherH}
-                    className="fill-zinc-300 dark:fill-zinc-600"
-                  />
-                  <rect
-                    x={x + gap}
-                    y={base - warnH - errorH}
-                    width={Math.max(barWidth - 2 * gap, 0.5)}
-                    height={warnH}
-                    className="fill-amber-400"
-                  />
-                  <rect x={x + gap} y={base - errorH} width={Math.max(barWidth - 2 * gap, 0.5)} height={errorH} className="fill-red-500" />
-                  {b.spike && <path d={`M ${x + barWidth / 2 - 4} ${TOP - 1} l 4 6 l 4 -6 z`} className="fill-red-600 dark:fill-red-400" />}
+                  <g
+                    className="bar-morph animate-grow-y"
+                    style={{ transformOrigin: `0 ${base}px`, animationDelay: `${Math.round((i / n) * 260)}ms` }}
+                  >
+                    <rect
+                      x={x + gap}
+                      y={base - otherH - warnH - errorH}
+                      width={Math.max(barWidth - 2 * gap, 0.5)}
+                      height={otherH}
+                      className="fill-zinc-300 dark:fill-zinc-600"
+                    />
+                    <rect
+                      x={x + gap}
+                      y={base - warnH - errorH}
+                      width={Math.max(barWidth - 2 * gap, 0.5)}
+                      height={warnH}
+                      className="fill-amber-400"
+                    />
+                    <rect
+                      x={x + gap}
+                      y={base - errorH}
+                      width={Math.max(barWidth - 2 * gap, 0.5)}
+                      height={errorH}
+                      className="fill-red-500"
+                    />
+                  </g>
+                  {b.spike && (
+                    <path
+                      style={{ animationDelay: '420ms' }}
+                      d={`M ${x + barWidth / 2 - 4} ${TOP - 1} l 4 6 l 4 -6 z`}
+                      className="animate-fade-in fill-red-600 [animation-fill-mode:backwards] dark:fill-red-400"
+                    />
+                  )}
                 </g>
               )
             })}
@@ -227,7 +244,7 @@ export function TimelineChart({
               width: Math.min(192, width),
             }}
           >
-            <div className="font-medium text-foreground">
+            <div className="num font-medium text-foreground">
               {formatRange(buckets[tooltipIndex].start, buckets[tooltipIndex].end, data.time_only)}
             </div>
             <div className="text-muted-foreground">
@@ -244,8 +261,8 @@ export function TimelineChart({
 
 function Legend({ color, label }: { color: string; label: string }) {
   return (
-    <span className="inline-flex items-center gap-1">
-      <span className={`h-2.5 w-2.5 rounded-sm ${color}`} />
+    <span className="num inline-flex items-center gap-1.5">
+      <span className={`size-2 rounded-[3px] ${color}`} />
       {label}
     </span>
   )

@@ -94,30 +94,30 @@ export const ActivityTimeline = memo(function ActivityTimeline({
         : answering
           ? tools.length === 0
             ? '无需调用工具，正在直接回答'
-            : '正在输出回答'
+            : `已完成 ${tools.length} 步取证`
           : '正在加载模型与工具'
     : `已完成取证`
 
   return (
-    <section aria-label="取证过程" className="overflow-hidden rounded-xl border border-border bg-card">
+    <section aria-label="取证过程" className={`relative rounded-xl border border-border bg-card shadow-card ${running ? 'beam' : ''}`}>
       <button
         type="button"
         onClick={() => setManualOpen(!open)}
         aria-expanded={open}
-        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <span className="flex h-5 w-5 shrink-0 items-center justify-center">
           {running ? (
             <Spinner className="h-4 w-4" />
           ) : (
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400">
+            <span className="flex h-5 w-5 animate-pop items-center justify-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400">
               <Check className="h-3 w-3" aria-hidden />
             </span>
           )}
         </span>
         <span className="min-w-0 flex-1 truncate text-sm text-foreground/90">
           {running && <span className="font-medium">{answering && !current && !draft ? '正在回答 · ' : '正在取证 · '}</span>}
-          <span className={running ? 'text-muted-foreground' : 'font-medium'}>{headline}</span>
+          <span className={running ? 'text-shimmer' : 'font-medium'}>{headline}</span>
         </span>
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
           {tools.length} 步{failed > 0 && <span className="text-red-500"> · {failed} 失败</span>}
@@ -176,7 +176,10 @@ function Step({ tool, last }: { tool: ToolActivity; last: boolean }) {
   return (
     <li className={`flex animate-message-in gap-3 ${tool.subagent ? 'pl-6' : ''}`}>
       <div className="flex w-5 shrink-0 flex-col items-center">
-        <span className={`flex h-5 w-5 items-center justify-center rounded-full border ${iconClass}`}>
+        <span
+          key={state}
+          className={`flex h-5 w-5 items-center justify-center rounded-full border ${iconClass} ${state === 'running' ? '' : 'animate-pop'}`}
+        >
           {state === 'running' ? (
             <Spinner className="h-2.5 w-2.5" />
           ) : state === 'failed' ? (
@@ -185,7 +188,7 @@ function Step({ tool, last }: { tool: ToolActivity; last: boolean }) {
             <Icon className="h-3 w-3" aria-hidden />
           )}
         </span>
-        {!last && <span className="my-1 w-px flex-1 bg-zinc-200 dark:bg-zinc-800" aria-hidden />}
+        {!last && <span className="my-1 w-px flex-1 origin-top animate-grow-y bg-border" aria-hidden />}
       </div>
 
       <div className={`min-w-0 flex-1 ${last ? '' : 'pb-3'}`}>
@@ -219,7 +222,7 @@ function Step({ tool, last }: { tool: ToolActivity; last: boolean }) {
             </span>
           )}
           {tool.seconds !== undefined && (
-            <span className="ml-auto shrink-0 pl-2 tabular-nums text-zinc-400">{formatSeconds(tool.seconds)}</span>
+            <span className="num ml-auto shrink-0 pl-2 text-[11px] text-muted-foreground">{formatSeconds(tool.seconds)}</span>
           )}
         </div>
       </div>

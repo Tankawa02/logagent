@@ -113,7 +113,7 @@ function Section({ title, aside, children }: { title: ReactNode; aside?: ReactNo
   return (
     <section className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <h4 className="text-xs font-medium text-zinc-600 dark:text-zinc-300">{title}</h4>
+        <h4 className="micro-label">{title}</h4>
         {aside && <span className="text-xs text-zinc-400">{aside}</span>}
       </div>
       {children}
@@ -318,7 +318,7 @@ function Metadata({ span }: { span: Span }) {
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
       {items.map((m) => (
         <div key={m.label} className="min-w-0 rounded-lg border border-border bg-card px-3 py-2">
-          <dt className="text-xs text-muted-foreground">{m.label}</dt>
+          <dt className="micro-label">{m.label}</dt>
           <dd className="mt-0.5 truncate font-mono text-[13px] tabular-nums text-foreground" title={m.title}>
             {m.value}
           </dd>

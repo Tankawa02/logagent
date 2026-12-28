@@ -62,6 +62,8 @@ function searchText(span: Span): string {
 
 interface RowProps {
   span: Span
+  /** 参考线位置（百分比），与表头刻度一致 */
+  grid: number[]
   depth: number
   total: number
   selected: boolean
@@ -72,7 +74,7 @@ interface RowProps {
   onToggle?: () => void
 }
 
-function TreeRow({ span, depth, total, selected, focusable, expanded, childCount, onSelect, onToggle }: RowProps) {
+function TreeRow({ span, grid, depth, total, selected, focusable, expanded, childCount, onSelect, onToggle }: RowProps) {
   const meta = spanMeta(span)
   const Icon = meta.icon
   const failed = span.kind === 'tool' && span.call.failed
@@ -85,7 +87,7 @@ function TreeRow({ span, depth, total, selected, focusable, expanded, childCount
   return (
     <li role="none" className="relative">
       {depth > 0 && <span className="absolute inset-y-0 left-[1.6rem] w-px bg-border" aria-hidden />}
-      {selected && <span className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-primary" aria-hidden />}
+      {selected && <span className="absolute inset-y-0 left-0 w-0.5 animate-grow-y bg-primary" aria-hidden />}
       <div
         className={`flex items-center gap-1 py-1 pr-3 transition-colors ${selected ? 'bg-brand-soft/70' : 'hover:bg-muted/50'}`}
         style={{ paddingLeft: depth ? '2.25rem' : '0.5rem' }}
@@ -144,15 +146,20 @@ function TreeRow({ span, depth, total, selected, focusable, expanded, childCount
               </span>
             )}
             {tokens != null && (
-              <span className="hidden shrink-0 text-xs tabular-nums text-muted-foreground sm:inline">{formatTokens(tokens)} tok</span>
+              <span className="num hidden shrink-0 text-[11px] text-muted-foreground sm:inline">{formatTokens(tokens)} tok</span>
             )}
             {!expanded && childCount ? <span className="shrink-0 text-xs text-muted-foreground">{childCount} 个工具</span> : null}
           </span>
-          <span className="text-right text-xs tabular-nums text-muted-foreground">{spanDuration(span.seconds)}</span>
-          <span className="relative h-2.5 rounded-sm bg-muted/60" aria-hidden>
+          <span className="num text-right text-xs text-muted-foreground">{spanDuration(span.seconds)}</span>
+          <span className="relative h-2.5" aria-hidden>
+            {/* 和表头刻度对齐的参考线，上下行连成一条 */}
+            {grid.map((pos) => (
+              <span key={pos} className="absolute -inset-y-[13px] w-px bg-border" style={{ left: `${pos}%` }} />
+            ))}
             <span
-              className={`absolute inset-y-0 rounded-sm ${meta.bar} ${incomplete ? 'opacity-40' : selected ? '' : 'opacity-85'}`}
-              style={{ left: `${left}%`, width: `${width}%` }}
+              className={`absolute inset-y-0 origin-left animate-grow-x rounded-[3px] ${meta.bar} ${incomplete ? 'opacity-40' : selected ? '' : 'opacity-85'}`}
+              // 按各自开始的时刻依次长出来，像把这一轮快放一遍
+              style={{ left: `${left}%`, width: `${width}%`, animationDelay: `${Math.round(left * 5)}ms` }}
             />
           </span>
         </button>
@@ -282,6 +289,7 @@ export function TraceTree({
     { label: '失败', className: 'bg-red-500', show: counts.failed > 0 },
   ].filter((l) => l.show)
   const ticks = axisTicks(total)
+  const grid = ticks.map((t) => Math.min((t / total) * 100, 100))
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -307,7 +315,7 @@ export function TraceTree({
                 }`}
               >
                 {f.label}
-                <span className="text-xs tabular-nums opacity-80">{f.count}</span>
+                <span className="num text-xs opacity-80">{f.count}</span>
               </button>
             ))}
           </div>
@@ -366,7 +374,7 @@ export function TraceTree({
           </li>
         </ul>
       </div>
-      <div className={`${COLUMNS} shrink-0 border-b border-border bg-muted/40 py-1.5 pl-8 pr-3 text-xs text-muted-foreground`} aria-hidden>
+      <div className={`${COLUMNS} micro-label shrink-0 border-b border-border bg-muted/40 py-1.5 pl-8 pr-3`} aria-hidden>
         <span>调用</span>
         <span className="text-right">耗时</span>
         <span className="relative h-4">
@@ -375,7 +383,7 @@ export function TraceTree({
             return (
               <span
                 key={t}
-                className={`absolute top-0 tabular-nums ${i === 0 ? '' : pos > 88 ? '-translate-x-full' : '-translate-x-1/2'}`}
+                className={`num absolute top-0 normal-case ${i === 0 ? '' : pos > 88 ? '-translate-x-full' : '-translate-x-1/2'}`}
                 style={{ left: `${Math.min(pos, 100)}%` }}
               >
                 {tickLabel(t)}
@@ -393,6 +401,7 @@ export function TraceTree({
               <TreeRow
                 key={row.span.key}
                 span={row.span}
+                grid={grid}
                 depth={row.depth}
                 total={total}
                 selected={row.span.key === selectedKey}

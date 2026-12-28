@@ -74,15 +74,22 @@ export function ReportView({
   const cacheRate = cacheHitRate(payload.usage)
 
   return (
-    <div className="@container space-y-6 p-4 sm:p-5">
+    <div className="stagger @container space-y-6 p-4 sm:p-5">
       <header className="space-y-2.5">
         <p className="text-pretty text-lg font-semibold leading-snug tracking-tight text-foreground">{payload.question}</p>
         <div className="flex flex-wrap items-center gap-1.5">
-          {analysis && <Badge tone={ASSESSMENT[analysis.assessment].tone}>{ASSESSMENT[analysis.assessment].label}</Badge>}
+          {analysis && (
+            <Badge dot tone={ASSESSMENT[analysis.assessment].tone}>
+              {ASSESSMENT[analysis.assessment].label}
+            </Badge>
+          )}
           {analysis && <Badge>可信度 {CONFIDENCE[analysis.confidence]}</Badge>}
           {check && (
-            <Badge tone={CHECK_STATUS[check.status].tone} title={check.error}>
-              {CHECK_STATUS[check.status].label} · {check.verified + check.shifted}/{check.total}
+            <Badge dot tone={CHECK_STATUS[check.status].tone} title={check.error}>
+              {CHECK_STATUS[check.status].label}
+              <span className="num">
+                {check.verified + check.shifted}/{check.total}
+              </span>
             </Badge>
           )}
           {payload.status !== 'ok' && <Badge tone="amber">{payload.status === 'interrupted' ? '已中断' : payload.error || '出错'}</Badge>}
@@ -92,7 +99,7 @@ export function ReportView({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
-          <span>{formatGenerated(payload.generated_at)}</span>
+          <span className="num">{formatGenerated(payload.generated_at)}</span>
           <span className="font-mono">{payload.model}</span>
           {payload.provenance !== 'legacy_unknown' && (
             <>
@@ -125,19 +132,18 @@ export function ReportView({
         <>
           <section
             aria-labelledby="conclusion-heading"
-            className="rounded-2xl border border-brand-200 bg-brand-50/70 p-4 dark:border-brand-900 dark:bg-brand-950/30"
+            className="relative isolate overflow-hidden rounded-2xl border border-primary/25 bg-brand-soft/50 p-4 shadow-card"
           >
-            <h3 id="conclusion-heading" className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300">
+            <span className="ambient-glow -right-40 -top-40 h-96 w-[36rem]" aria-hidden />
+            <h3 id="conclusion-heading" className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-brand-strong">
               <Target className="h-3.5 w-3.5" aria-hidden />
               结论
             </h3>
-            <p className={`text-pretty text-[15px] font-medium leading-7 text-zinc-900 dark:text-zinc-50 ${PROSE}`}>
+            <p className={`text-pretty text-base font-medium leading-7 text-foreground ${PROSE}`}>
               <RichText text={analysis.conclusion} onOpen={onOpen} />
             </p>
             {analysis.impact && (
-              <p
-                className={`mt-3 border-t border-brand-200/70 pt-3 text-sm leading-relaxed text-zinc-700 dark:border-brand-900/70 dark:text-zinc-300 ${PROSE}`}
-              >
+              <p className={`mt-3 border-t border-primary/15 pt-3 text-sm leading-relaxed text-foreground/80 ${PROSE}`}>
                 <span className="mr-1.5 font-medium text-zinc-900 dark:text-zinc-100">影响范围</span>
                 <RichText text={analysis.impact} onOpen={onOpen} />
               </p>
@@ -220,8 +226,8 @@ function IssueCard({
   onOpen: (target: SourceTarget) => void
 }) {
   return (
-    <article className="overflow-hidden rounded-2xl border border-zinc-200 bg-white dark:border-zinc-700/70 dark:bg-zinc-800/50">
-      <header className="space-y-3 border-b border-zinc-100 p-4 dark:border-zinc-700/70">
+    <article className="overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+      <header className="space-y-3 border-b border-border bg-muted/30 p-4">
         <h3 className="flex items-start gap-2.5 text-[15px] font-semibold leading-snug text-zinc-900 dark:text-zinc-50">
           <span className="mt-px flex h-6 shrink-0 items-center rounded-md bg-zinc-100 px-1.5 text-xs font-semibold tabular-nums text-zinc-700 ring-1 ring-inset ring-zinc-200 dark:bg-zinc-900 dark:text-zinc-200 dark:ring-zinc-700">
             问题 {number}
@@ -230,13 +236,13 @@ function IssueCard({
         </h3>
         <dl className="grid gap-x-6 gap-y-3 @lg:grid-cols-2">
           <div className="min-w-0">
-            <dt className="text-xs font-medium text-zinc-500 dark:text-zinc-400">现象</dt>
+            <dt className="micro-label">现象</dt>
             <dd className={`mt-1 text-sm leading-relaxed text-zinc-800 dark:text-zinc-200 ${PROSE}`}>
               <RichText text={issue.symptoms} onOpen={onOpen} />
             </dd>
           </div>
           <div className="min-w-0">
-            <dt className="text-xs font-medium text-zinc-500 dark:text-zinc-400">影响</dt>
+            <dt className="micro-label">影响</dt>
             <dd className={`mt-1 text-sm leading-relaxed text-zinc-800 dark:text-zinc-200 ${PROSE}`}>
               <RichText text={issue.impact} onOpen={onOpen} />
             </dd>
@@ -501,10 +507,10 @@ function EvidenceCard({
   return (
     <div
       ref={card}
-      className={`scroll-my-4 overflow-hidden rounded-xl border bg-white transition-colors dark:bg-zinc-900 ${
+      className={`scroll-my-4 overflow-hidden rounded-xl border bg-card transition-[border-color,box-shadow,background-color] duration-200 ${
         active
           ? 'border-brand-400 bg-brand-50/60 ring-1 ring-brand-300 dark:border-brand-700 dark:bg-brand-950/30 dark:ring-brand-800'
-          : 'border-zinc-200 hover:border-zinc-300 dark:border-zinc-800 dark:hover:border-zinc-700'
+          : 'border-border hover:border-primary/40 hover:shadow-lift'
       }`}
     >
       {/* 只有标题行可点：摘录区留给用户选中、复制文字 */}

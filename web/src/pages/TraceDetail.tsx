@@ -63,7 +63,7 @@ function QuestionTitle({ text }: { text: string }) {
       <h1
         ref={ref}
         title={expanded ? undefined : text}
-        className={`whitespace-pre-wrap break-words text-pretty text-[15px] font-medium leading-relaxed text-foreground ${expanded ? '' : 'line-clamp-2'}`}
+        className={`whitespace-pre-wrap break-words text-pretty text-lg font-semibold leading-snug tracking-tight text-foreground ${expanded ? '' : 'line-clamp-2'}`}
       >
         {text}
       </h1>
@@ -84,9 +84,9 @@ function QuestionTitle({ text }: { text: string }) {
 
 function Metric({ label, value, hint }: { label: string; value: string; hint?: ReactNode }) {
   return (
-    <div className="min-w-0 rounded-xl border border-border bg-card px-4 py-3">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 truncate font-heading text-xl font-semibold tabular-nums tracking-tight text-foreground">{value}</dd>
+    <div className="min-w-0 rounded-xl border border-border bg-card px-4 py-3 shadow-card">
+      <dt className="micro-label">{label}</dt>
+      <dd className="num mt-1 truncate text-xl font-medium text-foreground">{value}</dd>
       {hint && <dd className="mt-0.5 text-xs leading-4 text-muted-foreground">{hint}</dd>}
     </div>
   )
@@ -111,7 +111,7 @@ function ToolSummary({ tools }: { tools: ToolCall[] }) {
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-xs text-zinc-500">
+            <tr className="micro-label border-b border-border bg-muted/40 text-left">
               <th className="px-4 py-2 font-medium">工具</th>
               <th className="px-4 py-2 text-right font-medium">次数</th>
               <th className="px-4 py-2 text-right font-medium">总耗时</th>
@@ -123,7 +123,7 @@ function ToolSummary({ tools }: { tools: ToolCall[] }) {
             {rows.map(([name, row]) => {
               const mcp = parseMcpToolName(name)
               return (
-                <tr key={name} className="tabular-nums">
+                <tr key={name} className="tabular-nums transition-colors hover:bg-accent/50">
                   <td className="px-4 py-2 font-mono text-xs" title={name}>
                     {mcp ? (
                       <span className="inline-flex items-center gap-1.5">
@@ -141,7 +141,9 @@ function ToolSummary({ tools }: { tools: ToolCall[] }) {
                   <td className="px-4 py-2 text-right font-mono text-xs">{row.count}</td>
                   <td className="px-4 py-2 text-right font-mono text-xs">{formatDuration(row.seconds)}</td>
                   <td className="px-4 py-2 text-right font-mono text-xs">{formatDuration(row.seconds / row.count)}</td>
-                  <td className={`px-4 py-2 text-right font-mono text-xs ${row.failed ? 'text-red-600' : 'text-zinc-400'}`}>
+                  <td
+                    className={`px-4 py-2 text-right font-mono text-xs ${row.failed ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground/70'}`}
+                  >
                     {row.failed}
                   </td>
                 </tr>
@@ -255,7 +257,7 @@ export function TraceDetail({
         </nav>
       </TopBar>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
+        <div className="stagger mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
           <header className="space-y-2">
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <TraceStatusBadge status={data.status} />
@@ -263,7 +265,7 @@ export function TraceDetail({
               {data.budget_hit && <Badge tone="amber">触及 tokens 预算</Badge>}
               <span className="font-mono">{data.model || '未知模型'}</span>
               <span aria-hidden>·</span>
-              <span className="tabular-nums">{formatGenerated(data.generated_at)}</span>
+              <span className="num">{formatGenerated(data.generated_at)}</span>
             </div>
             <QuestionTitle text={data.question || '（无问题文本）'} />
             <span className="sr-only">状态：{status.label}</span>
@@ -335,7 +337,7 @@ export function TraceDetail({
                 )}
               </CardHeader>
               {view.approximate && view.spans.length > 0 && (
-                <p className="border-b border-zinc-100 px-4 py-2 text-xs text-zinc-500 dark:border-zinc-800">
+                <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
                   这一轮由旧版本记录，没有保存开始时间，时间轴按调用顺序首尾相接排列，仅供比较长短。
                 </p>
               )}
@@ -345,7 +347,7 @@ export function TraceDetail({
                 <div className="grid md:h-[min(80vh,52rem)] md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:grid-rows-[minmax(0,1fr)]">
                   {/* 固定高度 + 单行 minmax(0,1fr)：左右两栏各自在内部滚动。之前左栏 overflow-visible，
                     全部展开后内容超出被卡片 overflow-hidden 裁掉，滚动定位选中项时还会把整块内容顶上去 */}
-                  <div className="flex h-[45vh] min-h-0 min-w-0 flex-col border-b border-zinc-100 md:h-auto md:border-r md:border-b-0 dark:border-zinc-800">
+                  <div className="flex h-[45vh] min-h-0 min-w-0 flex-col border-b border-border md:h-auto md:border-r md:border-b-0">
                     <TraceTree
                       groups={groups}
                       total={view.total}
@@ -382,33 +384,33 @@ export function TraceDetail({
               <CardHeader title="输入与设置" />
               <dl className="space-y-2 px-4 py-3 text-sm">
                 <div>
-                  <dt className="text-xs text-zinc-500">日志</dt>
+                  <dt className="micro-label mb-0.5">日志</dt>
                   {data.logs.length ? (
                     data.logs.map((p) => (
-                      <dd key={p} className="truncate font-mono text-xs text-zinc-700 dark:text-zinc-300" title={p}>
-                        {baseName(p)} <span className="text-zinc-400">{p}</span>
+                      <dd key={p} className="truncate font-mono text-xs text-foreground/85" title={p}>
+                        {baseName(p)} <span className="text-muted-foreground">{p}</span>
                       </dd>
                     ))
                   ) : (
-                    <dd className="text-xs text-zinc-400">无</dd>
+                    <dd className="text-xs text-muted-foreground">无</dd>
                   )}
                 </div>
                 <div>
-                  <dt className="text-xs text-zinc-500">源码</dt>
+                  <dt className="micro-label mb-0.5">源码</dt>
                   {data.code.length ? (
                     data.code.map((p) => (
-                      <dd key={p} className="truncate font-mono text-xs text-zinc-700 dark:text-zinc-300" title={p}>
+                      <dd key={p} className="truncate font-mono text-xs text-foreground/85" title={p}>
                         {p}
                       </dd>
                     ))
                   ) : (
-                    <dd className="text-xs text-zinc-400">未提供</dd>
+                    <dd className="text-xs text-muted-foreground">未提供</dd>
                   )}
                 </div>
                 {settings.map(([key, value]) => (
                   <div key={key} className="flex justify-between gap-3">
-                    <dt className="text-xs text-zinc-500">{SETTING_LABELS[key]}</dt>
-                    <dd className="truncate font-mono text-xs text-zinc-700 dark:text-zinc-300">
+                    <dt className="text-xs text-muted-foreground">{SETTING_LABELS[key]}</dt>
+                    <dd className="truncate font-mono text-xs text-foreground/85">
                       {Array.isArray(value) ? value.join(', ') : String(value)}
                     </dd>
                   </div>

@@ -1,7 +1,8 @@
-import { useNavigate } from '@tanstack/react-router'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMediaQuery, useModal } from '../lib/hooks'
 import { hasMod, isEditable, PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
+import { CommandPalette, onOpenCommandPalette } from './CommandPalette'
 import { ConnectionBanner } from './ConnectionBanner'
 import { Presence } from './Presence'
 import { onOpenShortcuts, ShortcutsDialog } from './ShortcutsDialog'
@@ -20,33 +21,52 @@ function readCollapsed(): boolean | null {
   }
 }
 
+/** 换页时主区轻轻浮现；同一页里改查询参数（切面板、选步骤）不触发，首屏也不播 */
+function usePageTransition() {
+  const main = useRef<HTMLElement>(null)
+  const pathname = useRouterState({ select: (s) => s.resolvedLocation?.pathname })
+  const previous = useRef(pathname)
+  useLayoutEffect(() => {
+    const from = previous.current
+    previous.current = pathname
+    if (!from || from === pathname || !main.current?.animate) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    main.current.animate(
+      [
+        { opacity: 0, transform: 'translateY(6px)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+    )
+  }, [pathname])
+  return main
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const [stored, setStored] = useState(readCollapsed)
   // 768–1023px 时 256px 的侧边栏会把主区挤得很窄，默认收成图标栏
   const narrow = !useMediaQuery('(min-width: 1024px)')
   const collapsed = stored ?? narrow
-  const [searchNonce, setSearchNonce] = useState(0)
+  const [palette, setPalette] = useState(false)
   const [shortcuts, setShortcuts] = useState(false)
   /** 手动折叠 / 展开过才淡入，首屏不播 */
   const [toggled, setToggled] = useState(false)
   useEffect(() => onOpenShortcuts(() => setShortcuts(true)), [])
+  useEffect(() => onOpenCommandPalette(() => setPalette(true)), [])
+  const main = usePageTransition()
   const navigate = useNavigate()
-  const desktop = useMediaQuery('(min-width: 768px)')
-  const latest = useRef({ collapsed, desktop })
-  latest.current = { collapsed, desktop }
 
-  // 全局快捷键：⌘K 搜索会话、⌘⇧O 新建分析、/ 聚焦主输入框
+  // 全局快捷键：⌘K 搜索与跳转、⌘⇧O 新建分析、/ 聚焦主输入框
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing) return
       const key = event.key.toLowerCase()
       if (hasMod(event) && !event.shiftKey && !event.altKey && key === 'k') {
         event.preventDefault()
-        const { collapsed: isCollapsed, desktop: isDesktop } = latest.current
-        if (isDesktop && isCollapsed) toggleCollapsed(false)
-        if (!isDesktop) setOpen(true)
-        setSearchNonce((n) => n + 1)
+        // 已经有别的弹窗时不再叠一层；面板自己打开时再按一次就关掉
+        if (!document.querySelector('[data-presence="open"] [aria-modal="true"]')) setPalette(true)
+        else setPalette(false)
       } else if (hasMod(event) && event.shiftKey && !event.altKey && key === 'o') {
         event.preventDefault()
         setOpen(false)
@@ -91,11 +111,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         >
           {/* 里层宽度固定，只有外层在收放：内容不会被压扁，也不会先跳到中间再滑回来 */}
           <div key={collapsed ? 'rail' : 'full'} className={`h-full ${collapsed ? 'w-16' : 'w-64'} ${toggled ? 'animate-fade-in' : ''}`}>
-            {collapsed ? (
-              <SidebarRail onExpand={() => toggleCollapsed(false)} />
-            ) : (
-              <Sidebar onCollapse={() => toggleCollapsed(true)} focusSearch={searchNonce} />
-            )}
+            {collapsed ? <SidebarRail onExpand={() => toggleCollapsed(false)} /> : <Sidebar onCollapse={() => toggleCollapsed(true)} />}
           </div>
         </aside>
 
@@ -117,7 +133,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 onKeyDown={onDrawerKey}
                 className="absolute inset-y-0 left-0 w-72 max-w-[85%] animate-drawer-in shadow-xl outline-none motion-reduce:animate-none"
               >
-                <Sidebar onNavigate={closeNav} onClose={closeNav} focusSearch={searchNonce} />
+                <Sidebar onNavigate={closeNav} onClose={closeNav} />
               </aside>
             </div>
           )}
@@ -125,11 +141,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {/* 主区是一张浮在侧边栏底色上的纸面，桌面端带一圈留白和圆角 */}
         <div className="flex min-w-0 flex-1 flex-col md:py-2 md:pr-2">
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:rounded-2xl md:border md:border-border md:shadow-sm">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:rounded-2xl md:border md:border-border md:shadow-[inset_0_1px_0_var(--edge),0_1px_3px_hsl(var(--shade)/0.08)]">
             <ConnectionBanner />
-            <main className="min-h-0 flex-1">{children}</main>
+            <main ref={main} className="min-h-0 flex-1">
+              {children}
+            </main>
           </div>
         </div>
+        <Presence>{palette && <CommandPalette onClose={() => setPalette(false)} />}</Presence>
         <Presence>{shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}</Presence>
       </div>
     </ShellContext.Provider>

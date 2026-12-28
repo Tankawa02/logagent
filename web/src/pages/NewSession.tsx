@@ -1,10 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Activity, ArrowRight, ArrowUp, ChevronDown, GitCompare, Network, Settings2, TriangleAlert } from 'lucide-react'
+import {
+  Activity,
+  ArrowRight,
+  ArrowUpRight,
+  ChevronDown,
+  CornerDownLeft,
+  GitCompare,
+  Network,
+  Settings2,
+  TriangleAlert,
+} from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { isUnknownModel, ModelCombobox } from '../components/ModelCombobox'
 import { McpPicker } from '../components/McpPicker'
+import { SignalBand } from '../components/SignalBand'
 import { SourcePicker, type SourceValidity } from '../components/SourcePicker'
+import { StatusDot } from '../components/StatusDot'
 import { browserTimezone, FIELD, FIELD_OK, TimeField, TimePresets } from '../components/TimeField'
 import { TopBar } from '../components/TopBar'
 import { buttonClass, Collapse, ErrorBox, Spinner } from '../components/ui'
@@ -13,6 +25,7 @@ import { clearDraft, EMPTY_DRAFT, readDraft, writeDraft } from '../lib/draft'
 import { sessionMcpServers } from '../lib/format'
 import { setPendingQuestion } from '../lib/pending'
 import { PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
+import { trackSpotlight } from '../lib/spotlight'
 import { checkBound, checkRange, checkTimezone, type BoundCheck } from '../lib/time-input'
 import type { SessionSummary } from '../lib/types'
 
@@ -201,14 +214,34 @@ export function NewSession({ from }: { from?: string }) {
         <h1 className="sr-only">新建分析</h1>
         <span className="text-sm text-muted-foreground">新建分析</span>
       </TopBar>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-3xl px-4 pb-10 pt-5 sm:px-6 sm:pt-8">
-          <div className="text-center">
-            <h2 className="text-balance font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+        <div className="group/canvas relative isolate mx-auto max-w-3xl px-4 pb-12 pt-8 sm:px-6 sm:pt-12">
+          {/* 画布：点阵向四周淡出，光晕在输入框聚焦时稍亮 */}
+          <div
+            aria-hidden
+            className="dot-grid pointer-events-none absolute -inset-x-40 top-0 -z-10 h-[34rem] [mask-image:radial-gradient(ellipse_60%_65%_at_50%_35%,#000,transparent)]"
+          />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute -inset-x-32 -top-24 -z-10 h-[34rem] opacity-80 transition-opacity duration-700 group-has-[#question:focus]/canvas:opacity-100"
+          >
+            <div className="ambient-glow inset-0 animate-breathe" />
+          </div>
+
+          <div className="stagger text-center">
+            {meta.data && (
+              <p className="mx-auto mb-4 inline-flex h-7 items-center gap-2 rounded-full border border-border bg-card/80 px-3 text-xs text-muted-foreground shadow-card backdrop-blur-sm">
+                <StatusDot tone={canChat ? 'green' : 'amber'} live={canChat} />
+                <span className="font-medium text-foreground">{canChat ? '已就绪' : '只读'}</span>
+                <span className="h-3 w-px bg-border" aria-hidden />
+                <span className="num">v{meta.data.version}</span>
+              </p>
+            )}
+            <h2 className="text-balance font-heading text-3xl font-semibold tracking-tight text-foreground sm:text-[2.5rem] sm:leading-[1.15]">
               要排查什么问题？
             </h2>
-            <p className="mx-auto mt-2 max-w-2xl text-pretty text-sm leading-6 text-muted-foreground">
-              选好本地日志或勾选已接入的 MCP 数据源，再配上源码目录，用自然语言提问。agent 会自动取证并给出带引用的根因结论。
+            <p className="mx-auto mt-3 max-w-2xl text-balance text-[15px] leading-6 text-muted-foreground">
+              对照日志与源码定位报错、超时和连锁故障的根因，每条结论都能点回原文核对。
             </p>
           </div>
 
@@ -225,9 +258,10 @@ export function NewSession({ from }: { from?: string }) {
             </div>
           )}
 
+          <SignalBand className="mx-6 mt-5 h-12 sm:mx-10 sm:h-14" />
           <form
             onSubmit={onSubmit}
-            className="mt-6 rounded-2xl border border-border bg-card shadow-composer transition-colors focus-within:border-primary/40"
+            className="animate-rise rounded-2xl border border-input bg-card shadow-composer transition-[border-color,box-shadow] duration-300 [animation-delay:140ms] focus-within:border-primary/50 focus-within:shadow-composer-active focus-within:ring-4 focus-within:ring-primary/10 hover:border-primary/30"
           >
             <label htmlFor="question" className="sr-only">
               要排查的问题
@@ -241,10 +275,10 @@ export function NewSession({ from }: { from?: string }) {
               autoFocus
               {...{ [PRIMARY_INPUT_ATTR]: '' }}
               placeholder="描述你想排查的问题，例如：下单接口 14:00 之后大量 500，原因是什么？"
-              className="block w-full resize-none rounded-t-2xl bg-transparent px-4 pb-2 pt-4 text-[15px] leading-6 text-foreground outline-none placeholder:text-muted-foreground"
+              className="block w-full resize-none rounded-t-2xl bg-transparent px-5 pb-2 pt-5 text-base leading-7 text-foreground outline-none placeholder:text-muted-foreground"
             />
 
-            <div className="grid gap-5 border-t border-border px-4 py-4 md:grid-cols-2">
+            <div className="grid gap-5 border-t border-border px-5 py-4 md:grid-cols-2">
               <SourcePicker
                 kind="log"
                 values={logs}
@@ -375,12 +409,23 @@ export function NewSession({ from }: { from?: string }) {
                 <button
                   type="submit"
                   disabled={!ready}
-                  aria-label="开始分析"
                   aria-describedby={blocker ? 'start-blocker' : undefined}
-                  title={blocker ?? '开始分析'}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xs transition-[color,background-color,transform] duration-150 hover:bg-primary/90 active:scale-[0.96] motion-reduce:active:scale-100 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
+                  title={blocker ?? undefined}
+                  className={buttonClass(
+                    'primary',
+                    'md',
+                    'group rounded-full px-4 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none',
+                  )}
                 >
-                  {create.isPending ? <Spinner className="border-white/40 border-t-white" /> : <ArrowUp className="size-4" />}
+                  开始分析
+                  {create.isPending ? (
+                    <Spinner className="border-current/30 border-t-current" />
+                  ) : (
+                    <CornerDownLeft
+                      className="size-3.5 opacity-70 transition-transform duration-200 group-hover:translate-y-0.5"
+                      aria-hidden
+                    />
+                  )}
                 </button>
               </div>
             </div>
@@ -407,34 +452,41 @@ export function NewSession({ from }: { from?: string }) {
           )}
           <p className="mt-2 hidden text-center text-xs text-muted-foreground sm:block">Enter 开始分析 · Shift + Enter 换行</p>
 
-          {!question.trim() && (
-            <section aria-labelledby="try-asking" className="mt-7">
-              <h3 id="try-asking" className="mb-3 text-[13px] font-medium text-muted-foreground">
+          <Collapse open={!question.trim()} className="-mx-2">
+            <section aria-labelledby="try-asking" className="px-2 pb-3 pt-8">
+              <h3 id="try-asking" className="micro-label mb-3">
                 试试这样问
               </h3>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="stagger grid gap-3 sm:grid-cols-2">
                 {SUGGESTIONS.map(({ tag, text, icon: Icon }) => (
                   <button
                     key={text}
                     type="button"
+                    onPointerMove={trackSpotlight}
                     onClick={() => {
                       setQuestion(text)
                       document.getElementById('question')?.focus()
                     }}
-                    className="group flex items-start gap-3 rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-primary/40 hover:bg-brand-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="spotlight group flex items-start gap-3 rounded-xl border border-border bg-card p-4 text-left shadow-card transition-[border-color,box-shadow,translate] duration-200 hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-lift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:hover:translate-y-0"
                   >
                     <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors group-hover:bg-brand-soft group-hover:text-brand-strong">
                       <Icon className="size-4" aria-hidden />
                     </span>
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium text-foreground">{tag}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-2 text-sm font-medium text-foreground">
+                        {tag}
+                        <ArrowUpRight
+                          className="size-3.5 -translate-x-1 translate-y-1 text-brand-strong opacity-0 transition-[opacity,translate] duration-200 group-hover:translate-x-0 group-hover:translate-y-0 group-hover:opacity-100"
+                          aria-hidden
+                        />
+                      </span>
                       <span className="mt-0.5 block text-[13px] leading-5 text-muted-foreground">{text}</span>
                     </span>
                   </button>
                 ))}
               </div>
             </section>
-          )}
+          </Collapse>
         </div>
       </div>
     </div>
