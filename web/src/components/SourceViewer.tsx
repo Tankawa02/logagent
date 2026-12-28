@@ -509,7 +509,7 @@ function LoadMore({ onClick, label }: { onClick: () => void; label: string }) {
     <button
       type="button"
       onClick={onClick}
-      className="block w-full border-y border-dashed border-zinc-200 py-1 text-center text-xs text-zinc-500 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800"
+      className="block w-full border-y border-dashed border-zinc-200 py-1 text-center text-xs text-muted-foreground hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800"
     >
       {label}
     </button>

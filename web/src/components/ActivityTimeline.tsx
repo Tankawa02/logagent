@@ -120,7 +120,7 @@ export const ActivityTimeline = memo(function ActivityTimeline({
           <span className={running ? 'text-shimmer' : 'font-medium'}>{headline}</span>
         </span>
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-          {tools.length} 步{failed > 0 && <span className="text-red-500"> · {failed} 失败</span>}
+          {tools.length} 步{failed > 0 && <span className="text-red-600 dark:text-red-400"> · {failed} 失败</span>}
         </span>
         <ChevronDown
           className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
@@ -168,7 +168,7 @@ function Step({ tool, last }: { tool: ToolActivity; last: boolean }) {
     state === 'running'
       ? 'border-brand-200 bg-brand-50 text-brand-600 dark:border-brand-900 dark:bg-brand-950/60 dark:text-brand-300'
       : state === 'failed'
-        ? 'border-red-200 bg-red-50 text-red-500 dark:border-red-900 dark:bg-red-950/50'
+        ? 'border-red-200 bg-red-50 text-red-600 dark:border-red-900 dark:bg-red-950/50 dark:text-red-400'
         : mcp
           ? 'border-brand-200/80 bg-brand-soft text-brand-strong dark:border-brand-800/80'
           : 'border-zinc-200 bg-zinc-50 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400'
@@ -197,7 +197,9 @@ function Step({ tool, last }: { tool: ToolActivity; last: boolean }) {
             {tool.note}
           </p>
         )}
-        <div className={`flex min-w-0 items-center gap-1.5 text-xs leading-5 ${tool.note ? 'mt-0.5 text-zinc-400' : 'text-zinc-500'}`}>
+        <div
+          className={`flex min-w-0 items-center gap-1.5 text-xs leading-5 ${tool.note ? 'mt-0.5 text-zinc-400' : 'text-muted-foreground'}`}
+        >
           {mcp ? (
             <span className="inline-flex shrink-0 items-center gap-1">
               <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-brand-strong">MCP</span>
@@ -217,7 +219,7 @@ function Step({ tool, last }: { tool: ToolActivity; last: boolean }) {
             </code>
           )}
           {tool.summary && (
-            <span className={`min-w-0 truncate ${tool.failed ? 'text-red-500' : ''}`} title={tool.summary}>
+            <span className={`min-w-0 truncate ${tool.failed ? 'text-red-600 dark:text-red-400' : ''}`} title={tool.summary}>
               {tool.summary}
             </span>
           )}

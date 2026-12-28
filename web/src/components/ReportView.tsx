@@ -195,7 +195,7 @@ export function ReportView({
           <ol className="space-y-1 text-xs">
             {payload.tool_calls.map((tool, i) => (
               <li key={i} className="flex gap-2">
-                <span className={`font-mono ${tool.failed ? 'text-red-600' : 'text-zinc-500'}`}>
+                <span className={`font-mono ${tool.failed ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'}`}>
                   {tool.subagent ? `  ↳ ${tool.name}` : tool.name}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-zinc-700 dark:text-zinc-300" title={tool.summary}>
@@ -558,7 +558,7 @@ function EvidenceCard({
           type="button"
           onClick={() => void copy(evidence.excerpt)}
           aria-label="复制摘录"
-          className="absolute right-1.5 top-1.5 flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[11px] text-zinc-500 opacity-0 shadow-xs ring-1 ring-inset ring-zinc-200 transition-opacity hover:text-zinc-900 focus-visible:opacity-100 group-hover/excerpt:opacity-100 dark:bg-zinc-900/90 dark:ring-zinc-700 dark:hover:text-zinc-100 [@media(hover:none)]:opacity-100"
+          className="absolute right-1.5 top-1.5 flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[11px] text-muted-foreground opacity-0 shadow-xs ring-1 ring-inset ring-zinc-200 transition-opacity hover:text-zinc-900 focus-visible:opacity-100 group-hover/excerpt:opacity-100 dark:bg-zinc-900/90 dark:ring-zinc-700 dark:hover:text-zinc-100 [@media(hover:none)]:opacity-100"
         >
           {state === 'copied' ? <Check className="h-3 w-3" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}
           {state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : '复制'}
@@ -602,7 +602,7 @@ function SimilarCases({ cases }: { cases: SimilarCase[] }) {
               </Link>
               {c.confirmed && <Badge tone="green">已确认</Badge>}
               {c.correction && <Badge tone="amber">有纠正</Badge>}
-              <span className="text-xs text-zinc-500">{c.matched.slice(0, 2).join(' · ')}</span>
+              <span className="text-xs text-muted-foreground">{c.matched.slice(0, 2).join(' · ')}</span>
             </div>
             <p className={`text-xs text-zinc-600 dark:text-zinc-400 ${PROSE}`}>{c.correction ? `纠正：${c.correction}` : c.conclusion}</p>
           </li>

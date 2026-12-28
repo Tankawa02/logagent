@@ -610,11 +610,15 @@ pre,
   }
 }
 
-/* 时间线柱子切换「全部 / 只看错误」时高度平滑变化 */
-.bar-morph rect {
-  transition:
-    y 360ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    height 360ms cubic-bezier(0.2, 0.8, 0.2, 1);
+/*
+ * 图表里的实色柱子叠一层向卡片底色过渡的渐变：数值端清楚，另一端收下去，不会是一整条荧光色。
+ * 颜色仍由 bg-* 决定，图例和柱子用同一个类名。
+ */
+@utility soft-y {
+  background-image: linear-gradient(to top, color-mix(in oklab, var(--card) 38%, transparent), transparent 85%);
+}
+@utility soft-x {
+  background-image: linear-gradient(to left, transparent 15%, color-mix(in oklab, var(--card) 45%, transparent));
 }
 
 /* 报告正文（react-markdown 输出）的排版：阅读型字号与行高 */

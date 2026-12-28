@@ -352,13 +352,21 @@ function GateTable({
   )
 }
 
+/** 事件图标的配色：低透明度底 + 细描边，和状态徽章同一套 */
+const TONE = {
+  good: 'bg-emerald-500/10 text-emerald-700 ring-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300',
+  warn: 'bg-amber-500/10 text-amber-800 ring-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300',
+  brand: 'bg-brand-soft text-brand-strong ring-primary/25',
+  muted: 'bg-muted text-muted-foreground ring-border',
+} as const
+
 function eventHeadline(event: ExperienceEvent, run: ExperienceRun | undefined): { icon: ReactNode; text: ReactNode; tone: string } {
   const origin = run ? sourceLabel(run) : null
   switch (event.kind) {
     case 'created':
       return {
         icon: event.detail.origin === 'eval' ? <FlaskConical className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />,
-        tone: 'bg-brand-600 text-white',
+        tone: TONE.brand,
         text:
           event.detail.origin === 'manual' ? (
             '手动添加'
@@ -372,7 +380,7 @@ function eventHeadline(event: ExperienceEvent, run: ExperienceRun | undefined): 
     case 'merged':
       return {
         icon: <GitMerge className="h-3.5 w-3.5" />,
-        tone: 'bg-muted-foreground/20 text-foreground/80',
+        tone: TONE.muted,
         text: (
           <>
             另一次复盘提炼出相似经验，已合并{event.detail.counted_helpful ? '并记一张有用票' : ''}
@@ -383,7 +391,7 @@ function eventHeadline(event: ExperienceEvent, run: ExperienceRun | undefined): 
     case 'confirmed':
       return {
         icon: <CircleCheck className="h-3.5 w-3.5" />,
-        tone: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300',
+        tone: TONE.good,
         text: (
           <>
             另一次排查印证了这条经验{event.detail.counted_helpful ? '，记一张有用票' : ''}
@@ -395,7 +403,7 @@ function eventHeadline(event: ExperienceEvent, run: ExperienceRun | undefined): 
     case 'harmful':
       return {
         icon: event.kind === 'helpful' ? <ThumbsUp className="h-3.5 w-3.5" /> : <ThumbsDown className="h-3.5 w-3.5" />,
-        tone: event.kind === 'helpful' ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white',
+        tone: event.kind === 'helpful' ? TONE.good : TONE.warn,
         text: (
           <>
             被注入后复盘标为{event.kind === 'helpful' ? '有用' : '有害'}
@@ -406,7 +414,7 @@ function eventHeadline(event: ExperienceEvent, run: ExperienceRun | undefined): 
     case 'status':
       return {
         icon: event.detail.to === 'active' ? <CircleCheck className="h-3.5 w-3.5" /> : <CircleSlash className="h-3.5 w-3.5" />,
-        tone: event.detail.to === 'active' ? 'bg-emerald-600 text-white' : 'bg-muted-foreground/50 text-white',
+        tone: event.detail.to === 'active' ? TONE.good : TONE.muted,
         text: (
           <span className="inline-flex flex-wrap items-center gap-1">
             {STATUS_LABEL[event.detail.from]}
@@ -422,7 +430,7 @@ function eventHeadline(event: ExperienceEvent, run: ExperienceRun | undefined): 
     case 'consolidated':
       return {
         icon: <GitMerge className="h-3.5 w-3.5" />,
-        tone: 'bg-brand-600 text-white',
+        tone: TONE.brand,
         text: (
           <>
             精简：合并了 {event.detail.absorbed.map((a) => `E${a.id}`).join('、')}
@@ -433,7 +441,7 @@ function eventHeadline(event: ExperienceEvent, run: ExperienceRun | undefined): 
     case 'gate':
       return {
         icon: <FlaskConical className="h-3.5 w-3.5" />,
-        tone: event.detail.accepted ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white',
+        tone: event.detail.accepted ? TONE.good : TONE.warn,
         text: (
           <>
             离线门控{event.detail.dry_run ? '（试运行）' : ''}：{event.detail.accepted ? '通过' : '未通过'}
@@ -447,7 +455,7 @@ function eventHeadline(event: ExperienceEvent, run: ExperienceRun | undefined): 
     case 'edited':
       return {
         icon: <Pencil className="h-3.5 w-3.5" />,
-        tone: 'bg-muted-foreground/20 text-foreground/80',
+        tone: TONE.muted,
         text: '人工编辑',
       }
   }
@@ -571,10 +579,11 @@ export function ExperienceHistory({ entry }: { entry: ExperienceItem }) {
         return (
           <li key={event.id} className="relative flex gap-3">
             <span
-              className={`relative z-10 mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${head.tone}`}
+              // 底下垫一层卡片色：图标底是半透明的，否则会透出后面的竖线
+              className="relative z-10 mt-0.5 size-6 shrink-0 rounded-full bg-card"
               aria-hidden
             >
-              {head.icon}
+              <span className={`flex size-full items-center justify-center rounded-full ring-1 ring-inset ${head.tone}`}>{head.icon}</span>
             </span>
             <div className="min-w-0 flex-1 space-y-2">
               <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm font-medium text-foreground">

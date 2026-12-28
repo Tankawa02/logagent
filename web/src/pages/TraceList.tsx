@@ -186,7 +186,7 @@ function ToolRanking({ items }: { items: TraceItem[] }) {
                 </span>
                 <span className="h-1.5 min-w-0 flex-1 rounded-full bg-muted" aria-hidden>
                   <span
-                    className={`block h-full origin-left animate-grow-x rounded-full ${mcp ? 'bg-sky-500' : 'bg-amber-500'}`}
+                    className={`soft-x block h-full origin-left animate-grow-x rounded-full ${mcp ? 'bg-sky-500' : 'bg-amber-500'}`}
                     style={{ width: `${(count / max) * 100}%` }}
                   />
                 </span>
@@ -246,7 +246,7 @@ function ModelBreakdown({ items }: { items: TraceItem[] }) {
               </div>
               <div className="mt-1.5 h-1.5 rounded-full bg-muted" aria-hidden>
                 <div
-                  className="h-full origin-left animate-grow-x rounded-full bg-primary"
+                  className="soft-x h-full origin-left animate-grow-x rounded-full bg-primary"
                   style={{ width: `${(row.turns / max) * 100}%` }}
                 />
               </div>
@@ -353,7 +353,7 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
                       <span className="h-1.5 w-12 shrink-0 rounded-full bg-muted" aria-hidden>
                         {item.elapsed_seconds != null && (
                           <span
-                            className={`block h-full origin-left animate-grow-x rounded-full ${bar}`}
+                            className={`soft-x block h-full origin-left animate-grow-x rounded-full ${bar}`}
                             style={{ width: `${Math.max(4, (item.elapsed_seconds / maxSeconds) * 100)}%` }}
                           />
                         )}

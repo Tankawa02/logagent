@@ -201,7 +201,7 @@ function NewSkillForm({
             aria-describedby="skill-name-hint"
             className={`${FIELD} font-mono`}
           />
-          <p id="skill-name-hint" className={`text-xs ${name && !validName ? 'text-red-600' : 'text-zinc-400'}`}>
+          <p id="skill-name-hint" className={`text-xs ${name && !validName ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'}`}>
             小写字母、数字和单个连字符，同时作为目录名
           </p>
         </div>
@@ -296,7 +296,7 @@ function SkillEditor({
                 role="tab"
                 aria-selected={tab === key}
                 onClick={() => setTab(key)}
-                className={`rounded px-2 py-1 ${tab === key ? 'bg-white font-medium text-zinc-900 shadow-xs dark:bg-zinc-950 dark:text-zinc-100' : 'text-zinc-500'}`}
+                className={`rounded px-2 py-1 ${tab === key ? 'bg-white font-medium text-zinc-900 shadow-xs dark:bg-zinc-700 dark:text-zinc-100' : 'text-zinc-500'}`}
               >
                 {key === 'edit' ? '编辑' : '预览'}
               </button>

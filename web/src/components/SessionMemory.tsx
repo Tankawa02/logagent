@@ -65,7 +65,7 @@ export function MemoryStatus({ memory }: { memory: SessionMemory }) {
         >
           <div className="border-b border-zinc-100 px-3 py-2 dark:border-zinc-800">
             <p className="text-xs font-medium text-zinc-800 dark:text-zinc-100">{off ? '长期记忆已关闭' : '每轮分析都会带上这些记忆'}</p>
-            <p className="mt-0.5 text-xs text-zinc-500">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               {off
                 ? '在配置文件里把 memory 设为 suggest 或 explicit 后重启服务即可开启。'
                 : `范围：全局 + ${memory.project_label}。与本次证据冲突时以证据为准。`}
@@ -74,7 +74,7 @@ export function MemoryStatus({ memory }: { memory: SessionMemory }) {
           {!off && (
             <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto dark:divide-zinc-800">
               {count === 0 && skipped === 0 && (
-                <li className="px-3 py-3 text-xs text-zinc-500">
+                <li className="px-3 py-3 text-xs text-muted-foreground">
                   还没有保存的记忆。在对话里说「记住……」，或纠正 agent 的理解，它会提议保存。
                 </li>
               )}
@@ -82,7 +82,7 @@ export function MemoryStatus({ memory }: { memory: SessionMemory }) {
                 <MemoryLine key={m.id} memory={m} />
               ))}
               {skipped > 0 && (
-                <li className="bg-zinc-50 px-3 py-2 text-xs text-zinc-500 dark:bg-zinc-950/40">
+                <li className="bg-zinc-50 px-3 py-2 text-xs text-muted-foreground dark:bg-zinc-950/40">
                   以下 {skipped} 条超出篇幅上限，本轮没有带上。可以在记忆管理里合并或删除不常用的条目。
                 </li>
               )}

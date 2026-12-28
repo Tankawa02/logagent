@@ -136,12 +136,12 @@ function TreeRow({ span, grid, depth, total, selected, focusable, expanded, chil
               )}
             </span>
             {incomplete && (
-              <span className="shrink-0 rounded bg-amber-100 px-1.5 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+              <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
                 未完成
               </span>
             )}
             {failed && (
-              <span className="shrink-0 rounded bg-red-100 px-1.5 text-xs font-medium text-red-700 dark:bg-red-500/15 dark:text-red-300">
+              <span className="shrink-0 rounded border border-rose-500/30 bg-rose-500/10 px-1.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
                 失败
               </span>
             )}
@@ -157,7 +157,7 @@ function TreeRow({ span, grid, depth, total, selected, focusable, expanded, chil
               <span key={pos} className="absolute -inset-y-[13px] w-px bg-border" style={{ left: `${pos}%` }} />
             ))}
             <span
-              className={`absolute inset-y-0 origin-left animate-grow-x rounded-[3px] ${meta.bar} ${incomplete ? 'opacity-40' : selected ? '' : 'opacity-85'}`}
+              className={`absolute inset-y-0 soft-x origin-left animate-grow-x rounded-[3px] ${meta.bar} ${incomplete ? 'opacity-40' : selected ? '' : 'opacity-85'}`}
               // 按各自开始的时刻依次长出来，像把这一轮快放一遍
               style={{ left: `${left}%`, width: `${width}%`, animationDelay: `${Math.round(left * 5)}ms` }}
             />

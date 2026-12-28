@@ -7,6 +7,8 @@ import {
   parseMcpToolName,
   parseTimestamp,
   sessionMcpServers,
+  shortRange,
+  shortStamp,
   visibleReport,
 } from './format'
 import { discardPendingQuestion, holdPendingQuestion, setPendingQuestion, takePendingQuestion } from './pending'
@@ -122,5 +124,14 @@ describe('distinctNames', () => {
   it('keeps adding parents until paths differ, including Windows paths', () => {
     expect(distinctNames(['/a/x/logs/app.log', '/a/y/logs/app.log'])).toEqual(['x/logs/app.log', 'y/logs/app.log'])
     expect(distinctNames(['C:\\one\\app.log', 'C:\\two\\app.log'])).toEqual(['one/app.log', 'two/app.log'])
+  })
+})
+
+describe('shortStamp / shortRange', () => {
+  it('drops seconds for minute-or-longer buckets and adds the date only when asked', () => {
+    expect(shortStamp('2026-06-09T14:08:00', 120, false)).toBe('14:08')
+    expect(shortStamp('2026-06-09T14:08:05', 5, false)).toBe('14:08:05')
+    expect(shortRange('2026-06-11T16:00:00', '2026-06-11T18:00:00', 7200, true)).toBe('06-11 16:00 ~ 18:00')
+    expect(shortRange('2026-06-11T23:00:00', '2026-06-12T01:00:00', 7200, true)).toBe('06-11 23:00 ~ 06-12 01:00')
   })
 })

@@ -53,8 +53,8 @@ export function LatencyStrip({ items }: { items: TraceItem[] }) {
             className="flex h-full flex-1 cursor-pointer items-end justify-center px-px"
           >
             <span
-              className={`w-full max-w-2.5 origin-bottom animate-grow-y rounded-full transition-opacity duration-150 ${STATUS_BAR[bar.status] ?? STATUS_BAR.ok} ${
-                hover === null ? 'opacity-70' : hover === i ? 'opacity-100' : 'opacity-30'
+              className={`soft-y w-full max-w-2.5 origin-bottom animate-grow-y rounded-t-[2px] transition-opacity duration-150 ${STATUS_BAR[bar.status] ?? STATUS_BAR.ok} ${
+                hover === null ? 'opacity-80' : hover === i ? 'opacity-100' : 'opacity-35'
               }`}
               style={{ height: `${Math.max(5, (bar.elapsed_seconds / max) * 100)}%`, animationDelay: `${Math.min(i * 12, 400)}ms` }}
             />

@@ -1,15 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
 import { BarChart3, MessageSquarePlus, PlugZap, SlidersHorizontal, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, scopeKey, type Scope } from '../lib/api'
-import { baseName, formatRange, formatWidth, stampParts } from '../lib/format'
+import { baseName, formatRange, formatWidth, shortRange, shortStamp } from '../lib/format'
 import { bucketAt } from '../lib/time-jump'
 import type { Bucket, SourceTarget, Timeline } from '../lib/types'
 import { Select } from './Select'
-import { TimelineChart } from './Timeline'
+import { SegmentThumb } from './SegmentThumb'
+import { spansDays, TimelineChart, type TimelineMode } from './Timeline'
 import { Badge, Button, Empty, ErrorBox, Spinner } from './ui'
 
 const BUCKET_CHOICES = [60, 120, 240]
+const SPIKE_CHIPS = 8
+/** 面板比这窄时默认用少一档的格子：柱子不会细成条形码，精度仍可手动调 */
+const NARROW_PANE = 640
 
 export function spikeQuestion(bucket: Bucket, data: Timeline): string {
   const range = formatRange(bucket.start, bucket.end, data.time_only)
@@ -54,9 +58,16 @@ export function TimelinePane({
   onAsk: (question: string) => void
   onEditSources?: () => void
 }) {
-  const [buckets, setBuckets] = useState(120)
+  const root = useRef<HTMLDivElement>(null)
+  /** 量到面板宽度之前是 null，先不请求，免得白取一次 */
+  const [buckets, setBuckets] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    setBuckets(root.current && root.current.clientWidth < NARROW_PANE ? 60 : 120)
+  }, [])
   /** undefined：还没手动选过，跟随回答里点的时间点或错误最多的时段；null：用户关掉了详情 */
   const [picked, setPicked] = useState<number | null | undefined>(undefined)
+  const [mode, setMode] = useState<TimelineMode>('all')
+  const [hover, setHover] = useState<number | null>(null)
   const [pickedFor, setPickedFor] = useState(at)
   if (pickedFor !== at) {
     setPickedFor(at)
@@ -64,7 +75,8 @@ export function TimelinePane({
   }
   const timeline = useQuery({
     queryKey: [...scopeKey(scope), 'timeline', buckets],
-    queryFn: () => api.timeline(scope, buckets),
+    queryFn: () => api.timeline(scope, buckets!),
+    enabled: buckets !== null,
     staleTime: 60_000,
   })
   const data = timeline.data
@@ -76,7 +88,7 @@ export function TimelinePane({
   const hasBuckets = Boolean(data && data.buckets.length > 0)
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div ref={root} className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
         {data && (
           <span className="text-xs tabular-nums text-muted-foreground">
@@ -86,15 +98,35 @@ export function TimelinePane({
         {timeline.isFetching && <Spinner />}
         {!noFiles && (
           <div className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
+            {hasBuckets && (
+              <div role="group" aria-label="时间线显示模式" className="relative mr-1.5 inline-flex rounded-lg bg-muted p-0.5">
+                <SegmentThumb active={mode} />
+                {(['all', 'errors'] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    data-segment={value}
+                    aria-pressed={mode === value}
+                    onClick={() => setMode(value)}
+                    className={`relative rounded-md px-2 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      mode === value ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {value === 'all' ? '全部日志' : '只看错误'}
+                  </button>
+                ))}
+              </div>
+            )}
             <label htmlFor="timeline-buckets">精度</label>
             <Select
               id="timeline-buckets"
               size="sm"
               align="right"
-              value={String(buckets)}
+              value={String(buckets ?? 120)}
               onChange={(v) => {
                 setBuckets(Number(v))
                 setSelected(null)
+                setHover(null)
               }}
               options={BUCKET_CHOICES.map((n) => ({ value: String(n), label: `约 ${n} 格` }))}
             />
@@ -133,28 +165,36 @@ export function TimelinePane({
         {data && !noFiles && (
           <>
             {!!data.spikes.length && (
-              <div className="flex flex-wrap items-center gap-1 px-4 pt-3">
-                <span className="text-xs text-zinc-500">错误尖峰：</span>
-                {data.spikes.slice(0, 8).map((i) => {
+              <div className="flex flex-wrap items-center gap-1.5 px-4 pt-3">
+                <span className="micro-label mr-0.5">错误尖峰</span>
+                {data.spikes.slice(0, SPIKE_CHIPS).map((i) => {
                   const b = data.buckets[i]
                   return (
                     <button
                       key={i}
                       type="button"
+                      aria-pressed={selected === i}
+                      aria-label={`${formatRange(b.start, b.end, data.time_only)}，${b.error} 条错误`}
                       onClick={() => setSelected(i)}
-                      className={`rounded-md px-1.5 py-0.5 text-xs ring-1 ring-inset transition-colors ${
+                      onMouseEnter={() => setHover(i)}
+                      onMouseLeave={() => setHover(null)}
+                      className={`num inline-flex h-6 items-center gap-1.5 rounded-md border px-1.5 text-[11px] transition-[background-color,box-shadow,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                         selected === i
-                          ? 'bg-red-600 text-white ring-red-600'
-                          : 'bg-red-50 text-red-700 ring-red-200 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 dark:ring-red-900'
+                          ? 'border-rose-500/40 bg-rose-500/20 text-rose-800 ring-1 ring-rose-400/60 dark:bg-rose-500/25 dark:text-rose-200'
+                          : 'border-rose-500/25 bg-rose-500/8 text-rose-700 hover:bg-rose-500/15 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/20'
                       }`}
                     >
-                      {stampParts(b.start).time} · {b.error}
+                      {shortStamp(b.start, data.bucket_seconds, spansDays(data))}
+                      <span className="opacity-70">×{b.error}</span>
                     </button>
                   )
                 })}
+                {data.spikes.length > SPIKE_CHIPS && (
+                  <span className="text-[11px] text-muted-foreground">还有 {data.spikes.length - SPIKE_CHIPS} 处，见图上标记</span>
+                )}
               </div>
             )}
-            <TimelineChart data={data} selected={selected} onSelect={setSelected} />
+            <TimelineChart data={data} mode={mode} selected={selected} hover={hover} onHover={setHover} onSelect={setSelected} />
             {data.files.some((f) => f.error) && (
               <div className="space-y-2 px-4 pb-3">
                 {data.files
@@ -201,58 +241,72 @@ function BucketDetail({
 }) {
   const firstError = bucket.first_error[0]
   const first = bucket.first[0]
+  const jump = firstError ?? first
+  const range = formatRange(bucket.start, bucket.end, data.time_only)
   return (
-    <div className="space-y-3 border-t border-border px-4 py-3">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="font-medium tabular-nums">{formatRange(bucket.start, bucket.end, data.time_only)}</span>
+    <section
+      aria-label="所选时段"
+      className="@container mx-4 mb-4 animate-fade-in overflow-hidden rounded-xl border border-border/60 bg-card shadow-card"
+    >
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border/60 bg-muted/40 py-1.5 pl-3 pr-1.5">
+        <span className="num text-xs font-medium text-foreground" title={range}>
+          {shortRange(bucket.start, bucket.end, data.bucket_seconds, spansDays(data))}
+        </span>
         {bucket.spike && (
           <Badge dot tone="red">
             错误尖峰
           </Badge>
         )}
-        <span className="text-xs tabular-nums text-muted-foreground">
-          ERROR {bucket.error} · WARN {bucket.warn} · 共 {bucket.total}
-        </span>
-        <Button variant="ghost" size="icon-sm" className="ml-auto text-muted-foreground" onClick={onClose} aria-label="关闭时段详情">
-          <X className="h-4 w-4" />
-        </Button>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {firstError ? (
-          <Button onClick={() => onOpen({ source: firstError.source, start: firstError.line, end: firstError.line })}>
-            跳到第一条错误
+        <div className="ml-auto flex items-center gap-1.5">
+          {jump && (
+            <Button
+              className="h-7 bg-transparent px-2.5 text-xs shadow-none"
+              onClick={() => onOpen({ source: jump.source, start: jump.line, end: jump.line })}
+            >
+              {firstError ? '跳到第一条错误' : '跳到该时段日志'}
+            </Button>
+          )}
+          {canAsk && bucket.error > 0 && (
+            <Button
+              variant="primary"
+              className="h-7 px-2.5 text-xs transition-[background-color,box-shadow,transform] hover:shadow-lift"
+              onClick={onAsk}
+            >
+              <MessageSquarePlus className="hidden size-3.5 @lg:block" aria-hidden />
+              追问这个时段
+            </Button>
+          )}
+          <Button variant="ghost" size="icon-xs" className="text-muted-foreground" onClick={onClose} aria-label="关闭时段详情">
+            <X className="size-3.5" />
           </Button>
-        ) : (
-          first && <Button onClick={() => onOpen({ source: first.source, start: first.line, end: first.line })}>跳到该时段日志</Button>
-        )}
-        {canAsk && bucket.error > 0 && (
-          <Button variant="primary" onClick={onAsk}>
-            <MessageSquarePlus className="h-4 w-4" aria-hidden />
-            追问这个时段
-          </Button>
-        )}
-      </div>
+        </div>
+      </header>
+      <p className="num flex items-center gap-4 border-b border-border/40 px-3 py-1.5 text-[11px] text-muted-foreground">
+        <span className={bucket.error ? 'text-rose-700 dark:text-rose-300' : ''}>ERROR {bucket.error}</span>
+        <span className={bucket.warn ? 'text-amber-700 dark:text-amber-300' : ''}>WARN {bucket.warn}</span>
+        <span>共 {bucket.total}</span>
+      </p>
       {bucket.top.length > 0 && (
-        <ul className="space-y-1">
+        <ul className="divide-y divide-border/40">
           {bucket.top.map((t) => (
-            <li key={t.signature} className="flex items-center gap-2 text-xs">
-              <span className="w-10 shrink-0 text-right font-semibold tabular-nums text-red-600 dark:text-red-400">×{t.count}</span>
+            <li key={t.signature}>
               <button
                 type="button"
                 onClick={() => onOpen({ source: t.source, start: t.line, end: t.line })}
-                className="min-w-0 flex-1 truncate text-left font-mono text-foreground/85 hover:text-brand-strong hover:underline"
-                title="查看首次出现的原文"
+                title={`查看首次出现的原文\n${t.signature}`}
+                className="num group flex w-full items-center gap-3 px-3 py-1.5 text-left text-xs leading-5 transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
-                {t.signature}
+                <span className="w-9 shrink-0 text-right text-rose-700 dark:text-rose-300">×{t.count}</span>
+                <span className="min-w-0 flex-1 truncate text-foreground/85 group-hover:text-foreground">{t.signature}</span>
+                <span className="shrink-0 text-[11px] text-muted-foreground group-hover:text-brand-strong">
+                  {baseName(t.source)}:{t.line}
+                </span>
               </button>
-              <span className="shrink-0 font-mono text-zinc-400">
-                {baseName(t.source)}:{t.line}
-              </span>
             </li>
           ))}
         </ul>
       )}
-      {bucket.error === 0 && <p className="text-xs text-zinc-500">该时段没有 ERROR / FATAL 日志。</p>}
-    </div>
+      {bucket.error === 0 && <p className="px-3 py-2.5 text-xs text-muted-foreground">该时段没有 ERROR / FATAL 日志。</p>}
+    </section>
   )
 }
