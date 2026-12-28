@@ -155,7 +155,7 @@ export function Workspace({
     if (!panel) slidesIn.current = true
   }, [panel])
   const main = useRef<HTMLDivElement>(null)
-  useGlide(main, row, aside, !!panel, !overlayPanel && !expanded)
+  useGlide(main, row, aside, !!panel, !overlayPanel && !expanded, canChat ? CHAT_COLUMN : REPORT_COLUMN)
 
   // 大屏上焦点不在面板里时 Esc 也能关掉侧栏；有菜单 / 弹窗 / 下拉打开时交给它们自己处理
   useEffect(() => {
@@ -465,11 +465,12 @@ function EvidenceNav({
 
 /** 面板滑入 / 滑出的时长，与 styles.css 的 --animate-panel-in / out 一致 */
 const PANEL_MS = 240
-/** 对话列的最大宽度（max-w-3xl），居中显示 */
-const COLUMN = 768
+/** 主区居中列的最大宽度：对话是 max-w-3xl，只读视图里的报告是 max-w-4xl */
+const CHAT_COLUMN = 768
+const REPORT_COLUMN = 896
 
 /**
- * 开关右侧面板时，对话列要从居中挪到左边（或反过来）。布局一次到位，只用 transform 把它从原来的
+ * 开关右侧面板时，主区的居中列要从居中挪到左边（或反过来）。布局一次到位，只用 transform 把它从原来的
  * 左边缘滑到新位置：不逐帧改宽度，长对话也不会每帧重排。
  */
 function useGlide(
@@ -478,6 +479,7 @@ function useGlide(
   aside: RefObject<HTMLElement | null>,
   open: boolean,
   enabled: boolean,
+  column: number,
 ) {
   const previous = useRef(open)
   useLayoutEffect(() => {
@@ -485,7 +487,7 @@ function useGlide(
     previous.current = open
     if (!enabled || !main.current || !row.current || !aside.current) return
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const left = (width: number) => Math.max(0, (width - COLUMN) / 2)
+    const left = (width: number) => Math.max(0, (width - column) / 2)
     const full = left(row.current.offsetWidth)
     const narrow = left(row.current.offsetWidth - aside.current.offsetWidth)
     const from = open ? full - narrow : narrow - full
@@ -494,7 +496,7 @@ function useGlide(
       duration: PANEL_MS,
       easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
     })
-  }, [main, row, aside, open, enabled])
+  }, [main, row, aside, open, enabled, column])
 }
 
 const PANEL_MIN = 320
