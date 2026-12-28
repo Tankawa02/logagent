@@ -575,7 +575,8 @@ pre,
 }
 
 /*
- * 首页的日志信号带：一个窄窗口从左扫到右，窗口里的亮柱子反向移动、看起来停在原地。
+ * 首页的日志信号带：窄窗口从左扫到右，窗口里的亮柱子反向移动、看起来停在原地。
+ * 匀速 + 两道错开半个周期：一道在边缘外时另一道正在中间，画面不会有静止的空档。
  * 两层都只动 transform，由合成器完成，常驻播放也不触发重绘。
  */
 @keyframes scan-window {
@@ -594,19 +595,42 @@ pre,
     transform: translateX(-100%);
   }
 }
+@keyframes signal-glow {
+  from {
+    opacity: 0.15;
+  }
+  to {
+    opacity: 0.85;
+  }
+}
 @utility scan-window {
   width: 25%;
   overflow: hidden;
   mask-image: linear-gradient(90deg, transparent, #000 75%, transparent);
-  animation: scan-window 6.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  animation: scan-window 8s linear infinite;
 }
 @utility scan-content {
   width: 400%;
-  animation: scan-content 6.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  animation: scan-content 8s linear infinite;
 }
+/* 窗口和内容必须同时错开，否则亮柱子会和底下的柱子对不上 */
+@utility scan-late {
+  &,
+  & .scan-content {
+    animation-delay: -4s;
+  }
+}
+@utility signal-glow {
+  display: none;
+}
+/* 减少动态效果时不做位移，改为原地缓慢明暗；要盖过上面全局的 1ms 规则，所以带 !important */
 @media (prefers-reduced-motion: reduce) {
   .scan-window {
     display: none;
+  }
+  .signal-glow {
+    display: block;
+    animation: signal-glow 3.2s ease-in-out infinite alternate !important;
   }
 }
 
