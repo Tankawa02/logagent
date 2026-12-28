@@ -183,17 +183,19 @@ export function ChatPanel({
   ask: AskRequest | null
   onTurnSaved: (turn: number) => void
   onShowTurn: (turn: number) => void
-  onOpen: (target: SourceTarget) => void
+  onOpen: (target: SourceTarget, turn?: number) => void
 }) {
   const [tools, setTools] = useState<ToolActivity[]>([])
   const draftStore = useMemo(() => createDraftStore(), [])
   const [serverError, setServerError] = useState<string | null>(null)
   const [input, setInput] = useState('')
-  const [savedTurn, setSavedTurn] = useState<number | null>(null)
+  // 重答时问题文字可以完全相同。用本次用户消息的 id 绑定存档，不按文本或最后一条回答猜轮号。
+  const activeQuestion = useRef('')
+  const [saved, setSaved] = useState<Record<string, Pick<TurnBrief, 'turn' | 'status'>>>({})
   const [stopping, setStopping] = useState(false)
   const [phase, setPhase] = useState<FinishPhase | null>(null)
-  /** 分析进行中提的问题（输入框回车 / 时间线「问这一段」）先排队，本轮结束后自动发出 */
-  const [queued, setQueued] = useState<{ text: string; files: PendingAttachment[] } | null>(null)
+  /** 分析进行中提的问题（输入框回车 / 时间线「问这一段」）先排队，只有本轮成功存档后才能自动发出 */
+  const [queued, setQueued] = useState<{ text: string; files: PendingAttachment[]; paused?: boolean } | null>(null)
   /** 已选好、还没发出的附件（图片、日志片段、配置等） */
   const [files, setFiles] = useState<PendingAttachment[]>([])
   const [fileError, setFileError] = useState<string | null>(null)
@@ -244,7 +246,13 @@ export function ChatPanel({
     return map
   }, [turns, live?.attachments, live?.run_id])
 
-  const { messages, sendMessage, reload, isLoading, error } = useChat({
+  const {
+    messages: streamMessages,
+    sendMessage,
+    reload,
+    isLoading,
+    error,
+  } = useChat({
     connection,
     threadId: session,
     initialMessages,
@@ -259,7 +267,14 @@ export function ChatPanel({
         ])
       } else if (name === 'log_agent.tool_end') {
         setTools((list) => {
-          const done = { summary: data.summary, failed: data.failed, seconds: data.seconds, subagent: data.subagent, done: true }
+          const done = {
+            summary: data.summary,
+            failed: data.failed,
+            incomplete: data.incomplete,
+            seconds: data.seconds,
+            subagent: data.subagent,
+            done: true,
+          }
           // 子代理内部的工具没有单独的 start 事件，结束时直接补一行
           if (data.subagent || !list.some((t) => t.id === data.id)) {
             return [
@@ -270,7 +285,8 @@ export function ChatPanel({
           return list.map((t) => (t.id === data.id ? { ...t, ...done } : t))
         })
       } else if (name === 'log_agent.turn' && typeof data.turn === 'number') {
-        setSavedTurn(data.turn)
+        const questionId = activeQuestion.current
+        setSaved((prev) => ({ ...prev, [questionId]: { turn: data.turn, status: data.status } }))
         onTurnSaved(data.turn)
       } else if (name === 'log_agent.phase' && FINISH_PHASES.has(data.phase)) {
         setPhase(data.phase as FinishPhase)
@@ -282,6 +298,16 @@ export function ChatPanel({
       }
     },
   })
+
+  // 首个文本块前被中断时，流中可能完全没有 assistant 消息。只在显示层补卡片，不把占位文本发回模型。
+  const messages = useMemo(
+    () =>
+      streamMessages.flatMap((message, index): UIMessage[] => {
+        if (message.role !== 'user' || !saved[message.id] || streamMessages[index + 1]?.role === 'assistant') return [message]
+        return [message, { id: `saved-${message.id}`, role: 'assistant', parts: [] }]
+      }),
+    [streamMessages, saved],
+  )
 
   /** 发出或排队；返回 false 表示没收下（空问题，或已经有一个在排队），调用方要保留输入 */
   function submit(text: string, retry?: { extra: string }, attached: PendingAttachment[] = []): boolean {
@@ -296,11 +322,11 @@ export function ChatPanel({
     draftStore.reset()
     setPhase(null)
     setServerError(null)
-    setSavedTurn(null)
     setRetrying(false)
     scrollToBottom('auto')
     // 附件只随这一次请求上传（不放进消息本身），否则之后每次追问都会把整段历史里的图片重新传一遍
     const id = `user-${crypto.randomUUID()}`
+    activeQuestion.current = id
     if (attached.length > 0) setSentFiles((map) => ({ ...map, [id]: attached.map(toDisplay) }))
     const body: Record<string, unknown> = {}
     // 重答：问题原样存档，服务端在发给模型的消息前加上「重新核实」和补充要求
@@ -434,7 +460,7 @@ export function ChatPanel({
       draftStore.reset()
       setPhase(null)
       setServerError(null)
-      setSavedTurn(null)
+      activeQuestion.current = initialMessages.at(-1)!.id
       connection.resumeNext(live?.run_id)
       void reload()
     }, 0)
@@ -451,23 +477,30 @@ export function ChatPanel({
     setPhase(null)
     if (!wasLoading.current) return
     wasLoading.current = false
-    notifyFinished()
-    if (queued !== null) {
-      const next = queued
-      setQueued(null)
-      submit(next.text, undefined, next.files)
-      return
+    // 流断开也会结束 loading，不能据此判定成功。暂停的追问不会被后续一次无关的成功顺带发出。
+    const status = saved[activeQuestion.current]?.status
+    const success = status === 'ok' && !error && !serverError && !stopping
+    if (queued && !queued.paused) {
+      if (success) {
+        setQueued(null)
+        submit(queued.text, undefined, queued.files)
+        return
+      }
+      setQueued({ ...queued, paused: true })
     }
+    notifyFinished(
+      status === 'interrupted' ? '分析已中断' : success ? '分析完成' : status === 'error' || serverError ? '分析失败' : '请确认分析状态',
+    )
     // 焦点还在对话区（或哪儿都不在）时放回输入框，方便直接追问；用户正在面板里看东西就不打扰
     const active = document.activeElement
     if (!active || active === document.body || root.current?.contains(active)) textarea.current?.focus({ preventScroll: true })
   }, [isLoading]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 切到别的标签页等结果时，靠标签页标题（以及已授权的桌面通知）提示跑完了
-  function notifyFinished() {
+  function notifyFinished(label: string) {
     if (!document.hidden) return
     const original = document.title
-    document.title = `✓ 分析完成 · ${original}`
+    document.title = `${label} · ${original}`
     const restore = () => {
       if (document.hidden) return
       document.title = original
@@ -475,7 +508,7 @@ export function ChatPanel({
     }
     document.addEventListener('visibilitychange', restore)
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-      new Notification('log-agent 分析完成', { body: lastQuestion || undefined, tag: `log-agent-${session}` })
+      new Notification(`log-agent ${label}`, { body: lastQuestion || undefined, tag: `log-agent-${session}` })
     }
   }
 
@@ -630,7 +663,9 @@ export function ChatPanel({
             )}
             {messages.map((message, index) => {
               const text = message.parts.map((p) => (p.type === 'text' ? p.content : '')).join('')
-              const turn = (message.metadata as { turn?: number } | undefined)?.turn
+              const historicTurn = (message.metadata as { turn?: number } | undefined)?.turn
+              const persisted = index > 0 ? saved[messages[index - 1].id] : undefined
+              const turn = historicTurn ?? persisted?.turn
               const node =
                 message.role === 'user' ? (
                   <div
@@ -650,13 +685,10 @@ export function ChatPanel({
                     key={message.id}
                     text={text}
                     brief={turn !== undefined ? briefs.get(turn) : undefined}
-                    historic={turn !== undefined}
+                    historic={historicTurn !== undefined}
+                    savedStatus={persisted?.status}
                     // 进入收尾阶段说明正文已经写完，光标和「正在回答」就该停了
                     streaming={isLoading && !phase && message === lastAssistant && index > lastUserIndex}
-                    savedTurn={
-                      // 被中断、还没产出回答的一轮不能把「已保存」标到上一轮的回答上
-                      message === lastAssistant && index > lastUserIndex && turn === undefined && !isLoading ? savedTurn : null
-                    }
                     onOpen={onOpen}
                     onShowTurn={onShowTurn}
                     turn={turn}
@@ -762,13 +794,29 @@ export function ChatPanel({
             >
               <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden />
               <span className="min-w-0 flex-1 truncate" title={queued.text}>
-                本轮结束后自动提问：{queued.text}
+                {queued.paused ? '已暂停，未发送：' : '本轮成功后自动提问：'}
+                {queued.text}
                 {queued.files.length > 0 ? `（附 ${queued.files.length} 个文件）` : ''}
               </span>
+              {queued.paused && !isLoading && (
+                <button
+                  type="button"
+                  className="shrink-0 rounded-lg px-2 py-1 font-medium hover:bg-brand-100 dark:hover:bg-brand-900/50"
+                  onClick={() => {
+                    if (submit(queued.text, undefined, queued.files)) setQueued(null)
+                  }}
+                >
+                  仍然发送
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   const { text, files: queuedFiles } = queued
+                  if (queuedFiles.length + files.length + readingFiles > MAX_ATTACHMENTS) {
+                    setFileError(`合并后附件超过 ${MAX_ATTACHMENTS} 个，请先移除部分附件`)
+                    return
+                  }
                   setQueued(null)
                   if (queuedFiles.length > 0) setFiles((current) => [...queuedFiles, ...current].slice(0, MAX_ATTACHMENTS))
                   fillInput(input.trim() ? `${text}\n${input}` : text)
@@ -854,10 +902,12 @@ export function ChatPanel({
                 !isLoading
                   ? '继续追问…'
                   : queued !== null
-                    ? '已有一个问题在排队，本轮结束后发送'
+                    ? queued.paused
+                      ? '有一条追问已暂停'
+                      : '已有一个问题在排队，本轮成功后发送'
                     : phase
-                      ? '正在收尾…现在输入的问题会在完成后自动发送'
-                      : '分析进行中…现在输入的问题会在本轮结束后自动发送'
+                      ? '正在收尾…现在输入的问题会在成功后自动发送'
+                      : '分析进行中…现在输入的问题会在本轮成功后自动发送'
               }
               className="block max-h-48 min-h-10 w-full resize-none bg-transparent px-3 py-2 text-[15px] leading-relaxed outline-none [field-sizing:content] placeholder:text-zinc-400"
             />
@@ -939,7 +989,7 @@ const AssistantMessage = memo(function AssistantMessage({
   brief,
   historic,
   streaming = false,
-  savedTurn,
+  savedStatus,
   turn,
   onOpen,
   onShowTurn,
@@ -951,16 +1001,17 @@ const AssistantMessage = memo(function AssistantMessage({
   historic: boolean
   /** 正在流式输出：按帧匀速放出文字，而不是跟着网络一阵一阵地蹦 */
   streaming?: boolean
-  savedTurn: number | null
+  savedStatus?: TurnBrief['status']
   turn?: number
-  onOpen: (target: SourceTarget) => void
+  onOpen: (target: SourceTarget, turn?: number) => void
   onShowTurn: (turn: number) => void
   onRetry?: () => void
   retrying?: boolean
 }) {
   const text = useSmoothText(fullText, streaming)
   const { state: copyState, copy } = useCopy()
-  const reportTurn = turn ?? savedTurn ?? undefined
+  const status = brief?.status ?? savedStatus
+  const openCitation = useCallback((target: SourceTarget) => onOpen(target, turn), [onOpen, turn])
   return (
     <article
       className={`mt-6 overflow-hidden rounded-2xl border border-border bg-card shadow-card ${historic ? '' : 'animate-message-in'} ${
@@ -972,41 +1023,43 @@ const AssistantMessage = memo(function AssistantMessage({
           <ScanSearch className="size-4 text-brand-strong" aria-hidden />
           {streaming ? <span className="text-shimmer">正在回答</span> : '回答'}
         </span>
-        {brief && (brief.assessment || brief.evidence_status || brief.status === 'error' || brief.status === 'interrupted') && (
+        {(brief?.assessment || brief?.evidence_status || status === 'error' || status === 'interrupted') && (
           <div className="flex flex-wrap gap-1.5">
-            {brief.assessment && (
+            {brief?.assessment && (
               <Badge dot tone={ASSESSMENT[brief.assessment].tone}>
                 {ASSESSMENT[brief.assessment].label}
               </Badge>
             )}
-            {brief.evidence_status && (
+            {brief?.evidence_status && (
               <Badge dot tone={CHECK_STATUS[brief.evidence_status].tone}>
                 {CHECK_STATUS[brief.evidence_status].label}
               </Badge>
             )}
-            {brief.status === 'error' && <Badge tone="red">出错</Badge>}
-            {brief.status === 'interrupted' && <Badge tone="amber">已中断</Badge>}
+            {status === 'error' && <Badge tone="red">出错</Badge>}
+            {status === 'interrupted' && <Badge tone="amber">已中断</Badge>}
           </div>
         )}
-        {reportTurn !== undefined && (
+        {turn !== undefined && (
           <span className="num ml-auto text-[11px] text-muted-foreground" title={formatGenerated(brief?.generated_at)}>
-            #{reportTurn}
+            #{turn}
             {brief?.generated_at ? ` · ${formatDayTime(brief.generated_at)}` : ''}
           </span>
         )}
       </div>
-      <div className="answer-lead px-4 py-4">
-        <Markdown text={historic ? text : visibleReport(text)} onOpen={onOpen} />
-      </div>
+      {text && (
+        <div className="answer-lead px-4 py-4">
+          <Markdown text={historic ? text : visibleReport(text)} onOpen={openCitation} />
+        </div>
+      )}
       <div className={`flex flex-wrap items-center gap-1 border-t border-border px-2 py-1.5 ${streaming ? 'hidden' : ''}`}>
-        {reportTurn !== undefined && (
+        {turn !== undefined && (
           <button
             type="button"
-            onClick={() => onShowTurn(reportTurn)}
+            onClick={() => onShowTurn(turn)}
             className="flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium text-brand-700 transition-colors hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-950/40"
           >
             <FileSearch className="h-3.5 w-3.5" aria-hidden />
-            {historic ? `查看第 ${reportTurn} 轮报告与证据` : `已保存为第 ${reportTurn} 轮 · 查看结构化报告`}
+            {historic ? `查看第 ${turn} 轮报告与证据` : `已保存为第 ${turn} 轮 · 查看结构化报告`}
           </button>
         )}
         {text && (!historic || !!brief?.summary) && (

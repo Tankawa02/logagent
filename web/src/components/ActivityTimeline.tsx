@@ -4,6 +4,7 @@ import {
   Bot,
   Check,
   ChevronDown,
+  CirclePause,
   FileCode2,
   Files,
   FileText,
@@ -33,6 +34,7 @@ export interface ToolActivity {
   subagent?: string
   summary?: string
   failed?: boolean
+  incomplete?: boolean
   seconds?: number
   done: boolean
 }
@@ -85,6 +87,7 @@ export const ActivityTimeline = memo(function ActivityTimeline({
   const [manualOpen, setManualOpen] = useState<boolean | null>(null)
   const open = manualOpen ?? (running && !answering)
   const failed = tools.filter((t) => t.failed).length
+  const incomplete = tools.some((t) => t.incomplete || (!running && !t.done))
   const current = [...tools].reverse().find((t) => !t.done)
   const headline = running
     ? draft
@@ -96,7 +99,9 @@ export const ActivityTimeline = memo(function ActivityTimeline({
             ? '无需调用工具，正在直接回答'
             : `已完成 ${tools.length} 步取证`
           : '正在加载模型与工具'
-    : `已完成取证`
+    : incomplete
+      ? '取证未完成'
+      : '已完成取证'
 
   return (
     <section aria-label="取证过程" className={`relative rounded-xl border border-border bg-card shadow-card ${running ? 'beam' : ''}`}>
@@ -109,6 +114,8 @@ export const ActivityTimeline = memo(function ActivityTimeline({
         <span className="flex h-5 w-5 shrink-0 items-center justify-center">
           {running ? (
             <Spinner className="h-4 w-4" />
+          ) : incomplete ? (
+            <CirclePause className="h-4 w-4 text-amber-600 dark:text-amber-400" aria-hidden />
           ) : (
             <span className="flex h-5 w-5 animate-pop items-center justify-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400">
               <Check className="h-3 w-3" aria-hidden />
@@ -135,7 +142,7 @@ export const ActivityTimeline = memo(function ActivityTimeline({
           )}
           <ol>
             {tools.map((tool, index) => (
-              <Step key={tool.id} tool={tool} last={index === tools.length - 1 && !draft} />
+              <Step key={tool.id} tool={tool} running={running} last={index === tools.length - 1 && !draft} />
             ))}
           </ol>
           {draft && running && (
@@ -160,10 +167,10 @@ export const ActivityTimeline = memo(function ActivityTimeline({
 
 const DRAFT_PREVIEW_CHARS = 600
 
-function Step({ tool, last }: { tool: ToolActivity; last: boolean }) {
+function Step({ tool, last, running }: { tool: ToolActivity; last: boolean; running: boolean }) {
   const mcp = parseMcpToolName(tool.name)
   const Icon = mcp ? PlugZap : (TOOL_ICONS[tool.name] ?? Wrench)
-  const state = !tool.done ? 'running' : tool.failed ? 'failed' : 'done'
+  const state = tool.incomplete || (!running && !tool.done) ? 'incomplete' : !tool.done ? 'running' : tool.failed ? 'failed' : 'done'
   const iconClass =
     state === 'running'
       ? 'border-brand-200 bg-brand-50 text-brand-600 dark:border-brand-900 dark:bg-brand-950/60 dark:text-brand-300'
@@ -182,6 +189,8 @@ function Step({ tool, last }: { tool: ToolActivity; last: boolean }) {
         >
           {state === 'running' ? (
             <Spinner className="h-2.5 w-2.5" />
+          ) : state === 'incomplete' ? (
+            <CirclePause className="h-3 w-3" aria-label="未完成" />
           ) : state === 'failed' ? (
             <X className="h-3 w-3" aria-label="失败" />
           ) : (
