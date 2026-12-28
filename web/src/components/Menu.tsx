@@ -18,7 +18,7 @@ export const DropdownMenuContent = forwardRef<HTMLDivElement, ComponentPropsWith
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
         align={align}
-        className={`z-[60] max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[8rem] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-y-auto overflow-x-hidden rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg data-[state=open]:animate-menu-in ${className}`}
+        className={`z-[60] max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[8rem] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-y-auto overflow-x-hidden rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg data-[state=open]:animate-menu-in data-[state=closed]:animate-menu-out ${className}`}
         {...props}
       />
     </Radix.Portal>

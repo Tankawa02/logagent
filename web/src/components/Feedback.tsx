@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useModal } from '../lib/hooks'
+import { Presence } from './Presence'
 import { Button } from './ui'
 
 type ConfirmOptions = {
@@ -13,7 +14,7 @@ type ConfirmOptions = {
 type ToastTone = 'success' | 'error' | 'info'
 export type ToastAction = { label: string; onClick: () => void }
 export type ToastOptions = { tone?: ToastTone; duration?: number; action?: ToastAction }
-type ToastItem = { id: number; message: string; tone: ToastTone; duration?: number; action?: ToastAction }
+type ToastItem = { id: number; message: string; tone: ToastTone; duration?: number; action?: ToastAction; leaving?: boolean }
 
 const ConfirmContext = createContext<((options: ConfirmOptions) => Promise<boolean>) | null>(null)
 const ToastContext = createContext<((message: string, toneOrOptions?: ToastTone | ToastOptions) => void) | null>(null)
@@ -55,7 +56,11 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  const dismiss = useCallback((id: number) => setToasts((list) => list.filter((t) => t.id !== id)), [])
+  // 先标记离开、播完退场动画再真正移除
+  const dismiss = useCallback((id: number) => {
+    setToasts((list) => list.map((t) => (t.id === id ? { ...t, leaving: true } : t)))
+    setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), 200)
+  }, [])
 
   const toast = useCallback((message: string, toneOrOptions?: ToastTone | ToastOptions) => {
     const opts: ToastOptions = typeof toneOrOptions === 'string' ? { tone: toneOrOptions } : (toneOrOptions ?? {})
@@ -67,13 +72,13 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     <ConfirmContext.Provider value={confirm}>
       <ToastContext.Provider value={toast}>
         {children}
-        {pending && <ConfirmDialog options={pending} onSettle={settle} />}
+        <Presence>{pending && <ConfirmDialog options={pending} onSettle={settle} />}</Presence>
         <div
           aria-live="polite"
           className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:right-5 sm:items-end"
         >
           {toasts.map((t) => (
-            <Toast key={t.id} item={t} onDismiss={dismiss} />
+            <Presence key={t.id}>{!t.leaving && <Toast item={t} onDismiss={dismiss} />}</Presence>
           ))}
         </div>
       </ToastContext.Provider>

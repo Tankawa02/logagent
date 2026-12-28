@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { formatRange, stampParts } from '../lib/format'
 import type { Bucket, Timeline as TimelineData } from '../lib/types'
+import { SegmentThumb } from './SegmentThumb'
 
 const HEIGHT = 150
 const AXIS = 22
@@ -93,15 +94,17 @@ export function TimelineChart({
           <Legend color="bg-amber-400" label={`WARN ${data.totals.warn.toLocaleString()}`} />
           {mode === 'all' && <Legend color="bg-zinc-300 dark:bg-zinc-600" label={`全部 ${data.totals.events.toLocaleString()}`} />}
         </div>
-        <div role="group" aria-label="时间线显示模式" className="inline-flex rounded-lg bg-muted p-0.5">
+        <div role="group" aria-label="时间线显示模式" className="relative inline-flex rounded-lg bg-muted p-0.5">
+          <SegmentThumb active={mode} />
           {(['all', 'errors'] as const).map((value) => (
             <button
               key={value}
               type="button"
+              data-segment={value}
               aria-pressed={mode === value}
               onClick={() => setMode(value)}
-              className={`rounded-md px-2 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                mode === value ? 'bg-card font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              className={`relative rounded-md px-2 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                mode === value ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               {value === 'all' ? '全部日志' : '只看错误'}

@@ -228,14 +228,14 @@ function IssueCard({
           </span>
           <span className={`text-pretty ${PROSE}`}>{issue.title}</span>
         </h3>
-        <dl className="grid gap-2 @lg:grid-cols-2">
-          <div className="min-w-0 rounded-xl bg-zinc-50 px-3 py-2.5 dark:bg-zinc-900/70">
+        <dl className="grid gap-x-6 gap-y-3 @lg:grid-cols-2">
+          <div className="min-w-0">
             <dt className="text-xs font-medium text-zinc-500 dark:text-zinc-400">现象</dt>
             <dd className={`mt-1 text-sm leading-relaxed text-zinc-800 dark:text-zinc-200 ${PROSE}`}>
               <RichText text={issue.symptoms} onOpen={onOpen} />
             </dd>
           </div>
-          <div className="min-w-0 rounded-xl bg-zinc-50 px-3 py-2.5 dark:bg-zinc-900/70">
+          <div className="min-w-0">
             <dt className="text-xs font-medium text-zinc-500 dark:text-zinc-400">影响</dt>
             <dd className={`mt-1 text-sm leading-relaxed text-zinc-800 dark:text-zinc-200 ${PROSE}`}>
               <RichText text={issue.impact} onOpen={onOpen} />
@@ -246,7 +246,7 @@ function IssueCard({
 
       <div className="space-y-6 p-4">
         <Section title="根因假设" icon={Lightbulb}>
-          <ol className="space-y-3">
+          <ol className="divide-y divide-border">
             {issue.root_cause_hypotheses.map((h, k) => (
               <Hypothesis
                 key={k}
@@ -276,7 +276,7 @@ function IssueCard({
           </div>
         </Section>
 
-        <div className="grid gap-3 @lg:grid-cols-2">
+        <div className="grid gap-x-6 gap-y-5 border-t border-border pt-5 @lg:grid-cols-2">
           <ActionBlock title="处理建议" icon={Wrench} accent="emerald" items={issue.recommendations} onOpen={onOpen} />
           <ActionBlock title="验证方法" icon={FlaskConical} accent="brand" items={issue.verification_steps} onOpen={onOpen} />
           <ActionBlock title="复现条件" icon={Repeat} accent="zinc" items={issue.reproduction_conditions} onOpen={onOpen} />
@@ -287,10 +287,10 @@ function IssueCard({
   )
 }
 
-const CONFIDENCE_STYLE = {
-  high: { bar: 'bg-brand-600 dark:bg-brand-400', badge: 'blue' },
-  medium: { bar: 'bg-amber-500', badge: 'amber' },
-  low: { bar: 'bg-zinc-300 dark:bg-zinc-600', badge: 'gray' },
+const CONFIDENCE_TONE = {
+  high: 'blue',
+  medium: 'amber',
+  low: 'gray',
 } as const
 
 /** 模型的推理通常是一长段用「；」串起来的多条依据，拆成要点更好读 */
@@ -311,25 +311,24 @@ function Hypothesis({
   index: number
   explanation: string
   reasoning: string
-  confidence: keyof typeof CONFIDENCE_STYLE
+  confidence: keyof typeof CONFIDENCE_TONE
   onOpen?: (target: SourceTarget) => void
 }) {
-  const style = CONFIDENCE_STYLE[confidence] ?? CONFIDENCE_STYLE.low
+  const tone = CONFIDENCE_TONE[confidence] ?? CONFIDENCE_TONE.low
   const points = splitPoints(reasoning)
   return (
-    <li className="relative overflow-hidden rounded-xl border border-zinc-200 bg-white pl-4 dark:border-zinc-800 dark:bg-zinc-900">
-      <span className={`absolute inset-y-0 left-0 w-1 ${style.bar}`} aria-hidden />
-      <div className="space-y-3 py-3 pr-4">
+    <li className="py-4 first:pt-0 last:pb-0">
+      <div className="space-y-2">
         <div className="flex items-center gap-2">
           <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">假设 {index}</span>
-          <Badge tone={style.badge}>可信度 {CONFIDENCE[confidence]}</Badge>
+          <Badge tone={tone}>可信度 {CONFIDENCE[confidence]}</Badge>
         </div>
         <p className={`text-pretty text-[15px] font-medium leading-7 text-zinc-900 dark:text-zinc-50 ${PROSE}`}>
           <RichText text={explanation} onOpen={onOpen} />
         </p>
         {points.length > 0 && (
-          <div className="rounded-lg bg-zinc-50 px-3 py-2.5 dark:bg-zinc-800/50">
-            <p className="mb-1.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">依据</p>
+          <div className="pt-1">
+            <p className="mb-1 text-xs font-medium text-zinc-500 dark:text-zinc-400">依据</p>
             <ul className="space-y-1.5">
               {points.map((point, i) => (
                 <li key={i} className="flex gap-2 text-[13px] leading-relaxed text-zinc-700 dark:text-zinc-300">
@@ -368,7 +367,7 @@ function ActionBlock({
   onOpen?: (target: SourceTarget) => void
 }) {
   return (
-    <section className="min-w-0 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+    <section className="min-w-0">
       <h4 className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
         <span className={`flex h-6 w-6 items-center justify-center rounded-md ${ACCENT[accent]}`}>
           <Icon className="h-3.5 w-3.5" aria-hidden />

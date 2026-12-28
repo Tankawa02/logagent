@@ -3,10 +3,11 @@ import { CircleAlert, CircleCheck, FileText, FolderGit2, FolderOpen, History, Pl
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { api } from '../lib/api'
 import { LOG_UPLOAD_ACCEPT, LOG_UPLOAD_MAX_BYTES } from '../lib/attachments'
-import { baseName } from '../lib/format'
+import { baseName, distinctNames } from '../lib/format'
 import type { FsGlob } from '../lib/types'
 import { useToast } from './Feedback'
 import { FileBrowser } from './FileBrowser'
+import { Presence } from './Presence'
 import { Spinner } from './ui'
 
 function parentOf(path: string): string {
@@ -67,6 +68,7 @@ export function SourcePicker({
   const fileInput = useRef<HTMLInputElement>(null)
   const toast = useToast()
   const suggestions = recent.filter((path) => !values.includes(path)).slice(0, 3)
+  const suggestionNames = distinctNames(suggestions)
   const [typed, setTyped] = useState('')
   const isLog = kind === 'log'
   const Icon = isLog ? FileText : FolderGit2
@@ -311,7 +313,7 @@ export function SourcePicker({
             <History className="size-3" aria-hidden />
             最近使用
           </span>
-          {suggestions.map((path) => (
+          {suggestions.map((path, i) => (
             <button
               key={path}
               type="button"
@@ -319,7 +321,7 @@ export function SourcePicker({
               title={`添加 ${path}`}
               className="max-w-full truncate rounded-md border border-border bg-background px-2 py-0.5 font-mono text-xs text-foreground/80 transition-colors hover:border-primary/40 hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {baseName(path) || path}
+              {suggestionNames[i]}
             </button>
           ))}
         </div>
@@ -331,18 +333,20 @@ export function SourcePicker({
         )
       )}
 
-      {browsing && (
-        <FileBrowser
-          mode={isLog ? 'file' : 'dir'}
-          title={isLog ? '选择日志文件' : '选择源码目录'}
-          initialPath={last ? (isLog ? parentOf(last) : last) : undefined}
-          onClose={() => setBrowsing(false)}
-          onConfirm={(paths) => {
-            add(paths)
-            setBrowsing(false)
-          }}
-        />
-      )}
+      <Presence>
+        {browsing && (
+          <FileBrowser
+            mode={isLog ? 'file' : 'dir'}
+            title={isLog ? '选择日志文件' : '选择源码目录'}
+            initialPath={last ? (isLog ? parentOf(last) : last) : undefined}
+            onClose={() => setBrowsing(false)}
+            onConfirm={(paths) => {
+              add(paths)
+              setBrowsing(false)
+            }}
+          />
+        )}
+      </Presence>
     </div>
   )
 }

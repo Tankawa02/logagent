@@ -80,7 +80,7 @@ export function Skeleton({ className = '' }: { className?: string }) {
 /** 页面级加载占位：形状接近真实内容，加载完成时不会整块跳动 */
 export function PageSkeleton({ label = '加载中' }: { label?: string }) {
   return (
-    <div role="status" aria-label={label} className="mx-auto w-full max-w-3xl space-y-8 px-4 pt-10 sm:px-6">
+    <div role="status" aria-label={label} className="mx-auto w-full max-w-3xl animate-appear space-y-8 px-4 pt-10 sm:px-6">
       <span className="sr-only">{label}…</span>
       <div className="space-y-3">
         <Skeleton className="h-7 w-2/3" />
@@ -104,7 +104,7 @@ const ROW_WIDTHS = ['w-3/4', 'w-2/3', 'w-5/6', 'w-1/2', 'w-4/5', 'w-3/5']
 /** 卡片 + 行列表占位（记忆、skill、对话列表等） */
 export function ListSkeleton({ rows = 4, label = '加载中', className = '' }: { rows?: number; label?: string; className?: string }) {
   return (
-    <div role="status" aria-label={label} className={`rounded-xl border border-border bg-card ${className}`}>
+    <div role="status" aria-label={label} className={`animate-appear rounded-xl border border-border bg-card ${className}`}>
       <span className="sr-only">{label}…</span>
       <div className="border-b border-border px-4 py-3">
         <Skeleton className="h-4 w-28" />
@@ -124,7 +124,7 @@ export function ListSkeleton({ rows = 4, label = '加载中', className = '' }: 
 /** 表单卡片占位（设置页） */
 export function FormSkeleton({ fields = 4, label = '加载中' }: { fields?: number; label?: string }) {
   return (
-    <div role="status" aria-label={label} className="rounded-xl border border-border bg-card">
+    <div role="status" aria-label={label} className="animate-appear rounded-xl border border-border bg-card">
       <span className="sr-only">{label}…</span>
       <div className="border-b border-border px-4 py-3">
         <Skeleton className="h-4 w-24" />
@@ -144,7 +144,7 @@ export function FormSkeleton({ fields = 4, label = '加载中' }: { fields?: num
 /** 统计卡片 + 列表占位（Trace 概览） */
 export function StatsSkeleton({ label = '加载中' }: { label?: string }) {
   return (
-    <div role="status" aria-label={label} className="space-y-5">
+    <div role="status" aria-label={label} className="animate-appear space-y-5">
       <span className="sr-only">{label}…</span>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (

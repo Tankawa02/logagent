@@ -19,6 +19,7 @@ import {
   TURN_STATUS,
 } from '../lib/format'
 import type { TraceItem } from '../lib/types'
+import { SegmentThumb } from '../components/SegmentThumb'
 
 const PAGE = 300
 const LIMIT_MAX = 2000
@@ -556,19 +557,21 @@ export function TraceList({ session }: { session?: string }) {
                     <div
                       role="tablist"
                       aria-label="按状态筛选"
-                      className="inline-flex max-w-full items-center overflow-x-auto rounded-lg bg-muted p-0.5"
+                      className="relative inline-flex max-w-full items-center overflow-x-auto rounded-lg bg-muted p-0.5"
                     >
+                      <SegmentThumb active={status || 'all'} />
                       {tabs.map((tab) => {
                         const active = status === tab.value
                         return (
                           <button
                             key={tab.value || 'all'}
+                            data-segment={tab.value || 'all'}
                             type="button"
                             role="tab"
                             aria-selected={active}
                             onClick={() => setStatus(tab.value)}
-                            className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                              active ? 'bg-card font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                            className={`relative inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                              active ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
                             }`}
                           >
                             {tab.label}

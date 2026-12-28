@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useMediaQuery, useModal } from '../lib/hooks'
 import { hasMod, isEditable, PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
 import { ConnectionBanner } from './ConnectionBanner'
+import { Presence } from './Presence'
 import { onOpenShortcuts, ShortcutsDialog } from './ShortcutsDialog'
 import { Sidebar, SidebarRail } from './Sidebar'
 import { ShellContext } from './TopBar'
@@ -27,6 +28,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const collapsed = stored ?? narrow
   const [searchNonce, setSearchNonce] = useState(0)
   const [shortcuts, setShortcuts] = useState(false)
+  /** 手动折叠 / 展开过才淡入，首屏不播 */
+  const [toggled, setToggled] = useState(false)
   useEffect(() => onOpenShortcuts(() => setShortcuts(true)), [])
   const navigate = useNavigate()
   const desktop = useMediaQuery('(min-width: 768px)')
@@ -66,6 +69,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   function toggleCollapsed(next: boolean) {
     setStored(next)
+    setToggled(true)
     try {
       localStorage.setItem(COLLAPSE_KEY, next ? '1' : '0')
     } catch {
@@ -85,34 +89,39 @@ export function AppShell({ children }: { children: ReactNode }) {
           className={`hidden shrink-0 overflow-hidden transition-[width] duration-200 md:block ${collapsed ? 'w-16' : 'w-64'}`}
           aria-label="侧边栏"
         >
-          {collapsed ? (
-            <SidebarRail onExpand={() => toggleCollapsed(false)} />
-          ) : (
-            <Sidebar onCollapse={() => toggleCollapsed(true)} focusSearch={searchNonce} />
-          )}
+          {/* 里层宽度固定，只有外层在收放：内容不会被压扁，也不会先跳到中间再滑回来 */}
+          <div key={collapsed ? 'rail' : 'full'} className={`h-full ${collapsed ? 'w-16' : 'w-64'} ${toggled ? 'animate-fade-in' : ''}`}>
+            {collapsed ? (
+              <SidebarRail onExpand={() => toggleCollapsed(false)} />
+            ) : (
+              <Sidebar onCollapse={() => toggleCollapsed(true)} focusSearch={searchNonce} />
+            )}
+          </div>
         </aside>
 
-        {open && (
-          <div className="fixed inset-0 z-50 md:hidden">
-            <button
-              type="button"
-              aria-label="关闭导航"
-              className="absolute inset-0 bg-black/40 animate-backdrop-in motion-reduce:animate-none"
-              onClick={closeNav}
-            />
-            <aside
-              ref={drawerRef}
-              role="dialog"
-              aria-modal="true"
-              aria-label="主导航"
-              tabIndex={-1}
-              onKeyDown={onDrawerKey}
-              className="absolute inset-y-0 left-0 w-72 max-w-[85%] animate-drawer-in shadow-xl outline-none motion-reduce:animate-none"
-            >
-              <Sidebar onNavigate={closeNav} onClose={closeNav} focusSearch={searchNonce} />
-            </aside>
-          </div>
-        )}
+        <Presence>
+          {open && (
+            <div className="fixed inset-0 z-50 md:hidden">
+              <button
+                type="button"
+                aria-label="关闭导航"
+                className="absolute inset-0 bg-black/40 animate-backdrop-in motion-reduce:animate-none"
+                onClick={closeNav}
+              />
+              <aside
+                ref={drawerRef}
+                role="dialog"
+                aria-modal="true"
+                aria-label="主导航"
+                tabIndex={-1}
+                onKeyDown={onDrawerKey}
+                className="absolute inset-y-0 left-0 w-72 max-w-[85%] animate-drawer-in shadow-xl outline-none motion-reduce:animate-none"
+              >
+                <Sidebar onNavigate={closeNav} onClose={closeNav} focusSearch={searchNonce} />
+              </aside>
+            </div>
+          )}
+        </Presence>
 
         {/* 主区是一张浮在侧边栏底色上的纸面，桌面端带一圈留白和圆角 */}
         <div className="flex min-w-0 flex-1 flex-col md:py-2 md:pr-2">
@@ -121,7 +130,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <main className="min-h-0 flex-1">{children}</main>
           </div>
         </div>
-        {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
+        <Presence>{shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}</Presence>
       </div>
     </ShellContext.Provider>
   )

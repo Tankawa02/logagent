@@ -29,6 +29,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -45,10 +46,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/Menu'
+import { Presence } from '../components/Presence'
 import { MobileNavButton } from '../components/TopBar'
 import { ReportView, evidenceTargets } from '../components/ReportView'
 import { ThemeCycleButton } from '../components/ThemeToggle'
 import { TurnFeedbackBar } from '../components/TurnFeedbackBar'
+import { SegmentThumb } from '../components/SegmentThumb'
 import { SourceViewer } from '../components/SourceViewer'
 import { TimelinePane } from '../components/TimelinePane'
 
@@ -60,7 +63,7 @@ import { useToast } from '../components/Feedback'
 import { Badge, buttonClass, Empty, ErrorBox, PageSkeleton } from '../components/ui'
 import { api, scopeKey, type Scope } from '../lib/api'
 import { ASSESSMENT, formatGenerated, sessionMcpServers, shortModel } from '../lib/format'
-import { useMediaQuery, useModal } from '../lib/hooks'
+import { useLinger, useMediaQuery, useModal } from '../lib/hooks'
 import { discardPendingQuestion, holdPendingQuestion } from '../lib/pending'
 import { TimeJumpContext } from '../lib/time-jump'
 import type { Meta, SessionDetail, SourceTarget } from '../lib/types'
@@ -143,6 +146,16 @@ export function Workspace({
   const row = useRef<HTMLDivElement>(null)
   const [panelWidth, startResize, onResizeKey, resetWidth] = usePanelWidth(row)
   const [expanded, setExpanded] = useState(false)
+  // 关闭时面板多留一会儿滑出去；这期间它脱离布局，对话区已经是最终宽度
+  const shownPanel = useLinger(panel, PANEL_MS)
+  const closing = !panel && !!shownPanel
+  // 带着 ?panel= 直接打开页面时面板本来就在，不播入场
+  const slidesIn = useRef(false)
+  useEffect(() => {
+    if (!panel) slidesIn.current = true
+  }, [panel])
+  const main = useRef<HTMLDivElement>(null)
+  useGlide(main, row, aside, !!panel, !overlayPanel && !expanded, canChat ? CHAT_COLUMN : REPORT_COLUMN)
 
   // 大屏上焦点不在面板里时 Esc 也能关掉侧栏；有菜单 / 弹窗 / 下拉打开时交给它们自己处理
   useEffect(() => {
@@ -218,8 +231,8 @@ export function Workspace({
           onEditSources={canChat ? () => setEditingSources(true) : undefined}
         />
 
-        <div ref={row} className="flex min-h-0 flex-1">
-          <div className={`min-w-0 flex-1 ${panel && expanded && !overlayPanel ? 'hidden' : ''}`}>
+        <div ref={row} className="relative flex min-h-0 flex-1 overflow-hidden">
+          <div ref={main} className={`min-w-0 flex-1 ${panel && expanded && !overlayPanel ? 'hidden' : ''}`}>
             {/* 聊天面板只用挂载时的历史初始化：等进行中的那一轮和这次重新拉到的会话历史都到了再挂载，
               否则离开期间刚跑完的一轮会缺失 */}
             {canChat && scope.kind === 'owner' && ((live.isPending && !live.isError) || !session.isFetchedAfterMount) ? (
@@ -254,21 +267,24 @@ export function Workspace({
             )}
           </div>
 
-          {panel && (
+          {shownPanel && (
             <aside
               ref={aside}
               aria-label="详情面板"
               tabIndex={-1}
+              inert={closing}
               onKeyDown={onAsideKey}
-              {...(overlayPanel ? { role: 'dialog', 'aria-modal': true } : {})}
+              {...(overlayPanel && !closing ? { role: 'dialog', 'aria-modal': true } : {})}
               style={
                 !overlayPanel && panelWidth && !expanded
                   ? { width: `clamp(${PANEL_MIN}px, ${panelWidth}px, calc(100% - ${CHAT_MIN}px))` }
                   : undefined
               }
-              className={`fixed inset-0 z-30 flex animate-panel-in flex-col bg-background motion-reduce:animate-none lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:border-l lg:border-border ${
-                expanded ? 'lg:flex-1 lg:border-l-0' : 'lg:w-[min(52%,820px)]'
-              }`}
+              className={`fixed inset-0 z-30 flex flex-col bg-background lg:shrink-0 lg:border-l lg:border-border ${
+                closing
+                  ? 'animate-panel-out lg:absolute lg:left-auto lg:z-10'
+                  : `${slidesIn.current ? 'animate-panel-in' : ''} lg:relative lg:inset-auto lg:z-auto`
+              } ${expanded ? `${closing ? 'lg:w-full' : 'lg:flex-1'} lg:border-l-0` : 'lg:w-[min(52%,820px)]'}`}
             >
               {!overlayPanel && !expanded && (
                 <div
@@ -290,9 +306,9 @@ export function Workspace({
               <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-3">
                 {/* 大屏上标题栏的分段按钮一直可见，这里只放面板名；小屏覆盖层盖住了标题栏，才需要自己的切换 */}
                 {overlayPanel ? (
-                  <PanelSwitch panels={panels} panel={panel} onPanel={openPanel} compact={false} />
+                  <PanelSwitch panels={panels} panel={shownPanel} onPanel={openPanel} compact={false} />
                 ) : (
-                  <h2 className="px-1.5 text-sm font-semibold text-foreground">{PANEL_META[panel].label}</h2>
+                  <h2 className="px-1.5 text-sm font-semibold text-foreground">{PANEL_META[shownPanel].label}</h2>
                 )}
                 <div className="ml-auto flex items-center gap-0.5">
                   {!overlayPanel && (
@@ -317,9 +333,9 @@ export function Workspace({
                   </button>
                 </div>
               </div>
-              <div key={panel} className="min-h-0 flex-1 animate-tab-in motion-reduce:animate-none">
-                {panel === 'report' && <div className="h-full overflow-auto">{report}</div>}
-                {panel === 'source' && (
+              <div key={shownPanel} className="min-h-0 flex-1 animate-tab-in motion-reduce:animate-none">
+                {shownPanel === 'report' && <div className="h-full overflow-auto">{report}</div>}
+                {shownPanel === 'source' && (
                   <div className="flex h-full flex-col gap-2 p-3">
                     {(panels.includes('report') || evidence.length > 0) && (
                       <EvidenceNav
@@ -334,7 +350,7 @@ export function Workspace({
                     </div>
                   </div>
                 )}
-                {panel === 'timeline' && (
+                {shownPanel === 'timeline' && (
                   <TimelinePane
                     scope={scope}
                     canAsk={canChat}
@@ -353,16 +369,20 @@ export function Workspace({
           )}
         </div>
 
-        {sharing && owner && meta.data && (
-          <Suspense fallback={null}>
-            <SharePanel session={scope.name} meta={meta.data} onClose={() => setSharing(false)} />
-          </Suspense>
-        )}
-        {editingSources && canChat && (
-          <Suspense fallback={null}>
-            <SessionSourcesDialog info={info} onClose={() => setEditingSources(false)} />
-          </Suspense>
-        )}
+        <Presence>
+          {sharing && owner && meta.data && (
+            <Suspense fallback={null}>
+              <SharePanel session={scope.name} meta={meta.data} onClose={() => setSharing(false)} />
+            </Suspense>
+          )}
+        </Presence>
+        <Presence>
+          {editingSources && canChat && (
+            <Suspense fallback={null}>
+              <SessionSourcesDialog info={info} onClose={() => setEditingSources(false)} />
+            </Suspense>
+          )}
+        </Presence>
       </div>
     </TimeJumpContext.Provider>
   )
@@ -441,6 +461,42 @@ function EvidenceNav({
       )}
     </nav>
   )
+}
+
+/** 面板滑入 / 滑出的时长，与 styles.css 的 --animate-panel-in / out 一致 */
+const PANEL_MS = 240
+/** 主区居中列的最大宽度：对话是 max-w-3xl，只读视图里的报告是 max-w-4xl */
+const CHAT_COLUMN = 768
+const REPORT_COLUMN = 896
+
+/**
+ * 开关右侧面板时，主区的居中列要从居中挪到左边（或反过来）。布局一次到位，只用 transform 把它从原来的
+ * 左边缘滑到新位置：不逐帧改宽度，长对话也不会每帧重排。
+ */
+function useGlide(
+  main: RefObject<HTMLDivElement | null>,
+  row: RefObject<HTMLDivElement | null>,
+  aside: RefObject<HTMLElement | null>,
+  open: boolean,
+  enabled: boolean,
+  column: number,
+) {
+  const previous = useRef(open)
+  useLayoutEffect(() => {
+    if (previous.current === open) return
+    previous.current = open
+    if (!enabled || !main.current || !row.current || !aside.current) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const left = (width: number) => Math.max(0, (width - column) / 2)
+    const full = left(row.current.offsetWidth)
+    const narrow = left(row.current.offsetWidth - aside.current.offsetWidth)
+    const from = open ? full - narrow : narrow - full
+    if (!from) return
+    main.current.animate([{ transform: `translateX(${from}px)` }, { transform: 'none' }], {
+      duration: PANEL_MS,
+      easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+    })
+  }, [main, row, aside, open, enabled, column])
 }
 
 const PANEL_MIN = 320
@@ -540,11 +596,12 @@ function PanelSwitch({
   panel?: Panel
   onPanel: (panel: Panel) => void
   className?: string
-  /** 中等宽度只显示图标，xl 以上才显示文字 */
+  /** 标题栏放不下时只显示图标（按标题栏自己的宽度判断，收起侧栏后就有地方了） */
   compact?: boolean
 }) {
   return (
-    <div role="group" aria-label="右侧面板" className={`inline-flex items-center rounded-full bg-muted p-0.5 ${className}`}>
+    <div role="group" aria-label="右侧面板" className={`relative inline-flex items-center rounded-full bg-muted p-0.5 ${className}`}>
+      <SegmentThumb active={panel} className="rounded-full" />
       {panels.map((p) => {
         const { label, icon: Icon } = PANEL_META[p]
         const active = panel === p
@@ -552,16 +609,17 @@ function PanelSwitch({
           <button
             key={p}
             type="button"
+            data-segment={p}
             onClick={() => onPanel(p)}
             aria-pressed={active}
             title={label}
-            className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-              active ? 'bg-card font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+            className={`relative inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              active ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
             }`}
           >
             <Icon className="size-3.5" aria-hidden />
-            <span className={compact ? 'hidden xl:inline' : ''}>{label}</span>
-            {compact && <span className="sr-only xl:hidden">{label}</span>}
+            <span className={compact ? 'hidden @4xl:inline' : ''}>{label}</span>
+            {compact && <span className="sr-only @4xl:hidden">{label}</span>}
           </button>
         )
       })}
@@ -693,10 +751,10 @@ function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEd
         <span className={`shrink-0 font-medium ${missing ? '' : 'text-foreground'}`}>
           {sources.length} 个来源{missing ? ' · 有缺失' : ''}
         </span>
-        <span aria-hidden className="hidden lg:inline">
+        <span aria-hidden className="hidden @5xl:inline">
           ·
         </span>
-        <span className="hidden truncate font-mono lg:inline">{range ?? shortModel(info.model)}</span>
+        <span className="hidden truncate font-mono @5xl:inline">{range ?? shortModel(info.model)}</span>
         <ChevronDown className="size-3.5 shrink-0" aria-hidden />
       </Popover.Trigger>
       <Popover.Portal>
@@ -863,7 +921,7 @@ function TitleEditor({ name, title }: { name: string; title: string }) {
         onClick={start}
         aria-label="重命名会话"
         title="重命名"
-        className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-70 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+        className="hidden size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-70 sm:inline-flex transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
       >
         <Pencil className="size-3.5" aria-hidden />
       </button>
@@ -896,7 +954,7 @@ function SessionHeader({
   const assessment = latest?.assessment ? ASSESSMENT[latest.assessment] : null
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3 sm:px-5">
+    <header className="@container flex h-14 shrink-0 items-center gap-2 border-b border-border px-3 sm:px-5">
       <MobileNavButton />
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {scope.kind === 'owner' ? (
@@ -907,12 +965,12 @@ function SessionHeader({
           </h1>
         )}
         {assessment && (
-          <span className="hidden shrink-0 lg:inline-flex">
+          <span className="hidden shrink-0 @3xl:inline-flex">
             <Badge tone={assessment.tone}>{assessment.label}</Badge>
           </span>
         )}
         {info.pending_change && (
-          <span className="hidden shrink-0 xl:inline-flex">
+          <span className="hidden shrink-0 @5xl:inline-flex">
             <Badge tone="amber">设置已改</Badge>
           </span>
         )}
@@ -1034,7 +1092,11 @@ function ReportPane({
         </div>
       )}
       {info.turn_list.length === 0 && <Empty>还没有报告。提出第一个问题后，结构化报告与证据核对会出现在这里。</Empty>}
-      {turn.isLoading && <Empty>加载报告…</Empty>}
+      {turn.isLoading && (
+        <div className="animate-appear">
+          <Empty>加载报告…</Empty>
+        </div>
+      )}
       {turn.error && (
         <div className="p-4">
           <ErrorBox error={turn.error} />
