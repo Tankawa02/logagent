@@ -52,7 +52,7 @@ export function ThemeCycleButton({ className = '' }: { className?: string }) {
       title={`主题：${label}，点击切换为${nextLabel}`}
       className={className}
     >
-      <Icon className="h-[18px] w-[18px]" aria-hidden />
+      <Icon key={dark ? 'moon' : 'sun'} className="h-[18px] w-[18px] animate-pop" aria-hidden />
     </button>
   )
 }

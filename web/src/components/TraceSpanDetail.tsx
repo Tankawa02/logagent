@@ -113,7 +113,7 @@ function Section({ title, aside, children }: { title: ReactNode; aside?: ReactNo
   return (
     <section className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <h4 className="text-xs font-medium text-zinc-600 dark:text-zinc-300">{title}</h4>
+        <h4 className="micro-label">{title}</h4>
         {aside && <span className="text-xs text-zinc-400">{aside}</span>}
       </div>
       {children}
@@ -136,7 +136,7 @@ function ToolRequestList({ requests, links }: { requests: ToolRequest[]; links?:
                   type="button"
                   onClick={() => links.onJump(target.key)}
                   className={`ml-auto inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-sans text-[11px] hover:bg-zinc-100 dark:hover:bg-zinc-800 ${
-                    target.kind === 'tool' && target.call.failed ? 'text-red-600' : 'text-brand-700 dark:text-brand-400'
+                    target.kind === 'tool' && target.call.failed ? 'text-red-600 dark:text-red-400' : 'text-brand-700 dark:text-brand-400'
                   }`}
                 >
                   {target.kind === 'tool' && target.call.failed ? '查看结果（失败）' : '查看结果'}
@@ -184,7 +184,7 @@ function MessageItem({ message }: { message: TraceMessage }) {
 }
 
 function LlmInput({ call, index }: { call: LlmCall; index: number }) {
-  if (!call.input_messages) return <p className="text-zinc-500">这一轮由旧版本记录，没有保存模型输入。</p>
+  if (!call.input_messages) return <p className="text-muted-foreground">这一轮由旧版本记录，没有保存模型输入。</p>
   const hint = call.input_full
     ? index === 0
       ? '完整输入'
@@ -192,7 +192,7 @@ function LlmInput({ call, index }: { call: LlmCall; index: number }) {
     : `上下文共 ${call.input_count ?? '?'} 条消息，这里只列出相对上一次调用新增的部分（上一次的模型输出见上一个模型调用）`
   return (
     <Section title={`消息（${call.input_messages.length}）`} aside={call.input_count != null ? `上下文 ${call.input_count} 条` : undefined}>
-      <p className="text-xs text-zinc-500">{hint}</p>
+      <p className="text-xs text-muted-foreground">{hint}</p>
       {call.input_messages.length ? (
         <ol className="space-y-1.5">
           {call.input_messages.map((m, i) => (
@@ -218,7 +218,7 @@ function LlmOutput({ call, links }: { call: LlmCall; links?: SpanLinks }) {
   // 旧版本把思考 token 数（数字）写进了同名的 reasoning 字段，覆盖了思考原文
   const reasoning = clippedText(call.reasoning)
   if (!call.output_text && !reasoning && !call.tool_requests) {
-    return <p className="text-zinc-500">这一轮由旧版本记录，没有保存模型输出。</p>
+    return <p className="text-muted-foreground">这一轮由旧版本记录，没有保存模型输出。</p>
   }
   return (
     <div className="space-y-3">
@@ -279,7 +279,7 @@ function ToolOutput({ call }: { call: ToolCall }) {
           <TextBlock text={call.output ?? ''} chars={call.output_chars ?? undefined} tone={call.failed ? 'error' : 'normal'} />
         </Section>
       ) : (
-        <p className="text-zinc-500">这一轮由旧版本记录，只保存了结果摘要。</p>
+        <p className="text-muted-foreground">这一轮由旧版本记录，只保存了结果摘要。</p>
       )}
     </div>
   )
@@ -318,7 +318,7 @@ function Metadata({ span }: { span: Span }) {
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
       {items.map((m) => (
         <div key={m.label} className="min-w-0 rounded-lg border border-border bg-card px-3 py-2">
-          <dt className="text-xs text-muted-foreground">{m.label}</dt>
+          <dt className="micro-label">{m.label}</dt>
           <dd className="mt-0.5 truncate font-mono text-[13px] tabular-nums text-foreground" title={m.title}>
             {m.value}
           </dd>

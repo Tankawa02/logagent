@@ -1,20 +1,35 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { twMerge } from 'tailwind-merge'
 import { TONE_CLASS, type Tone } from '../lib/format'
+import { StatusDot } from './StatusDot'
 
-export function Badge({ tone = 'gray', children, title }: { tone?: Tone; children: ReactNode; title?: string }) {
+/** dot：表示状态（完成 / 出错 / 核对结果）时带一个状态点；普通标签不带 */
+export function Badge({
+  tone = 'gray',
+  dot = false,
+  live = false,
+  children,
+  title,
+}: {
+  tone?: Tone
+  dot?: boolean
+  live?: boolean
+  children: ReactNode
+  title?: string
+}) {
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${TONE_CLASS[tone]}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${TONE_CLASS[tone]}`}
     >
+      {dot && <StatusDot tone={tone} live={live} />}
       {children}
     </span>
   )
 }
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-xl border border-border bg-card text-card-foreground ${className}`}>{children}</section>
+  return <section className={`rounded-xl border border-border bg-card text-card-foreground shadow-card ${className}`}>{children}</section>
 }
 
 /** fill：标题占满剩余宽度、可截断，操作按钮始终和标题同一行（标题是长路径等可变内容时用） */
@@ -33,8 +48,9 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 }
 
 const BUTTON_VARIANT = {
-  primary: 'bg-primary text-primary-foreground shadow-xs hover:bg-primary/90',
-  secondary: 'border border-border bg-background text-foreground shadow-xs hover:bg-accent',
+  primary:
+    'bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_1px_2px_rgb(0_0_0/0.12)] hover:bg-[color-mix(in_oklab,var(--primary)_90%,var(--foreground))]',
+  secondary: 'border border-border bg-card text-foreground shadow-card hover:border-input hover:bg-accent',
   ghost: 'text-foreground/80 hover:bg-accent hover:text-foreground',
   danger:
     'border border-red-200 bg-background text-red-700 hover:bg-red-50 dark:border-red-500/30 dark:text-red-300 dark:hover:bg-red-500/10',
@@ -182,7 +198,7 @@ export function ShellSkeleton() {
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <div className="px-4 py-10 text-center text-sm text-muted-foreground">{children}</div>
+  return <div className="animate-fade-in px-4 py-10 text-center text-sm text-muted-foreground">{children}</div>
 }
 
 export function ErrorBox({ error }: { error: unknown }) {

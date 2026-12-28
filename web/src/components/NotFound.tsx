@@ -14,7 +14,8 @@ export function NotFound() {
 
   return (
     <main className="flex min-h-dvh items-center justify-center bg-background px-4">
-      <div className="w-full max-w-md text-center">
+      <div className="stagger relative isolate w-full max-w-md text-center">
+        <span className="ambient-glow -top-32 left-1/2 h-80 w-[36rem] max-w-[100vw] -translate-x-1/2" aria-hidden />
         <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-brand-soft text-brand-strong ring-1 ring-inset ring-primary/20">
           <Compass className="h-6 w-6" aria-hidden />
         </span>

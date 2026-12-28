@@ -212,6 +212,7 @@ export function Workspace({
   }
 
   const info = session.data
+  const PanelIcon = PANEL_META[shownPanel ?? 'report'].icon
   const report = (
     <ReportPane scope={scope} info={info} turnNumber={turnNumber} activeEvidence={search.ev} onPick={pickTurn} onOpen={openSource} />
   )
@@ -303,12 +304,15 @@ export function Workspace({
                   <span className="h-full w-0.5 rounded-full bg-transparent transition-colors group-hover:bg-primary/60 group-focus-visible:bg-primary group-active:bg-primary" />
                 </div>
               )}
-              <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-3">
+              <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border bg-muted/40 px-3">
                 {/* 大屏上标题栏的分段按钮一直可见，这里只放面板名；小屏覆盖层盖住了标题栏，才需要自己的切换 */}
                 {overlayPanel ? (
                   <PanelSwitch panels={panels} panel={shownPanel} onPanel={openPanel} compact={false} />
                 ) : (
-                  <h2 className="px-1.5 text-sm font-semibold text-foreground">{PANEL_META[shownPanel].label}</h2>
+                  <h2 className="flex items-center gap-2 px-1.5 text-[13px] font-semibold text-foreground">
+                    <PanelIcon className="size-3.5 text-brand-strong" aria-hidden />
+                    {PANEL_META[shownPanel].label}
+                  </h2>
                 )}
                 <div className="ml-auto flex items-center gap-0.5">
                   {!overlayPanel && (
@@ -769,7 +773,7 @@ function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEd
             <Popover.Description className="text-xs text-muted-foreground">这次分析使用的数据和设置</Popover.Description>
           </div>
           <div className="max-h-56 overflow-y-auto px-4 py-3">
-            <h3 className="mb-2 text-xs font-medium text-muted-foreground">数据来源</h3>
+            <h3 className="micro-label mb-2">数据来源</h3>
             <ul className="space-y-2">
               {sources.map((s) => {
                 const lost = s.exists === false
@@ -966,7 +970,9 @@ function SessionHeader({
         )}
         {assessment && (
           <span className="hidden shrink-0 @3xl:inline-flex">
-            <Badge tone={assessment.tone}>{assessment.label}</Badge>
+            <Badge dot tone={assessment.tone}>
+              {assessment.label}
+            </Badge>
           </span>
         )}
         {info.pending_change && (

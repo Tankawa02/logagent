@@ -15,7 +15,8 @@
   --card-foreground: oklch(0.205 0.004 197);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.205 0.004 197);
-  --primary: oklch(0.56 0.088 207);
+  /* 白字对比度 4.8:1；旧值只有 4.4，不到 AA */
+  --primary: oklch(0.53 0.1 208);
   --primary-foreground: oklch(0.99 0 0);
   --secondary: oklch(0.955 0.006 106);
   --secondary-foreground: oklch(0.25 0.004 197);
@@ -26,44 +27,53 @@
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.91 0.006 100);
   --input: oklch(0.89 0.006 100);
-  --ring: oklch(0.56 0.088 207);
-  --sidebar: oklch(0.968 0.005 106);
+  --ring: oklch(0.58 0.115 205);
+  --sidebar: oklch(0.962 0.006 106);
   --sidebar-foreground: oklch(0.205 0.004 197);
   --sidebar-accent: oklch(0.935 0.007 106);
   --sidebar-border: oklch(0.91 0.006 100);
-  --brand-soft: oklch(0.955 0.022 205);
-  --brand-strong: oklch(0.45 0.08 207);
+  --brand-soft: oklch(0.95 0.028 205);
+  --brand-strong: oklch(0.44 0.088 208);
   --highlight: oklch(0.955 0.055 95);
   /* 分段控件里选中的那一块：要比轨道（--muted）亮，暗色下 --card 反而更暗，分不出来 */
   --raised: oklch(1 0 0);
+  /* 层次：卡片顶边的内高光只在暗色下可见（亮色下卡片本来就是白的） */
+  --edge: oklch(1 0 0 / 0);
+  --shade: 200 12% 12%;
+  --glow: oklch(0.7 0.13 205 / 0.16);
+  --grid-dot: oklch(0.45 0.02 207 / 0.16);
 }
 :root.dark {
-  --background: oklch(0.215 0.003 197);
+  --background: oklch(0.185 0.006 215);
   --foreground: oklch(0.96 0.003 100);
-  --card: oklch(0.245 0.004 197);
+  --card: oklch(0.228 0.007 215);
   --card-foreground: oklch(0.96 0.003 100);
-  --popover: oklch(0.26 0.004 197);
+  --popover: oklch(0.25 0.008 215);
   --popover-foreground: oklch(0.96 0.003 100);
-  --primary: oklch(0.72 0.1 200);
-  --primary-foreground: oklch(0.18 0.01 200);
-  --secondary: oklch(0.29 0.004 197);
+  --primary: oklch(0.745 0.115 203);
+  --primary-foreground: oklch(0.18 0.02 205);
+  --secondary: oklch(0.28 0.008 215);
   --secondary-foreground: oklch(0.96 0.003 100);
-  --muted: oklch(0.29 0.004 197);
+  --muted: oklch(0.275 0.008 215);
   --muted-foreground: oklch(0.74 0.006 100);
-  --accent: oklch(0.3 0.005 197);
+  --accent: oklch(0.29 0.009 215);
   --accent-foreground: oklch(0.96 0.003 100);
   --destructive: oklch(0.6 0.2 25);
-  --border: oklch(0.32 0.004 197);
-  --input: oklch(0.36 0.004 197);
-  --ring: oklch(0.72 0.1 200);
-  --sidebar: oklch(0.18 0.003 197);
+  --border: oklch(0.305 0.009 215);
+  --input: oklch(0.35 0.01 215);
+  --ring: oklch(0.76 0.12 203);
+  --sidebar: oklch(0.148 0.006 215);
   --sidebar-foreground: oklch(0.96 0.003 100);
-  --sidebar-accent: oklch(0.26 0.004 197);
-  --sidebar-border: oklch(0.29 0.004 197);
-  --brand-soft: oklch(0.3 0.035 205);
-  --brand-strong: oklch(0.8 0.09 200);
+  --sidebar-accent: oklch(0.235 0.008 215);
+  --sidebar-border: oklch(0.27 0.009 215);
+  --brand-soft: oklch(0.3 0.045 207);
+  --brand-strong: oklch(0.84 0.11 200);
   --highlight: oklch(0.34 0.05 90);
-  --raised: oklch(0.38 0.005 197);
+  --raised: oklch(0.37 0.012 215);
+  --edge: oklch(1 0 0 / 0.07);
+  --shade: 200 30% 2%;
+  --glow: oklch(0.72 0.13 205 / 0.15);
+  --grid-dot: oklch(0.85 0.02 207 / 0.11);
 }
 
 @theme inline {
@@ -98,7 +108,7 @@
 }
 
 @theme {
-  /* 中性色：亮色端偏暖（hue≈100），暗色端偏冷青灰（hue≈197），与语义 token 对齐 */
+  /* 中性色：亮色端偏暖（hue≈100），暗色端偏冷石板灰（hue≈215），与语义 token 对齐 */
   --color-zinc-50: oklch(0.975 0.004 106);
   --color-zinc-100: oklch(0.955 0.006 106);
   --color-zinc-200: oklch(0.91 0.006 100);
@@ -106,29 +116,50 @@
   --color-zinc-400: oklch(0.7 0.007 100);
   --color-zinc-500: oklch(0.55 0.008 100);
   --color-zinc-600: oklch(0.47 0.008 100);
-  --color-zinc-700: oklch(0.38 0.006 150);
-  --color-zinc-800: oklch(0.31 0.004 197);
-  --color-zinc-900: oklch(0.245 0.004 197);
-  --color-zinc-950: oklch(0.19 0.003 197);
+  --color-zinc-700: oklch(0.38 0.008 180);
+  --color-zinc-800: oklch(0.3 0.009 215);
+  --color-zinc-900: oklch(0.228 0.007 215);
+  --color-zinc-950: oklch(0.17 0.006 215);
 
   --color-brand-50: oklch(0.975 0.014 205);
   --color-brand-100: oklch(0.955 0.022 205);
   --color-brand-200: oklch(0.9 0.045 205);
-  --color-brand-300: oklch(0.82 0.07 205);
-  --color-brand-400: oklch(0.72 0.1 203);
-  --color-brand-500: oklch(0.63 0.095 205);
-  --color-brand-600: oklch(0.56 0.088 207);
-  --color-brand-700: oklch(0.47 0.08 207);
+  --color-brand-300: oklch(0.83 0.09 203);
+  --color-brand-400: oklch(0.76 0.12 202);
+  --color-brand-500: oklch(0.65 0.115 205);
+  --color-brand-600: oklch(0.53 0.1 208);
+  --color-brand-700: oklch(0.46 0.09 208);
   --color-brand-800: oklch(0.4 0.068 207);
   --color-brand-900: oklch(0.34 0.055 207);
   --color-brand-950: oklch(0.26 0.04 207);
+
+  /* 错误色统一用 rose：和青绿主色更协调，也比正红少一点刺眼。red-* 类名不用改 */
+  --color-red-50: oklch(0.969 0.015 12.422);
+  --color-red-100: oklch(0.941 0.03 12.58);
+  --color-red-200: oklch(0.892 0.058 10.001);
+  --color-red-300: oklch(0.81 0.117 11.638);
+  --color-red-400: oklch(0.712 0.194 13.428);
+  --color-red-500: oklch(0.645 0.246 16.439);
+  --color-red-600: oklch(0.586 0.253 17.585);
+  --color-red-700: oklch(0.514 0.222 16.935);
+  --color-red-800: oklch(0.455 0.188 13.697);
+  --color-red-900: oklch(0.41 0.159 10.272);
+  --color-red-950: oklch(0.271 0.105 12.094);
 
   --font-sans:
     'Geist Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-heading: 'Geist Variable', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 
-  --shadow-composer: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.12);
+  --shadow-card: inset 0 1px 0 var(--edge), 0 1px 2px hsl(var(--shade) / 0.05);
+  --shadow-lift: inset 0 1px 0 var(--edge), 0 2px 4px hsl(var(--shade) / 0.05), 0 12px 24px -10px hsl(var(--shade) / 0.18);
+  /* 贴地的细影 + 近处柔影 + 远处环境影，三层叠出厚度 */
+  --shadow-composer:
+    inset 0 1px 0 var(--edge), 0 1px 2px hsl(var(--shade) / 0.06), 0 6px 14px -6px hsl(var(--shade) / 0.1),
+    0 24px 48px -24px hsl(var(--shade) / 0.22);
+  --shadow-composer-active:
+    inset 0 1px 0 var(--edge), 0 1px 2px hsl(var(--shade) / 0.06), 0 8px 18px -8px hsl(var(--shade) / 0.12),
+    0 28px 56px -24px color-mix(in oklab, var(--primary) 38%, transparent);
 
   /* 全站统一的缓动：起步快、收尾稳。transition-* 类默认就用它 */
   --ease-smooth: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -147,8 +178,59 @@
   --animate-tab-in: tab-in 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-message-in: toast-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-fade-in: backdrop-in 160ms ease-out;
+  /* 只补「从哪里来」（backwards），播完不留 transform：否则会困住下拉层的 z-index */
+  --animate-rise: rise 520ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  --animate-pop: pop 320ms cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+  --animate-grow-x: grow-x 700ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  --animate-grow-y: grow-y 560ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  --animate-breathe: breathe 9s ease-in-out infinite alternate;
+  --animate-pulse-ring: pulse-ring 2.2s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
   /* 骨架屏晚一点才出现：本机接口通常几十毫秒就回来，立刻画骨架只会闪一下 */
   --animate-appear: backdrop-in 160ms ease-out 140ms both;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+  }
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: scale(0.5);
+    }
+  }
+  @keyframes grow-x {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes grow-y {
+    from {
+      transform: scaleY(0);
+    }
+  }
+  @keyframes breathe {
+    from {
+      opacity: 0.75;
+      transform: scale(1);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1.08);
+    }
+  }
+  @keyframes pulse-ring {
+    from {
+      opacity: 0.55;
+      transform: scale(1);
+    }
+    70%,
+    to {
+      opacity: 0;
+      transform: scale(2.8);
+    }
+  }
 
   @keyframes backdrop-in {
     from {
@@ -278,6 +360,7 @@
   *::after {
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
     transition-duration: 1ms !important;
   }
 
@@ -319,6 +402,223 @@ pre,
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
+}
+
+/* ---------- 氛围与层次 ---------- */
+
+/* 主色光晕：放在标题 / 空状态背后，父级要 relative + isolate */
+@utility ambient-glow {
+  pointer-events: none;
+  position: absolute;
+  z-index: -1;
+  /* 多一级过渡：线性衰减会在边缘看出一圈轮廓 */
+  background: radial-gradient(
+    closest-side,
+    var(--glow),
+    color-mix(in oklab, var(--glow) 42%, transparent) 45%,
+    color-mix(in oklab, var(--glow) 10%, transparent) 75%,
+    transparent
+  );
+}
+
+/* 极淡的点阵底纹；配合 mask 使用，别铺在大段正文正下方 */
+@utility dot-grid {
+  background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* 英文 / 数字小标签；中文没有大小写，只取字距和字重 */
+@utility micro-label {
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+/* 数值：等宽 + 表格数字，上下行能对齐 */
+@utility num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* 跟随指针的卡片高光，坐标由 lib/spotlight.ts 写入 */
+@utility spotlight {
+  position: relative;
+  isolation: isolate;
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    opacity: 0;
+    transition: opacity 250ms;
+    background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), var(--glow), transparent 75%);
+  }
+  &:hover::before {
+    opacity: 1;
+  }
+}
+
+/* 直接子元素依次浮现；放在 components 层，子元素自己的 animate-* 优先 */
+@layer components {
+  .stagger > * {
+    animation: var(--animate-rise);
+  }
+  .stagger > :nth-child(2) {
+    animation-delay: 50ms;
+  }
+  .stagger > :nth-child(3) {
+    animation-delay: 100ms;
+  }
+  .stagger > :nth-child(4) {
+    animation-delay: 150ms;
+  }
+  .stagger > :nth-child(5) {
+    animation-delay: 200ms;
+  }
+  .stagger > :nth-child(n + 6) {
+    animation-delay: 240ms;
+  }
+}
+
+/* ---------- 「正在工作」的状态动效：只在分析进行时出现 ---------- */
+
+/* 沿边框流动的光 */
+@property --beam {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes beam {
+  to {
+    --beam: 360deg;
+  }
+}
+@utility beam {
+  &::after {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1.5px;
+    background: conic-gradient(
+      from var(--beam),
+      transparent 0 62%,
+      color-mix(in oklab, var(--primary) 45%, transparent) 78%,
+      var(--primary) 88%,
+      transparent 96%
+    );
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+    animation: beam 3.2s linear infinite;
+  }
+}
+
+/* 文字上扫过的一道光 */
+@keyframes shimmer {
+  from {
+    background-position: 130% 0;
+  }
+  to {
+    background-position: -30% 0;
+  }
+}
+@utility text-shimmer {
+  color: transparent;
+  background: linear-gradient(100deg, var(--muted-foreground) 40%, var(--primary) 50%, var(--muted-foreground) 60%) 0 0 / 250% 100%;
+  background-clip: text;
+  animation: shimmer 2.4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .beam::after {
+    background: color-mix(in oklab, var(--primary) 55%, transparent);
+  }
+  .text-shimmer {
+    color: var(--muted-foreground);
+    background: none;
+  }
+}
+
+/* 流式输出时跟在最后一个字后面的光标 */
+@keyframes caret {
+  50% {
+    opacity: 0.15;
+  }
+}
+.is-streaming .markdown > :is(p, h1, h2, h3, h4):last-child::after,
+.is-streaming .markdown > :is(ul, ol):last-child > li:last-child::after {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 1.05em;
+  margin-left: 3px;
+  vertical-align: -0.16em;
+  border-radius: 2px;
+  background: var(--primary);
+  animation: caret 1s ease-in-out infinite;
+}
+
+/* 跳到某条证据时，被引用的行亮一下再落回常驻高亮色 */
+@keyframes locate {
+  from {
+    background-color: color-mix(in oklab, var(--color-amber-400) 70%, transparent);
+  }
+}
+@utility animate-locate {
+  animation: locate 1100ms ease-out;
+}
+
+/*
+ * 首页的日志信号带：一个窄窗口从左扫到右，窗口里的亮柱子反向移动、看起来停在原地。
+ * 两层都只动 transform，由合成器完成，常驻播放也不触发重绘。
+ */
+@keyframes scan-window {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(400%);
+  }
+}
+@keyframes scan-content {
+  from {
+    transform: translateX(25%);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+@utility scan-window {
+  width: 25%;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 75%, transparent);
+  animation: scan-window 6.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@utility scan-content {
+  width: 400%;
+  animation: scan-content 6.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .scan-window {
+    display: none;
+  }
+}
+
+/*
+ * 图表里的实色柱子叠一层向卡片底色过渡的渐变：数值端清楚，另一端收下去，不会是一整条荧光色。
+ * 颜色仍由 bg-* 决定，图例和柱子用同一个类名。
+ */
+@utility soft-y {
+  background-image: linear-gradient(to top, color-mix(in oklab, var(--card) 38%, transparent), transparent 85%);
+}
+@utility soft-x {
+  background-image: linear-gradient(to left, transparent 15%, color-mix(in oklab, var(--card) 45%, transparent));
 }
 
 /* 报告正文（react-markdown 输出）的排版：阅读型字号与行高 */

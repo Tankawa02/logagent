@@ -3,6 +3,7 @@ import { ArrowUp, Check, ChevronRight, Clock, FileText, Folder, FolderCode, Hard
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../lib/api'
+import { distinctNames } from '../lib/format'
 import type { FsEntry, Place } from '../lib/types'
 import { usePresenceProps } from './Presence'
 import { Button, ErrorBox, Spinner } from './ui'
@@ -79,6 +80,12 @@ export function FileBrowser({
   }, [filter])
 
   const places = useQuery({ queryKey: ['places'], queryFn: api.places, staleTime: 60_000 })
+  /** 最近用过的目录常常重名（logs、code…），重名的在后面淡淡标出上级目录 */
+  const placeParents = useMemo(() => {
+    const list = places.data ?? []
+    const names = distinctNames(list.map((p) => p.path))
+    return list.map((p, i) => (list.some((o, j) => j !== i && o.label === p.label) ? names[i].replace(/\/?[^/]*$/, '') : ''))
+  }, [places.data])
   // 筛选词交给服务端，在截断到 2000 条之前生效，大目录里靠后的条目也能搜到
   const listing = useQuery({
     queryKey: ['fs', path, hidden, serverFilter, mode, sort],
@@ -174,7 +181,7 @@ export function FileBrowser({
         <header className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
           <div>
             <h2 className="text-sm font-semibold">{title}</h2>
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-muted-foreground">
               {mode === 'dir'
                 ? '进入要分析的源码目录，然后点「选择此目录」'
                 : '勾选一个或多个日志文件；也可以在路径栏直接输入通配符，如 /var/log/app/*.log'}
@@ -190,7 +197,7 @@ export function FileBrowser({
             aria-label="快捷位置"
             className="hidden w-48 shrink-0 space-y-0.5 overflow-auto border-r border-zinc-200 p-2 sm:block dark:border-zinc-800"
           >
-            {places.data?.map((place) => {
+            {places.data?.map((place, i) => {
               const Icon = PLACE_ICON[place.kind] ?? Folder
               const active = listing.data?.path === place.path
               return (
@@ -205,8 +212,9 @@ export function FileBrowser({
                       : 'text-zinc-600 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60'
                   }`}
                 >
-                  <Icon className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden />
-                  <span className="truncate">{place.label}</span>
+                  <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="max-w-full shrink-0 truncate">{place.label}</span>
+                  {placeParents[i] && <span className="min-w-0 truncate text-xs text-muted-foreground">{placeParents[i]}</span>}
                 </button>
               )
             })}
@@ -243,7 +251,7 @@ export function FileBrowser({
             )}
 
             {listing.data && (
-              <div className="flex items-center gap-0.5 overflow-x-auto px-3 py-1.5 text-xs text-zinc-500">
+              <div className="flex items-center gap-0.5 overflow-x-auto px-3 py-1.5 text-xs text-muted-foreground">
                 {crumbs(listing.data.path, sep).map((c, i, list) => (
                   <span key={c.path} className="flex shrink-0 items-center gap-0.5">
                     <button
@@ -261,7 +269,10 @@ export function FileBrowser({
 
             <div className="flex items-center gap-2 px-3 pb-2">
               <div className="relative min-w-0 flex-1">
-                <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" aria-hidden />
+                <Search
+                  className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden
+                />
                 <input
                   value={filter}
                   onChange={(e) => setFilter(e.target.value)}
@@ -285,15 +296,15 @@ export function FileBrowser({
                     onClick={() => setSort(key)}
                     className={`rounded px-2 py-0.5 ${
                       sort === key
-                        ? 'bg-white font-medium text-zinc-900 shadow-xs dark:bg-zinc-950 dark:text-zinc-100'
-                        : 'text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200'
+                        ? 'bg-white font-medium text-zinc-900 shadow-xs dark:bg-zinc-700 dark:text-zinc-100'
+                        : 'text-muted-foreground hover:text-zinc-700 dark:hover:text-zinc-200'
                     }`}
                   >
                     {label}
                   </button>
                 ))}
               </div>
-              <label className="flex shrink-0 items-center gap-1.5 text-xs text-zinc-500">
+              <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
                 <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} className="accent-brand-600" />
                 显示隐藏文件
               </label>
@@ -320,7 +331,7 @@ export function FileBrowser({
                 </div>
               )}
               {listing.data && entries.length === 0 && (
-                <p className="p-8 text-center text-sm text-zinc-500">
+                <p className="p-8 text-center text-sm text-muted-foreground">
                   {filter ? '没有匹配的条目' : mode === 'dir' ? '这里没有子目录' : '空目录'}
                 </p>
               )}
@@ -353,13 +364,17 @@ export function FileBrowser({
                           <Folder className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden />
                         ) : (
                           <FileText
-                            className={`h-4 w-4 shrink-0 ${LOG_HINT.test(entry.name) ? 'text-zinc-600 dark:text-zinc-300' : 'text-zinc-400'}`}
+                            className={`h-4 w-4 shrink-0 ${LOG_HINT.test(entry.name) ? 'text-zinc-600 dark:text-zinc-300' : 'text-muted-foreground'}`}
                             aria-hidden
                           />
                         )}
                         <span className="min-w-0 flex-1 truncate">{entry.name}</span>
-                        <span className="hidden shrink-0 text-xs tabular-nums text-zinc-400 sm:inline">{formatMtime(entry.mtime)}</span>
-                        <span className="w-20 shrink-0 text-right text-xs tabular-nums text-zinc-400">{formatSize(entry.size)}</span>
+                        <span className="hidden shrink-0 text-xs tabular-nums text-muted-foreground sm:inline">
+                          {formatMtime(entry.mtime)}
+                        </span>
+                        <span className="w-20 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+                          {formatSize(entry.size)}
+                        </span>
                         {isDir && <ChevronRight className="h-4 w-4 shrink-0 text-zinc-300" aria-hidden />}
                       </button>
                     </li>
@@ -367,7 +382,7 @@ export function FileBrowser({
                 })}
               </ul>
               {listing.data?.truncated && (
-                <p className="p-3 text-center text-xs text-zinc-400">
+                <p className="p-3 text-center text-xs text-muted-foreground">
                   {listing.data.query
                     ? `匹配「${listing.data.query}」的有 ${listing.data.total ?? '很多'} 个，只显示前 ${listing.data.entries.length} 个，可以把筛选词写得更具体。`
                     : `共 ${listing.data.total ?? '很多'} 个条目，只显示前 ${listing.data.entries.length} 个；用上方筛选可在整个目录里查找。`}
@@ -378,7 +393,7 @@ export function FileBrowser({
         </div>
 
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 px-4 py-3 dark:border-zinc-800">
-          <p className="min-w-0 truncate text-xs text-zinc-500">
+          <p className="min-w-0 truncate text-xs text-muted-foreground">
             {mode === 'dir' ? (
               <>
                 将选择：

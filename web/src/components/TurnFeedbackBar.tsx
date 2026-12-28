@@ -61,7 +61,7 @@ export function TurnFeedbackBar({
   return (
     <div className="space-y-2 border-t border-zinc-200/70 px-4 py-3 dark:border-zinc-800">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 text-xs text-zinc-500">这一轮的结论</span>
+        <span className="mr-1 text-xs text-muted-foreground">这一轮的结论</span>
         {OPTIONS.map(({ rating, label, icon: Icon }) => {
           const active = feedback?.rating === rating
           return (
@@ -86,7 +86,7 @@ export function TurnFeedbackBar({
         })}
         <a
           href={api.evalCaseUrl(session, turn)}
-          className="ml-auto inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+          className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-zinc-800 dark:hover:text-zinc-200"
           title="导出为评测案例（case.toml），放进 evals/cases/ 后可用 log-agent eval run 回归"
         >
           <Download className="h-3.5 w-3.5" aria-hidden />

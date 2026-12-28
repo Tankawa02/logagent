@@ -172,12 +172,13 @@ export function SourceViewer({ scope, target, toolCalls }: { scope: Scope; targe
               const current = matches[cursor] === n
               return (
                 <div
-                  key={n}
+                  // 换一条证据时重新挂载被引用的行，让定位动画再播一次
+                  key={marked ? `${data.path}:${data.line_start}-${data.line_end}#${n}` : n}
                   ref={(node) => {
                     if (n === data.line_start) highlight.current = node
                     if (current) currentMatch.current = node
                   }}
-                  className={`flex ${marked ? 'bg-amber-100/80 dark:bg-amber-900/30' : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/50'} ${current ? 'outline outline-1 -outline-offset-1 outline-brand-400' : ''}`}
+                  className={`flex ${marked ? 'animate-locate bg-amber-100/80 dark:bg-amber-900/30' : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/50'} ${current ? 'outline outline-1 -outline-offset-1 outline-brand-400' : ''}`}
                 >
                   <span
                     className={`sticky left-0 w-14 shrink-0 select-none border-r px-2 text-right tabular-nums ${marked ? 'border-amber-400 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' : 'border-zinc-100 bg-white text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900'}`}
@@ -508,7 +509,7 @@ function LoadMore({ onClick, label }: { onClick: () => void; label: string }) {
     <button
       type="button"
       onClick={onClick}
-      className="block w-full border-y border-dashed border-zinc-200 py-1 text-center text-xs text-zinc-500 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800"
+      className="block w-full border-y border-dashed border-zinc-200 py-1 text-center text-xs text-muted-foreground hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800"
     >
       {label}
     </button>

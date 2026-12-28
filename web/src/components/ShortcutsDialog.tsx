@@ -20,7 +20,7 @@ const GROUPS: { title: string; items: [keys: string[], label: string][] }[] = [
   {
     title: '全局',
     items: [
-      [[MOD, 'K'], '搜索历史会话（↑↓ 选择，Enter 打开）'],
+      [[MOD, 'K'], '搜索会话、跳转页面、执行操作'],
       [[MOD, 'Shift', 'O'], '新建分析'],
       [['/'], '聚焦主输入框'],
       [['?'], '打开本面板'],

@@ -27,7 +27,7 @@ function apply() {
   root.classList.toggle('dark', dark)
   root.style.colorScheme = dark ? 'dark' : 'light'
   document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
-    meta.setAttribute('content', dark ? '#191a1a' : '#fcfcf9')
+    meta.setAttribute('content', dark ? '#080b0c' : '#f3f3ee')
   })
 }
 

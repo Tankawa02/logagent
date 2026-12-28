@@ -29,6 +29,18 @@ export function formatRange(start: string, end: string, timeOnly: boolean): stri
   return a.date === b.date || timeOnly ? `${head} ~ ${b.time}` : `${head} ~ ${b.date} ${b.time}`
 }
 
+/** 图表里用的短时刻：格子不短于 1 分钟时省掉秒，跨天时带上月-日 */
+export function shortStamp(iso: string, bucketSeconds: number, withDate: boolean): string {
+  const { date, time } = stampParts(iso)
+  const clock = bucketSeconds >= 60 ? time.slice(0, 5) : time
+  return withDate ? `${date.slice(5)} ${clock}` : clock
+}
+
+export function shortRange(start: string, end: string, bucketSeconds: number, withDate: boolean): string {
+  const sameDay = stampParts(start).date === stampParts(end).date
+  return `${shortStamp(start, bucketSeconds, withDate)} ~ ${shortStamp(end, bucketSeconds, withDate && !sameDay)}`
+}
+
 export function formatWidth(seconds: number): string {
   if (seconds < 60) return `${seconds} 秒`
   if (seconds < 3600) return `${seconds / 60} 分钟`
