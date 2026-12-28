@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp, PlugZap, Search, WrapText, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, scopeKey, type Scope } from '../lib/api'
@@ -10,7 +10,17 @@ import { Badge, Button, Card, CardHeader, Empty, ErrorBox, Spinner } from './ui'
 const STEP = 50
 const MAX_CONTEXT = 200 // Keep in sync with web/sources.py.
 
-export function SourceViewer({ scope, target, toolCalls }: { scope: Scope; target: SourceTarget | null; toolCalls?: ToolCall[] }) {
+export function SourceViewer({
+  scope,
+  target,
+  turn,
+  toolCalls,
+}: {
+  scope: Scope
+  target: SourceTarget | null
+  turn?: number
+  toolCalls?: ToolCall[]
+}) {
   const [before, setBefore] = useState(15)
   const [after, setAfter] = useState(15)
   const { state, copy } = useCopy()
@@ -32,10 +42,13 @@ export function SourceViewer({ scope, target, toolCalls }: { scope: Scope; targe
   }, [key])
 
   const query = useQuery({
-    queryKey: [...scopeKey(scope), 'source', key, before, after],
-    queryFn: () => api.source(scope, target!.source, target!.start, target!.end, before, after),
+    queryKey: [...scopeKey(scope), 'source', turn, key, before, after],
+    queryFn: () => api.source(scope, target!.source, target!.start, target!.end, before, after, turn),
+    staleTime: 0,
+    gcTime: 0,
     enabled: !!target && !mcp,
-    placeholderData: keepPreviousData,
+    // 仅扩展同一条引用的上下文时复用旧行；不要把上一个位置的原文放在新标题下。
+    placeholderData: (prev) => (prev?.line_start === target?.start && prev?.line_end === target?.end ? prev : undefined),
     retry: false,
   })
 
@@ -86,7 +99,7 @@ export function SourceViewer({ scope, target, toolCalls }: { scope: Scope; targe
     return <McpSourceView target={target} mcp={mcp} toolCalls={toolCalls} />
   }
 
-  const data = query.data
+  const data = query.error ? undefined : query.data
   const range = `${target.start}${target.end !== target.start ? `-${target.end}` : ''}`
   const ref = `${target.source}:${range}`
   const { dir, name } = splitPath(target.source)

@@ -16,8 +16,9 @@ import { validateWorkspaceSearch } from './workspace-search'
 
 describe('validateWorkspaceSearch', () => {
   it('keeps valid params and drops malformed ones', () => {
-    expect(validateWorkspaceSearch({ turn: '3', src: 'log/0', start: 10, end: '12', ev: 'e1', panel: 'source' })).toEqual({
+    expect(validateWorkspaceSearch({ turn: '3', srcTurn: '3', src: 'log/0', start: 10, end: '12', ev: 'e1', panel: 'source' })).toEqual({
       turn: 3,
+      srcTurn: 3,
       src: 'log/0',
       start: 10,
       end: 12,

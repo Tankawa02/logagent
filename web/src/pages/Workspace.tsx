@@ -129,6 +129,8 @@ export function Workspace({
       : null
   const target = explicitTarget ?? evidence[0] ?? null
   const activeEvidence = explicitTarget ? search.ev : evidence[0]?.evidenceKey
+  // 时间线、未存档回答没有 srcTurn；旧版证据链接只有 ev。
+  const sourceTurn = explicitTarget ? (search.srcTurn ?? (search.ev ? turnNumber : undefined)) : turnNumber
   const owner = scope.kind === 'owner'
   const canChat = owner && !!meta.data?.can_chat
   // 能提问时主区是对话；只读（分享链接 / 未配置模型）时主区直接是报告
@@ -170,9 +172,11 @@ export function Workspace({
   }, [panel, overlayPanel, closePanel])
 
   const openSource = useCallback(
-    (next: SourceTarget) => {
+    (next: SourceTarget, srcTurn?: number) => {
       setSearch((prev) => ({
         ...prev,
+        turn: srcTurn ?? prev.turn,
+        srcTurn,
         src: next.source,
         start: next.start,
         end: next.end,
@@ -182,19 +186,20 @@ export function Workspace({
     },
     [setSearch],
   )
-  const pickTurn = useCallback((n: number) => setSearch((prev) => ({ ...prev, turn: n, ev: undefined })), [setSearch])
-  const showTurnReport = useCallback(
-    (n: number) => setSearch((prev) => ({ ...prev, turn: n, panel: 'report', ev: undefined })),
+  const openReportSource = useCallback((next: SourceTarget) => openSource(next, turnNumber), [openSource, turnNumber])
+  const pickTurn = useCallback(
+    (n: number, panel?: Panel) => setSearch((prev) => ({ turn: n, panel: panel ?? prev.panel, at: prev.at })),
     [setSearch],
   )
+  const showTurnReport = useCallback((n: number) => pickTurn(n, 'report'), [pickTurn])
   const onTurnSaved = useCallback(
     (n: number) => {
       void client.invalidateQueries({ queryKey: [...scopeKey(scope), 'session'] })
       void client.invalidateQueries({ queryKey: [...scopeKey(scope), 'timeline'] })
       void client.invalidateQueries({ queryKey: ['sessions'] })
-      setSearch((prev) => ({ ...prev, turn: n, ev: undefined }))
+      pickTurn(n)
     },
-    [client, scope, setSearch],
+    [client, scope, pickTurn],
   )
 
   if (session.isLoading) return <PageSkeleton label="加载会话" />
@@ -214,7 +219,7 @@ export function Workspace({
   const info = session.data
   const PanelIcon = PANEL_META[shownPanel ?? 'report'].icon
   const report = (
-    <ReportPane scope={scope} info={info} turnNumber={turnNumber} activeEvidence={search.ev} onPick={pickTurn} onOpen={openSource} />
+    <ReportPane scope={scope} info={info} turnNumber={turnNumber} activeEvidence={search.ev} onPick={pickTurn} onOpen={openReportSource} />
   )
 
   return (
@@ -346,11 +351,17 @@ export function Workspace({
                         evidence={evidence}
                         active={activeEvidence}
                         onBack={panels.includes('report') ? () => openPanel('report') : undefined}
-                        onOpen={openSource}
+                        onOpen={openReportSource}
                       />
                     )}
                     <div className="min-h-0 flex-1">
-                      <SourceViewer scope={scope} target={target} toolCalls={turnPayload.data?.tool_calls} />
+                      <SourceViewer
+                        key={`${session.dataUpdatedAt}:${sourceTurn}:${target?.source}`}
+                        scope={scope}
+                        target={target}
+                        turn={sourceTurn}
+                        toolCalls={turnPayload.data?.tool_calls}
+                      />
                     </div>
                   </div>
                 )}

@@ -4,6 +4,7 @@ export type Panel = 'report' | 'source' | 'timeline'
 export interface WorkspaceSearch {
   turn?: number
   src?: string
+  srcTurn?: number
   start?: number
   end?: number
   ev?: string
@@ -22,6 +23,7 @@ export function validateWorkspaceSearch(search: Record<string, unknown>): Worksp
   return {
     turn: num(search.turn),
     src: str(search.src),
+    srcTurn: num(search.srcTurn),
     start: num(search.start),
     end: num(search.end),
     ev: str(search.ev),
