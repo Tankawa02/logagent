@@ -53,11 +53,31 @@ def test_off_by_a_few_lines_is_shifted_with_actual_range(sample_log: Path) -> No
     assert "第 4-4 行" in item["note"]
 
 
-def test_fuzzy_match_never_tolerates_changed_numbers(sample_log: Path) -> None:
+@pytest.mark.parametrize(("original", "changed"), [
+    ("status=PAID", "status=FAILED"),
+    ("status=PAID", "status=UNPAID"),
+    ("retry=true", "retry=false"),
+    ("is not ready", "is ready"),
+    ("if amount >= limit", "if amount <= limit"),
+])
+def test_similar_but_contradictory_excerpts_are_not_verified(tmp_path: Path, original: str, changed: str) -> None:
+    log = tmp_path / "callback.log"
+    line = f"2026-10-10T14:00:06.173+08:00 INFO pay-callback [P20261010032] channel=wechat handled {original} cost=64ms"
+    log.write_text(line + "\nother event\n", encoding="utf-8")
+    altered = line.replace(original, changed)
+    for start in (1, 2):  # 近似内容既不能核对通过，也不能当成行号偏移
+        assert _check(log, source=log.name, start=start, end=start, excerpt=altered)["status"] == "mismatch"
+    check = check_analysis(_analysis_with(_ev("mcp://demo/read", 1, 1, altered)), [], [],
+                           mcp_outputs=[("mcp__demo__read", line)])
+    assert check["mismatch"] == 1
+    assert _check(log, source=log.name, start=1, end=1, excerpt=line)["status"] == "verified"
+
+
+def test_match_never_tolerates_changed_numbers(sample_log: Path) -> None:
     # 只改一个数字的“近似”摘录：字符相似度很高，但数字对不上，必须判为不符
     item = _check(sample_log, source="app.log", start=4, end=4, excerpt="ERROR [order] payment failed order=1009")
     assert item["status"] == "mismatch"
-    # 引用的编号是原文编号的前缀（order=100 vs order=1001）也不能算匹配，精确包含和模糊匹配都一样
+    # 引用的编号是原文编号的前缀（order=100 vs order=1001）也不能算匹配
     item = _check(sample_log, source="app.log", start=4, end=4, excerpt="ERROR [order] payment failed order=100")
     assert item["status"] == "mismatch"
     item = _check(sample_log, source="app.log", start=4, end=4, excerpt="ERROR [order]: payment failed, order=100")

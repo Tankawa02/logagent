@@ -12,7 +12,7 @@ Pydantic 只能校验字段格式，校验不了行号与摘录是否真实。�
 比对规则刻意宽松，只为抓“编造的行号或原文”，不为挑措辞：
 - 去掉工具输出里的行号前缀（`42: `、`42- `、`app.log:42  `、`  42 | `、`app/x.py:42: `）
 - 按 `…` / `...` / 截断提示切成片段，逐段做子串匹配
-- 空白折叠、全半角归一；仍不命中时允许极小的字符差异（相似度 ≥ 0.9）
+- 折叠空白、归一全半角；仅容忍摘录中额外的分隔标点，不用字符相似度判定核对通过
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from contextlib import closing
 from dataclasses import asdict, dataclass
-from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Literal
 
@@ -38,9 +37,6 @@ SHIFT_TOLERANCE = 5
 # 单条证据最多回查的行数，防止 line_end 写成超大值时读穿大日志。
 # 超出部分没查到时标为“无法核对”，不会把后面可能存在的真实摘录误判为不符。
 MAX_CHECK_LINES = 500
-# 单行参与模糊比对的最大长度，避免超长 JSON 行拖慢 difflib
-_FUZZY_LINE_CHARS = 2000
-_FUZZY_RATIO = 0.9
 _MIN_PIECE = 3
 _MAX_CODE_BYTES = 5 * 1024 * 1024
 
@@ -263,26 +259,14 @@ def _requirements(excerpt: str) -> list[list[list[str]]]:
             pieces = [p for p in (_norm(s) for s in _SPLIT.split(form)) if len(p) >= _MIN_PIECE]
             if pieces and pieces not in variants:
                 variants.append(pieces)
+                # 允许摘录把「[order] payment failed order=…」写成「[order]: payment failed, order=…」。
+                # 只去掉摘录里空格前的展示标点，不忽略原文中的否定词、运算符、数值或状态差异。
+                plain = [re.sub(r"(?<=\]):(?= )|,(?= )", "", piece) for piece in pieces]
+                if plain != pieces:
+                    variants.append(plain)
         if variants:
             reqs.append(variants)
     return reqs
-
-
-_DIGITS = re.compile(r"\d+")
-
-
-def _fuzzy_contains(piece: str, line: str) -> bool:
-    if len(piece) < 12:  # 短片段不做模糊匹配，避免误判为命中
-        return False
-    # 数字（id、行号、状态码、耗时）必须原样出现：编造的引用往往就是改了数字，不能被“相似度够高”放过
-    # 必须是完整的数字 token：子串判断会让 order=1009 匹配上原文的 order=10090
-    numbers = set(_DIGITS.findall(line))
-    if any(number not in numbers for number in _DIGITS.findall(piece)):
-        return False
-    line = line[:_FUZZY_LINE_CHARS]
-    matcher = SequenceMatcher(None, piece, line, autojunk=False)
-    matched = sum(block.size for block in matcher.get_matching_blocks())
-    return matched / len(piece) >= _FUZZY_RATIO
 
 
 def _contains(piece: str, line: str) -> bool:
@@ -302,13 +286,8 @@ def _contains(piece: str, line: str) -> bool:
     return False
 
 
-def _line_satisfies(variants: list[list[str]], line: str, fuzzy: bool) -> bool:
-    for pieces in variants:
-        if all(_contains(p, line) for p in pieces):
-            return True
-        if fuzzy and all(_contains(p, line) or _fuzzy_contains(p, line) for p in pieces):
-            return True
-    return False
+def _line_satisfies(variants: list[list[str]], line: str) -> bool:
+    return any(all(_contains(piece, line) for piece in pieces) for pieces in variants)
 
 
 def _locate(reqs: list[list[list[str]]], lines: dict[int, str], lo: int, hi: int) -> list[int] | None:
@@ -316,11 +295,7 @@ def _locate(reqs: list[list[list[str]]], lines: dict[int, str], lo: int, hi: int
     normalized = {n: _norm(t) for n, t in lines.items() if lo <= n <= hi}
     hits: list[int] = []
     for variants in reqs:
-        found = None
-        for fuzzy in (False, True):
-            found = next((n for n, text in normalized.items() if _line_satisfies(variants, text, fuzzy)), None)
-            if found is not None:
-                break
+        found = next((n for n, text in normalized.items() if _line_satisfies(variants, text)), None)
         if found is None:
             return None
         hits.append(found)
@@ -525,14 +500,14 @@ def relocate(resolver: SourceResolver, evidence: dict[str, Any]) -> tuple[int, i
     except Exception:  # noqa: BLE001 — 修正是锦上添花，读取失败就放弃
         return None
     normalized = {n: _norm(t) for n, t in lines.items()}
-    starts = [n for n, text in normalized.items() if _line_satisfies(reqs[0], text, False)][:_RELOCATE_MAX_STARTS]
+    starts = [n for n, text in normalized.items() if _line_satisfies(reqs[0], text)][:_RELOCATE_MAX_STARTS]
     cited = int(evidence.get("line_start") or 1)
     found: list[tuple[int, int]] = []
     for start in starts:
         hits, cursor = [start], start
         for variants in reqs[1:]:
             nxt = next((n for n in range(cursor + 1, cursor + 2 + SHIFT_TOLERANCE)
-                        if n in normalized and _line_satisfies(variants, normalized[n], False)), None)
+                        if n in normalized and _line_satisfies(variants, normalized[n])), None)
             if nxt is None:
                 break
             hits.append(nxt)
