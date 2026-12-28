@@ -27,7 +27,9 @@ function Bars({ className, errorClass }: { className: string; errorClass: string
   )
 }
 
-/** 首页输入框上沿的「日志信号带」：一道光来回扫描，扫过的柱子亮起来 */
+const LIT = { className: 'fill-primary/70', errorClass: 'fill-red-500' }
+
+/** 首页输入框上沿的「日志信号带」：光从左到右扫过，柱子依次亮起；系统要求减少动态效果时改为原地明暗 */
 export function SignalBand({ className = '' }: { className?: string }) {
   return (
     <div
@@ -37,10 +39,15 @@ export function SignalBand({ className = '' }: { className?: string }) {
       <div className="absolute inset-0 origin-bottom animate-grow-y">
         <Bars className="fill-foreground/[0.09]" errorClass="fill-red-500/35" />
       </div>
-      <div className="scan-window absolute inset-y-0 left-0">
-        <div className="scan-content relative h-full">
-          <Bars className="fill-primary/70" errorClass="fill-red-500" />
+      {['', 'scan-late'].map((phase) => (
+        <div key={phase} className={`scan-window absolute inset-y-0 left-0 ${phase}`}>
+          <div className="scan-content relative h-full">
+            <Bars {...LIT} />
+          </div>
         </div>
+      ))}
+      <div className="signal-glow absolute inset-0">
+        <Bars {...LIT} />
       </div>
     </div>
   )
