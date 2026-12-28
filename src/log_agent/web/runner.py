@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from ..db import connect_db
-from ..render import StreamRenderer
+from ..render import StreamRenderer, TurnResult
 from ..sessions import SessionInfo, SessionStore
 
 Emit = Callable[[dict[str, Any]], None]
@@ -295,6 +295,7 @@ class WebStreamRenderer(StreamRenderer):
 
     def _on_phase(self, name: str) -> None:
         self.phase(name)
+        self.check_cancelled()
 
     def check_cancelled(self) -> None:
         if self.cancelled.is_set():
@@ -312,11 +313,9 @@ class WebStreamRenderer(StreamRenderer):
 
     def _on_message(self, message_stream: Any) -> None:
         self.check_cancelled()
+        # 中断时保留 live_answer，让 run() 补存残段而不重复推送。
+        super()._on_message(_TextTap(message_stream, self))
         self.live_answer = False
-        try:
-            super()._on_message(_TextTap(message_stream, self))
-        finally:
-            self.live_answer = False
         self.emit(custom("log_agent.draft", {"reset": True}))
 
     def _on_tool(self, tool_stream: Any) -> None:
@@ -329,8 +328,8 @@ class WebStreamRenderer(StreamRenderer):
                 "id": run.call_id, "name": run.name, "label": run.label, "args": run.args, "note": run.note,
             }))
 
-    def _record(self, run, subagent: str = "") -> None:
-        super()._record(run, subagent)
+    def _record(self, run, subagent: str = "", incomplete: bool = False) -> None:
+        super()._record(run, subagent, incomplete=incomplete)
         record = asdict(self.records[-1])
         self.emit(custom("log_agent.tool_end", {"id": run.call_id, "label": run.label, **record}))
 
@@ -400,8 +399,12 @@ def run_turn(
     from ..experience import open_session as open_experience
     from ..export import build_payload
     from .app import _redacted_copy
+    from .attachments import build_content, describe
 
     settings = dict(info.settings)
+    pending_note = settings.pop("pending_note", None)
+    attachments = attachments or []
+    similar: list[dict[str, Any]] = []
     original_emit = emit
 
     def emit(event):
@@ -414,6 +417,39 @@ def run_turn(
     try:
         store = SessionStore(conn)
         no_redact = session_no_redact(store, info.name)
+
+        def save(result: TurnResult, effective_logs: list[str]) -> dict[str, Any]:
+            payload = build_payload(
+                result, question=question, logs=effective_logs, code=info.code, model=info.model,
+                settings={**settings, "no_redact": no_redact},
+            )
+            if similar:
+                payload["similar_cases"] = similar
+            if attachments:
+                payload["attachments"] = describe(attachments)
+            store.record_turn(info.name, question, result.usage.get("total", 0), payload)
+            if pending_note and result.ok:
+                latest = store.get(info.name)
+                if latest is not None and latest.settings.get("pending_note") == pending_note:
+                    store.touch(info.name, latest.logs, latest.code, latest.model,
+                                {k: v for k, v in latest.settings.items() if k != "pending_note"})
+            updated = store.get(info.name)
+            emit(custom("log_agent.turn", {
+                "turn": updated.turns if updated else None,
+                "status": payload["status"],
+                "error": payload["error"],
+                "summary": payload["summary"],
+                "structured_status": payload["structured_status"],
+            }))
+            if result.error:
+                emit(_event("RUN_ERROR", threadId=thread_id, runId=run_id, message=result.error))
+            else:
+                emit(_event("RUN_FINISHED", threadId=thread_id, runId=run_id, finishReason="stop"))
+            return payload
+
+        # 先到的停止请求也要形成可追溯的轮次；不连接 MCP、不启动模型，不消费待发送的来源更改。
+        if cancelled.is_set():
+            return save(TurnResult(interrupted=True), list(info.logs))
         with ExitStack() as stack:
             stack.enter_context(timefilter.override_timezone(settings.get("timezone") or "UTC"))
             stack.enter_context(logfile.override_forced_encoding(settings.get("encoding") or None))
@@ -461,6 +497,8 @@ def run_turn(
                             + (f"（{reasons}）" if reasons else "")
                         )
 
+            if cancelled.is_set():
+                return save(TurnResult(interrupted=True), list(info.logs))
             checkpointer = SqliteSaver(conn)
             factory_kwargs: dict[str, Any] = {
                 "model": info.model,
@@ -478,7 +516,6 @@ def run_turn(
             except Exception:
                 first_turn = True
             message = (_build_context_message(info.logs, info.code, question, baseline) if first_turn else question)
-            similar: list[dict[str, Any]] = []
             if first_turn:
                 from ..cases import first_turn_hint
 
@@ -487,14 +524,10 @@ def run_turn(
                 if similar:
                     emit(custom("log_agent.similar_cases", {"cases": similar}))
             # 会话中途在网页上改了来源 / 范围：和 CLI 的 source_note 一样，在下一条消息前告知模型
-            pending_note = settings.pop("pending_note", None)
             if pending_note and not first_turn:
                 message = f"{pending_note}\n\n{message}"
             if prefix:
                 message = f"{prefix}\n\n{message}"
-            from .attachments import build_content, describe
-
-            attachments = attachments or []
             # 文本附件按上面已应用的会话脱敏设置处理；有图片时变成多模态内容块
             content = build_content(message, attachments)
 
@@ -505,7 +538,9 @@ def run_turn(
             result = renderer.run(agent, {"messages": [{"role": "user", "content": content}]}, config=config)
             renderer.close_message()
             renderer.phase("saving")
-            if memory is not None:
+            if cancelled.is_set():
+                result.interrupted = True
+            if memory is not None and not result.interrupted:
                 # 候选登记进记忆库；对话页收到事件后重新拉取本会话待确认的候选，直接在对话里请用户确认
                 try:
                     immediate = memory.finish_turn(question)
@@ -524,33 +559,7 @@ def run_turn(
                         merged_logs = list(dict.fromkeys([*latest_for_logs.logs, *added_staged]))
                         store.touch(info.name, merged_logs, latest_for_logs.code, latest_for_logs.model, latest_for_logs.settings)
 
-            payload = build_payload(
-                result, question=question, logs=effective_logs, code=info.code, model=info.model,
-                settings={**settings, "no_redact": no_redact},
-            )
-            if similar:
-                payload["similar_cases"] = similar
-            if attachments:
-                payload["attachments"] = describe(attachments)
-            store.record_turn(info.name, question, result.usage.get("total", 0), payload)
-            if pending_note:
-                latest = store.get(info.name)
-                if latest is not None and latest.settings.get("pending_note") == pending_note:
-                    store.touch(info.name, latest.logs, latest.code, latest.model,
-                                {k: v for k, v in latest.settings.items() if k != "pending_note"})
-            updated = store.get(info.name)
-            emit(custom("log_agent.turn", {
-                "turn": updated.turns if updated else None,
-                "status": payload["status"],
-                "error": payload["error"],
-                "summary": payload["summary"],
-                "structured_status": payload["structured_status"],
-            }))
-            if result.error:
-                emit(_event("RUN_ERROR", threadId=thread_id, runId=run_id, message=result.error))
-            else:
-                emit(_event("RUN_FINISHED", threadId=thread_id, runId=run_id, finishReason="stop"))
-            return payload
+            return save(result, effective_logs)
     finally:
         if memory is not None:
             memory.store.close()

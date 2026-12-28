@@ -449,6 +449,9 @@ class StreamRenderer:
             merged["callbacks"] = callbacks
         return merged
 
+    def check_cancelled(self) -> None:
+        """终端直接响应 Ctrl+C，Web 渲染器在这里把停止请求转为中断。"""
+
     def _on_phase(self, name: str) -> None:
         """收尾阶段钩子：终端有自己的输出，Web 渲染器覆盖它把阶段推给浏览器。"""
 
@@ -480,6 +483,7 @@ class StreamRenderer:
             )
             try:
                 with live:
+                    self.check_cancelled()
                     with agent.stream_events(payload, config=config, version="v3") as stream:
                         for kind, item in stream.interleave("messages", "tool_calls"):
                             if kind == "messages":
@@ -566,6 +570,24 @@ class StreamRenderer:
             llm_calls=list(self.llm_calls),
         )
         post = getattr(agent, "log_agent_post", None)
+        try:
+            self._postprocess(agent, post, question, result)
+            self.check_cancelled()
+        except KeyboardInterrupt:
+            self.interrupted = result.interrupted = True
+        result.usage_by_model = self._usage_by_model(result)
+        if post is not None:
+            result.elapsed = round(time.perf_counter() - self.start, 3)  # 收尾调用也算进本轮耗时
+        return result
+
+    def _postprocess(self, agent: Any, post: Any, question: str, result: TurnResult) -> None:
+        # 先记下已发生的调用；中断只跳过后续步骤，不丢已返回的结果和用量。
+        experience = getattr(agent, "log_agent_experience", None)
+        if experience is not None:
+            self._absorb_post_calls(result, [c for c in experience.drain_calls() if c.get("usage") or c.get("model")])
+        if result.interrupted:
+            return
+        self.check_cancelled()
         if (result.structured_status != "valid" and post is not None and post.extracts
                 and result.ok and result.report.strip()):
             self._on_phase("structuring")
@@ -573,6 +595,7 @@ class StreamRenderer:
             self._absorb_post_calls(result, calls)
             if analysis is not None:
                 result.adopt_analysis(analysis, "extracted")
+            self.check_cancelled()
         if result.structured_status != "valid":
             if not self.silent:
                 console.print(Text("未获取到有效结构化报告，保留原始回答；自动化异常判定为未知。", style="warn"))
@@ -599,6 +622,7 @@ class StreamRenderer:
                     "mismatch": 0, "unresolved": 0, "items": [],
                     "error": redact_log(f"{type(exc).__name__}: {exc}"),
                 }
+            self.check_cancelled()
             check = result.evidence_check
             if (post is not None and post.repairs and check and not check.get("error")
                     and (check["mismatch"] or check["shifted"])):
@@ -622,15 +646,9 @@ class StreamRenderer:
                     print_repair_note(repair)
             if not self.silent:
                 print_evidence_check(result.evidence_check)
-        experience = getattr(agent, "log_agent_experience", None)
-        if experience is not None:
-            self._absorb_post_calls(result, [c for c in experience.drain_calls() if c.get("usage") or c.get("model")])
+        self.check_cancelled()
         if experience is not None and post is not None and post.usable and experience.should_reflect(result):
             self._reflect(experience, post, question, result)
-        result.usage_by_model = self._usage_by_model(result)
-        if post is not None:
-            result.elapsed = round(time.perf_counter() - self.start, 3)  # 收尾调用也算进本轮耗时
-        return result
 
     def _reflect(self, experience: Any, post: Any, question: str, result: TurnResult) -> None:
         """在线经验复盘（默认关闭）：失败只记录，不影响本轮报告。"""
