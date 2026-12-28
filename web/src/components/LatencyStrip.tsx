@@ -1,5 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
+import { durationHeight, durationTicks, tickText } from '../lib/duration-scale'
 import { formatDayTime, formatDuration } from '../lib/format'
 import type { TraceItem } from '../lib/types'
 import { STATUS_BAR } from './TraceStatusBadge'
@@ -44,22 +45,38 @@ export function LatencyStrip({ items }: { items: TraceItem[] }) {
         </p>
       </div>
       {/* 下面的表格是同一份数据的可访问版本，这里不进 Tab 顺序 */}
-      <div className="mt-2.5 flex h-14 items-end" onPointerLeave={() => setHover(null)} aria-hidden>
-        {bars.map((bar, i) => (
+      <div className="relative mt-3 h-20" aria-hidden>
+        {durationTicks(max).map((seconds) => (
           <div
-            key={`${bar.session}-${bar.turn}`}
-            onPointerEnter={() => setHover(i)}
-            onClick={() => void navigate({ to: '/trace/$name/$turn', params: { name: bar.session, turn: String(bar.turn) } })}
-            className="flex h-full flex-1 cursor-pointer items-end justify-center px-px"
+            key={seconds}
+            className="absolute inset-x-0 flex translate-y-1/2 items-center gap-2"
+            style={{ bottom: `${durationHeight(seconds, max)}%` }}
           >
-            <span
-              className={`soft-y w-full max-w-2.5 origin-bottom animate-grow-y rounded-t-[2px] transition-opacity duration-150 ${STATUS_BAR[bar.status] ?? STATUS_BAR.ok} ${
-                hover === null ? 'opacity-80' : hover === i ? 'opacity-100' : 'opacity-35'
-              }`}
-              style={{ height: `${Math.max(5, (bar.elapsed_seconds / max) * 100)}%`, animationDelay: `${Math.min(i * 12, 400)}ms` }}
-            />
+            <span className="h-px flex-1 bg-border/60" />
+            <span className="num w-7 shrink-0 text-right text-[10px] leading-none text-muted-foreground">{tickText(seconds)}</span>
           </div>
         ))}
+        {/* 右侧留给参考线标签 */}
+        <div className="absolute inset-y-0 left-0 right-9 flex items-end border-b border-border" onPointerLeave={() => setHover(null)}>
+          {bars.map((bar, i) => (
+            <div
+              key={`${bar.session}-${bar.turn}`}
+              onPointerEnter={() => setHover(i)}
+              onClick={() => void navigate({ to: '/trace/$name/$turn', params: { name: bar.session, turn: String(bar.turn) } })}
+              className="flex h-full flex-1 cursor-pointer items-end justify-center"
+            >
+              <span
+                className={`soft-y w-[62%] max-w-8 origin-bottom animate-grow-y rounded-t-[3px] transition-opacity duration-150 ${STATUS_BAR[bar.status] ?? STATUS_BAR.ok} ${
+                  hover === null ? 'opacity-80' : hover === i ? 'opacity-100' : 'opacity-35'
+                }`}
+                style={{
+                  height: `max(2px, ${durationHeight(bar.elapsed_seconds, max)}%)`,
+                  animationDelay: `${Math.min(i * 12, 400)}ms`,
+                }}
+              />
+            </div>
+          ))}
+        </div>
       </div>
     </section>
   )
