@@ -409,3 +409,65 @@ description = "远程日志"
         json={"logs": [], "code": [], "mcp": ["remote"]},
     )
     assert upd.status_code == 200 and upd.json()["logs"] == [] and upd.json()["settings"]["mcp"] == ["remote"]
+
+
+def test_web_mcp_read_back_and_snapshots(tmp_path: Path, remote_server_script: Path) -> None:
+    from functools import partial
+
+    _write(
+        user_config_path(),
+        '[mcp]\nmax_output_chars=500\n[mcp.servers.remote]\ntransport="stdio"\n'
+        f"command={json.dumps(sys.executable)}\nargs=[{json.dumps(str(remote_server_script))}]\n",
+    )
+
+    def factory(service: str, *, mcp: McpSession, checkpointer: Any, **kwargs: Any):
+        class ReadBack(ScriptedChatModel):
+            def _next(self) -> AIMessage:
+                if self.cursor == 1:
+                    self.script.insert(1, tool_call(
+                        "read_log_chunk", f"r-{service}", path=mcp.staged_logs[-1], start_line=17, num_lines=1,
+                    ))
+                return super()._next()
+
+        model = ReadBack(script=[
+            tool_call("mcp__remote__fetch_remote_logs", f"m-{service}", service=service, lines=20),
+            AIMessage(content="读取完毕。"),
+        ])
+        return agent_module.build_agent(model=model, checkpointer=checkpointer, mcp=mcp)
+
+    db = tmp_path / "sessions.db"
+    with sqlite3.connect(db) as conn:
+        store = SessionStore(conn)
+        store.touch("demo", [], [], "openai:gpt-test", {"mcp": ["remote"]})
+        for service in ("pay", "cart"):
+            payload = runner.run_turn(
+                db_path=db, info=store.get("demo"), question=service, emit=lambda event: None,
+                cancelled=threading.Event(), agent_factory=partial(factory, service), base_url=None,
+                thread_id="demo", run_id=service, mcp_cwd=tmp_path,
+            )
+            assert f"[{service}] timeout order=1017" in payload["tool_calls"][-1]["output"]
+        first, second = store.get("demo").logs
+        assert store.turn("demo", 1)["logs"] == [first]
+        assert store.turn("demo", 2)["logs"] == [first, second]
+        assert b"[pay]" in Path(first).read_bytes()
+        assert b"[cart]" in Path(second).read_bytes()
+
+
+def test_concurrent_mcp_staging_is_scoped(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
+
+    from log_agent import scope
+    from log_agent.mcp_client import _RemoteLogStager
+
+    with scope.override_scope([], []):
+        with scope.override_scope([], []), ThreadPoolExecutor(max_workers=4) as pool:
+            jobs = [
+                pool.submit(copy_context().run, _RemoteLogStager(tmp_path).stage, "srv", "logs", str(i))
+                for i in range(8)
+            ]
+            paths = [job.result()[0] for job in jobs]
+            assert [p.read_text().strip() for p in paths] == list(map(str, range(8)))
+            assert scope.current_scope().logs == frozenset(paths)
+            assert scope.log_denied(str(tmp_path / "unregistered.log"))
+        assert all(scope.log_denied(str(p)) for p in paths)

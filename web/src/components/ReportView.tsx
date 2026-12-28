@@ -83,7 +83,7 @@ export function ReportView({
               {ASSESSMENT[analysis.assessment].label}
             </Badge>
           )}
-          {analysis && <Badge>可信度 {CONFIDENCE[analysis.confidence]}</Badge>}
+          {analysis && <Badge>模型自评 {CONFIDENCE[analysis.confidence]}</Badge>}
           {check && (
             <Badge dot tone={CHECK_STATUS[check.status].tone} title={check.error}>
               {CHECK_STATUS[check.status].label}

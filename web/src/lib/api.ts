@@ -91,8 +91,8 @@ export const api = {
   session: (scope: Scope) => request<SessionDetail>(scopeBase(scope)),
   turn: (scope: Scope, turn: number) => request<TurnPayload>(`${scopeBase(scope)}/turns/${turn}`),
   timeline: (scope: Scope, buckets: number) => request<Timeline>(`${scopeBase(scope)}/timeline?${query({ buckets })}`),
-  source: (scope: Scope, source: string, start: number, end: number, before: number, after: number) =>
-    request<SourceContext>(`${scopeBase(scope)}/source?${query({ source, start, end, before, after })}`),
+  source: (scope: Scope, source: string, start: number, end: number, before: number, after: number, turn?: number) =>
+    request<SourceContext>(`${scopeBase(scope)}/source?${query({ source, start, end, before, after, turn })}`),
   exportUrl: (scope: Scope, turn: number, format: 'markdown' | 'json', view = 'detailed') =>
     `${scopeBase(scope)}/export?${query({ turn, format, view })}`,
   shares: (name: string) => request<Share[]>(`/api/sessions/${encodeURIComponent(name)}/shares`),

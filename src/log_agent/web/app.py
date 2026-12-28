@@ -18,7 +18,7 @@ import threading
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import quote
@@ -221,6 +221,15 @@ def _without_trace_detail(payload: dict[str, Any]) -> dict[str, Any]:
         result["tool_calls"] = [{k: v for k, v in c.items() if k not in _TOOL_DETAIL_KEYS} if isinstance(c, dict) else c
                                 for c in result["tool_calls"]]
     return result
+
+
+def _shared_turn(payload: dict[str, Any], info: SessionInfo) -> dict[str, Any]:
+    # 报告的 log/N、code/N 与当轮快照一致。当前路径也需遮蔽；合并只用于显示，绝不用于授权。
+    logs, code = payload.get("logs"), payload.get("code")
+    if isinstance(logs, list) and isinstance(code, list) and all(isinstance(p, str) and p for p in logs + code):
+        info = replace(info, logs=logs + info.logs, code=code + info.code)
+    visible = {k: v for k, v in payload.items() if k != "similar_cases"}
+    return _shared_copy(_without_trace_detail(visible), info)
 
 
 def _load(conn: sqlite3.Connection, name: str) -> tuple[SessionStore, SessionInfo]:
@@ -887,7 +896,7 @@ def _register_read_routes(router: APIRouter, dep, config: WebConfig) -> None:
         payload = {**payload, "settings": {k: v for k, v in payload.get("settings", {}).items() if k != "base_url"}}
         if scope.read_only:
             # 历史案例指向分享对象看不到的其他会话
-            payload = _without_trace_detail(_shared_copy({k: v for k, v in payload.items() if k != "similar_cases"}, info))
+            payload = _shared_turn(payload, info)
         payload = _redacted_copy(payload, scope.redact, ViewSourceResolver(info.logs, info.code))
         if not payload.get("schema_version"):
             payload = {**payload, "analysis": None, "structured_status": "missing"}
@@ -905,14 +914,24 @@ def _register_read_routes(router: APIRouter, dep, config: WebConfig) -> None:
 
     @router.get("/source")
     def source(source: str, start: int, end: int | None = None, before: int = 20, after: int = 20,
-               scope: Scope = Depends(dep)) -> dict[str, Any]:
+               turn: int | None = None, scope: Scope = Depends(dep)) -> dict[str, Any]:
         with _connect(config) as conn:
-            _, info = _load(conn, scope.name)
+            store, info = _load(conn, scope.name)
+            payload = store.turn(scope.name, turn) if turn is not None else None
+        ref = source
+        if turn is not None:
+            if payload is None:
+                raise HTTPException(404, "该轮不存在或未保存报告")
+            target = ViewSourceResolver(payload.get("logs") or [], payload.get("code") or []).resolve(source)
+            if not target or ViewSourceResolver(info.logs, info.code).resolve(str(target[1])) != target:
+                raise HTTPException(409, "该轮引用的来源已变更或不可用，无法查看原文")
+            ref = str(target[1])
         try:
             result = read_context(
-                info.logs, info.code, source, start, end, before=before, after=after,
+                info.logs, info.code, ref, start, end, before=before, after=after,
                 redact=scope.redact, encoding=info.settings.get("encoding") or None,
             )
+            result["source"] = source
             if scope.read_only:
                 result.pop("path", None)
                 if source in info.logs:
@@ -935,7 +954,7 @@ def _register_read_routes(router: APIRouter, dep, config: WebConfig) -> None:
             raise HTTPException(404, f"第 {turn} 轮不存在或未保存报告")
         payload = {**payload, "settings": {k: v for k, v in payload.get("settings", {}).items() if k != "base_url"}}
         if scope.read_only:
-            payload = _without_trace_detail(_shared_copy(payload, info))
+            payload = _shared_turn(payload, info)
         payload = _redacted_copy(payload, scope.redact, ViewSourceResolver(info.logs, info.code))
         if not payload.get("schema_version"):
             payload = {**payload, "schema_version": 2, "analysis": None, "structured_status": "missing", "finding": None}
