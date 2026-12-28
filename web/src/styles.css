@@ -34,6 +34,8 @@
   --brand-soft: oklch(0.955 0.022 205);
   --brand-strong: oklch(0.45 0.08 207);
   --highlight: oklch(0.955 0.055 95);
+  /* 分段控件里选中的那一块：要比轨道（--muted）亮，暗色下 --card 反而更暗，分不出来 */
+  --raised: oklch(1 0 0);
 }
 :root.dark {
   --background: oklch(0.215 0.003 197);
@@ -61,6 +63,7 @@
   --brand-soft: oklch(0.3 0.035 205);
   --brand-strong: oklch(0.8 0.09 200);
   --highlight: oklch(0.34 0.05 90);
+  --raised: oklch(0.38 0.005 197);
 }
 
 @theme inline {
@@ -89,6 +92,7 @@
   --color-brand-soft: var(--brand-soft);
   --color-brand-strong: var(--brand-strong);
   --color-highlight: var(--highlight);
+  --color-raised: var(--raised);
   --color-paper: var(--background);
   --color-paper-dark: var(--background);
 }
@@ -126,14 +130,25 @@
 
   --shadow-composer: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.12);
 
+  /* 全站统一的缓动：起步快、收尾稳。transition-* 类默认就用它 */
+  --ease-smooth: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --default-transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+
   --animate-menu-in: menu-in 120ms ease-out;
-  --animate-panel-in: panel-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-menu-out: menu-out 90ms ease-in forwards;
+  /* 时长与 Workspace.tsx 的 PANEL_MS 一致：面板和对话列一起动 */
+  --animate-panel-in: panel-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-panel-out: panel-out 240ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
   --animate-banner-in: banner-in 200ms ease-out;
   --animate-toast-in: toast-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-dialog-in: dialog-in 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-backdrop-in: backdrop-in 140ms ease-out;
   --animate-drawer-in: drawer-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-tab-in: tab-in 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-message-in: toast-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-fade-in: backdrop-in 160ms ease-out;
+  /* 骨架屏晚一点才出现：本机接口通常几十毫秒就回来，立刻画骨架只会闪一下 */
+  --animate-appear: backdrop-in 160ms ease-out 140ms both;
 
   @keyframes backdrop-in {
     from {
@@ -173,10 +188,20 @@
       transform: translateY(-4px) scale(0.98);
     }
   }
+  @keyframes menu-out {
+    to {
+      opacity: 0;
+      transform: scale(0.98);
+    }
+  }
   @keyframes panel-in {
     from {
-      opacity: 0;
-      transform: translateX(16px);
+      transform: translateX(100%);
+    }
+  }
+  @keyframes panel-out {
+    to {
+      transform: translateX(100%);
     }
   }
   @keyframes banner-in {
@@ -185,6 +210,49 @@
       transform: translateY(-100%);
     }
   }
+}
+
+/*
+ * 退场：components/Presence.tsx 关闭时给外层加 data-presence="closed"，入场动画在这里换成对应的退场。
+ * 比入场短，只淡出加一点位移：用户已经决定离开，不该再等。
+ */
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes drawer-out {
+  to {
+    transform: translateX(-100%);
+  }
+}
+[data-presence='closed'] {
+  pointer-events: none;
+}
+[data-presence='closed'].animate-backdrop-in,
+[data-presence='closed'] .animate-backdrop-in {
+  animation: fade-out 140ms ease-out forwards;
+}
+[data-presence='closed'] .animate-dialog-in {
+  animation: dialog-out 140ms ease-out forwards;
+}
+[data-presence='closed'] .animate-toast-in {
+  animation: toast-out 140ms ease-out forwards;
+}
+[data-presence='closed'] .animate-drawer-in {
+  animation: drawer-out 150ms ease-in forwards;
 }
 
 /*

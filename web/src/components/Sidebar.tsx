@@ -29,6 +29,7 @@ import { MOD } from '../lib/shortcuts'
 import type { SessionSummary } from '../lib/types'
 import { useToast } from './Feedback'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './Menu'
+import { Presence } from './Presence'
 import { openShortcuts } from './ShortcutsDialog'
 import { ThemeCycleButton } from './ThemeToggle'
 import { ErrorBox, Skeleton } from './ui'
@@ -466,21 +467,23 @@ export function Sidebar({
       </div>
 
       <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4" aria-live="polite">
-        {deletion.pending && (
-          <div
-            role="status"
-            className="pointer-events-auto flex animate-toast-in items-center gap-3 rounded-xl bg-foreground py-2 pl-4 pr-2 text-sm text-background shadow-lg motion-reduce:animate-none"
-          >
-            <span className="max-w-[240px] truncate">已删除「{deletion.pending.label}」</span>
-            <button
-              type="button"
-              onClick={undoDelete}
-              className="rounded-md px-2 py-1 font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background/60"
+        <Presence>
+          {deletion.pending && (
+            <div
+              role="status"
+              className="pointer-events-auto flex animate-toast-in items-center gap-3 rounded-xl bg-foreground py-2 pl-4 pr-2 text-sm text-background shadow-lg motion-reduce:animate-none"
             >
-              撤销
-            </button>
-          </div>
-        )}
+              <span className="max-w-[240px] truncate">已删除「{deletion.pending.label}」</span>
+              <button
+                type="button"
+                onClick={undoDelete}
+                className="rounded-md px-2 py-1 font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background/60"
+              >
+                撤销
+              </button>
+            </div>
+          )}
+        </Presence>
       </div>
     </nav>
   )

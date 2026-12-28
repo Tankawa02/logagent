@@ -21,6 +21,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -203,7 +204,6 @@ export function ChatPanel({
   const fileInput = useRef<HTMLInputElement>(null)
   /** 在输入框里按 ↑ / ↓ 翻看之前问过的问题时，当前停在第几个 */
   const [historyIndex, setHistoryIndex] = useState<number | null>(null)
-  const [inputFocused, setInputFocused] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const [notifyPermission, setNotifyPermission] = useState(() =>
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
@@ -211,6 +211,12 @@ export function ChatPanel({
   const root = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
+  // 滚动条的位置始终留着（scrollbar-gutter），输入框右侧让出同样的宽度，才能和消息列左右对齐
+  const [gutter, setGutter] = useState(0)
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (el) setGutter(el.offsetWidth - el.clientWidth)
+  }, [])
   const client = useQueryClient()
   const toast = useToast()
   const memoryKey = ['memory', 'session', session]
@@ -603,7 +609,7 @@ export function ChatPanel({
   return (
     <div ref={root} className="@container flex h-full min-h-0 flex-col">
       <div className="relative min-h-0 flex-1">
-        <div ref={scroller} className="h-full overflow-auto">
+        <div ref={scroller} className="h-full overflow-auto [scrollbar-gutter:stable]">
           <div className="mx-auto max-w-3xl px-4 pb-10 pt-8 sm:px-6">
             {messages.length === 0 && !isLoading && (
               <div className="py-20 text-center">
@@ -617,7 +623,9 @@ export function ChatPanel({
                 message.role === 'user' ? (
                   <div
                     key={message.id}
-                    className={`flex flex-col items-end gap-2 ${index > 0 ? 'mt-10 border-t border-zinc-200/80 pt-10 dark:border-zinc-800' : ''}`}
+                    className={`flex flex-col items-end gap-2 ${index > 0 ? 'mt-8 border-t border-border pt-8' : ''} ${
+                      message.id.startsWith('user-') ? 'animate-message-in' : ''
+                    }`}
                   >
                     <AttachmentList items={sentFiles[message.id] ?? savedFiles.get(message.id) ?? []} />
                     <h2 className="max-w-[85%] whitespace-pre-wrap break-words text-pretty rounded-2xl rounded-br-md bg-brand-50 px-4 py-2.5 text-[15px] font-normal leading-relaxed text-zinc-900 ring-1 ring-inset ring-brand-100 dark:bg-brand-950/50 dark:text-zinc-50 dark:ring-brand-900/70">
@@ -646,7 +654,7 @@ export function ChatPanel({
               if (index === lastUserIndex && showActivity) {
                 return [
                   node,
-                  <div key="activity" className="mt-6">
+                  <div key="activity" className="mt-6 animate-message-in">
                     <LiveActivity tools={tools} draftStore={draftStore} running={isLoading} answering={answering} />
                   </div>,
                 ]
@@ -729,8 +737,11 @@ export function ChatPanel({
         )}
       </div>
 
-      <div className="bg-gradient-to-t from-paper via-paper to-transparent px-4 pb-4 pt-2 dark:from-paper-dark dark:via-paper-dark">
-        <div className="mx-auto max-w-3xl space-y-2 sm:px-2">
+      <div
+        style={{ paddingRight: gutter }}
+        className="bg-gradient-to-t from-paper via-paper to-transparent pb-4 pt-2 dark:from-paper-dark dark:via-paper-dark"
+      >
+        <div className="mx-auto max-w-3xl space-y-2 px-4 sm:px-6">
           {queued !== null && (
             <div
               role="status"
@@ -824,8 +835,6 @@ export function ChatPanel({
               }}
               onKeyDown={onKey}
               onPaste={onPaste}
-              onFocus={() => setInputFocused(true)}
-              onBlur={() => setInputFocused(false)}
               rows={1}
               {...{ [PRIMARY_INPUT_ATTR]: '' }}
               placeholder={
@@ -858,12 +867,6 @@ export function ChatPanel({
                 {memory.data && <MemoryStatus memory={memory.data} />}
               </div>
               <div className="flex shrink-0 items-center gap-3">
-                {inputFocused && (
-                  <span className="hidden whitespace-nowrap text-xs text-muted-foreground @lg:inline">
-                    {isLoading ? 'Enter 排队' : 'Enter 发送'} · Shift+Enter 换行
-                    {!input && questions.length > 0 ? ' · ↑ 上一问' : ' · 可粘贴截图'}
-                  </span>
-                )}
                 {isLoading ? (
                   <button
                     type="button"
@@ -889,10 +892,17 @@ export function ChatPanel({
               </div>
             </div>
           </form>
-          <p className="text-center text-xs text-zinc-500 dark:text-zinc-400">
-            {stopping
-              ? '正在停止，当前步骤结束后会保存已输出的部分。'
-              : '切到别的会话或关闭页面不会中断分析，回来可接着看；点停止才会中断本轮。'}
+          {/* 一直占一行：空闲时是按键提示，分析中换成「离开也不会中断」，切换时输入框不跳 */}
+          <p className="flex min-h-4 flex-wrap items-center justify-center text-center text-xs text-muted-foreground">
+            {stopping ? (
+              '正在停止，当前步骤结束后会保存已输出的部分。'
+            ) : isLoading ? (
+              '离开页面不会中断分析，回来可接着看。'
+            ) : (
+              <span className="pointer-coarse:hidden">
+                Enter 发送 · Shift+Enter 换行{!input && questions.length > 0 ? ' · ↑ 上一问' : ' · 可粘贴截图'}
+              </span>
+            )}
             {isLoading && !stopping && notifyPermission === 'default' && (
               <button
                 type="button"
@@ -939,7 +949,7 @@ const AssistantMessage = memo(function AssistantMessage({
   const { state: copyState, copy } = useCopy()
   const reportTurn = turn ?? savedTurn ?? undefined
   return (
-    <article className="mt-6 space-y-3">
+    <article className={`mt-6 space-y-3 ${historic ? '' : 'animate-message-in'}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="flex items-center gap-1.5 text-sm font-medium text-zinc-900 dark:text-zinc-100">
           <ActivityIcon className="h-4 w-4 text-brand-600" aria-hidden />

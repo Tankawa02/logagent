@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isArchiveOrGzip, shouldUploadAsSessionLog } from './attachments'
-import { formatGenerated, parseMcpSource, parseMcpToolName, parseTimestamp, sessionMcpServers, visibleReport } from './format'
+import {
+  distinctNames,
+  formatGenerated,
+  parseMcpSource,
+  parseMcpToolName,
+  parseTimestamp,
+  sessionMcpServers,
+  visibleReport,
+} from './format'
 import { discardPendingQuestion, holdPendingQuestion, setPendingQuestion, takePendingQuestion } from './pending'
 import { validateWorkspaceSearch } from './workspace-search'
 
@@ -102,5 +110,17 @@ describe('timestamp helpers', () => {
     expect(formatGenerated('2026-12-01 11:11:35')).toBe('2026-12-01 11:11:35')
     expect(formatGenerated(null)).toBe('时间未知')
     expect(parseTimestamp('2026-12-01 11:11:35')?.getDate()).toBe(1)
+  })
+})
+
+describe('distinctNames', () => {
+  it('shows only the file name unless names collide', () => {
+    expect(distinctNames(['/var/log/a.log', '/var/log/b.log'])).toEqual(['a.log', 'b.log'])
+    expect(distinctNames(['/srv/order/code', '/srv/sms/code', '/srv/repo'])).toEqual(['order/code', 'sms/code', 'repo'])
+  })
+
+  it('keeps adding parents until paths differ, including Windows paths', () => {
+    expect(distinctNames(['/a/x/logs/app.log', '/a/y/logs/app.log'])).toEqual(['x/logs/app.log', 'y/logs/app.log'])
+    expect(distinctNames(['C:\\one\\app.log', 'C:\\two\\app.log'])).toEqual(['one/app.log', 'two/app.log'])
   })
 })

@@ -141,6 +141,19 @@ export function baseName(path: string): string {
   return path.split(/[\\/]/).pop() || path
 }
 
+/** 一组路径的短名：默认只显示文件名，重名的往前多带几级目录，直到能区分开 */
+export function distinctNames(paths: string[]): string[] {
+  const parts = paths.map((path) => path.split(/[\\/]/).filter(Boolean))
+  const tail = (i: number, depth: number) => parts[i].slice(-depth).join('/') || paths[i]
+  return paths.map((path, i) => {
+    for (let depth = 1; depth < parts[i].length; depth++) {
+      const name = tail(i, depth)
+      if (!paths.some((other, j) => other !== path && tail(j, depth) === name)) return name
+    }
+    return path
+  })
+}
+
 export const ASSESSMENT: Record<Assessment, { label: string; tone: Tone }> = {
   finding: { label: '发现问题', tone: 'red' },
   clear: { label: '未发现问题', tone: 'green' },

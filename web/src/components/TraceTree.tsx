@@ -2,6 +2,7 @@ import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Search, X } from 'lucide-
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { formatDuration, formatTokens, parseMcpToolName } from '../lib/format'
 import { spanMeta, type Span } from './TraceSpanDetail'
+import { SegmentThumb } from './SegmentThumb'
 
 export interface SpanGroup {
   span: Span
@@ -286,18 +287,20 @@ export function TraceTree({
     <div className="flex h-full min-h-0 flex-col">
       <div className="space-y-2.5 border-b border-border px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div role="radiogroup" aria-label="筛选调用" className="inline-flex items-center rounded-lg bg-muted p-0.5">
+          <div role="radiogroup" aria-label="筛选调用" className="relative inline-flex items-center rounded-lg bg-muted p-0.5">
+            <SegmentThumb active={filter} />
             {filters.map((f) => (
               <button
                 key={f.key}
                 type="button"
+                data-segment={f.key}
                 role="radio"
                 aria-checked={filter === f.key}
                 disabled={f.key !== 'all' && f.count === 0}
                 onClick={() => setFilter(f.key)}
-                className={`inline-flex h-7 items-center gap-1 rounded-md px-2 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40 ${
+                className={`relative inline-flex h-7 items-center gap-1 rounded-md px-2 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40 ${
                   filter === f.key
-                    ? 'bg-card font-medium text-foreground shadow-sm'
+                    ? 'font-medium text-foreground'
                     : f.key === 'failed' && f.count
                       ? 'text-red-600 dark:text-red-400'
                       : 'text-muted-foreground hover:text-foreground'

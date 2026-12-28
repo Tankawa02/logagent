@@ -174,7 +174,7 @@ function Step({ tool, last }: { tool: ToolActivity; last: boolean }) {
           : 'border-zinc-200 bg-zinc-50 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400'
 
   return (
-    <li className={`flex gap-3 ${tool.subagent ? 'pl-6' : ''}`}>
+    <li className={`flex animate-message-in gap-3 ${tool.subagent ? 'pl-6' : ''}`}>
       <div className="flex w-5 shrink-0 flex-col items-center">
         <span className={`flex h-5 w-5 items-center justify-center rounded-full border ${iconClass}`}>
           {state === 'running' ? (
@@ -207,7 +207,7 @@ function Step({ tool, last }: { tool: ToolActivity; last: boolean }) {
           )}
           {tool.detail && (
             <code
-              className="min-w-0 truncate rounded bg-zinc-100 px-1.5 font-mono text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
+              className="max-w-[45%] shrink-0 truncate rounded bg-zinc-100 px-1.5 font-mono text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
               title={tool.detail}
             >
               {shortTarget(tool.detail)}

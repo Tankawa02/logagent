@@ -5,6 +5,7 @@ import { api } from '../lib/api'
 import { useModal } from '../lib/hooks'
 import type { McpConfigResponse, McpServer, McpServerPayload, McpTestResult, McpTransport } from '../lib/types'
 import { useConfirm, useToast } from './Feedback'
+import { Presence } from './Presence'
 import { Badge, Button, Collapse, ErrorBox, Spinner, Switch } from './ui'
 
 const FIELD =
@@ -242,18 +243,20 @@ export function McpSettingsSection() {
         )}
       </div>
 
-      {editing && (
-        <McpServerModal
-          mode={editing.mode}
-          server={editing.mode === 'edit' ? editing.server : undefined}
-          onSaved={(next, savedName) => {
-            client.setQueryData(['mcp'], next)
-            setEditing(null)
-            toast(editing.mode === 'create' ? `已添加 MCP 服务「${savedName}」` : `已保存 MCP 服务「${savedName}」`)
-          }}
-          onClose={() => setEditing(null)}
-        />
-      )}
+      <Presence>
+        {editing && (
+          <McpServerModal
+            mode={editing.mode}
+            server={editing.mode === 'edit' ? editing.server : undefined}
+            onSaved={(next, savedName) => {
+              client.setQueryData(['mcp'], next)
+              setEditing(null)
+              toast(editing.mode === 'create' ? `已添加 MCP 服务「${savedName}」` : `已保存 MCP 服务「${savedName}」`)
+            }}
+            onClose={() => setEditing(null)}
+          />
+        )}
+      </Presence>
     </section>
   )
 }

@@ -18,6 +18,7 @@ import { PageScaffold } from '../components/TopBar'
 import { api } from '../lib/api'
 import { MOD } from '../lib/shortcuts'
 import type { MemoryIndex, MemoryItem, MemoryKind, MemorySaveResult } from '../lib/types'
+import { SegmentThumb } from '../components/SegmentThumb'
 
 const GLOBAL = '__global__'
 const MAX = 300
@@ -109,13 +110,15 @@ function MemoryComposer({ index }: { index: MemoryIndex }) {
         <div className="flex flex-wrap items-end gap-3">
           <fieldset>
             <legend className="mb-1.5 text-xs text-muted-foreground">类型</legend>
-            <div className="inline-flex rounded-lg bg-muted p-0.5">
+            <div className="relative inline-flex rounded-lg bg-muted p-0.5">
+              <SegmentThumb active={kind} />
               {KINDS.map((k) => (
                 <label
                   key={k}
+                  data-segment={k}
                   title={KIND_HINT[k]}
-                  className={`cursor-pointer rounded-md px-3 py-1 text-[13px] transition-colors focus-within:ring-2 focus-within:ring-ring/40 ${
-                    kind === k ? 'bg-card font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                  className={`relative cursor-pointer rounded-md px-3 py-1 text-[13px] transition-colors focus-within:ring-2 focus-within:ring-ring/40 ${
+                    kind === k ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   <input type="radio" name="mem-kind" value={k} checked={kind === k} onChange={() => chooseKind(k)} className="sr-only" />

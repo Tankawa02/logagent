@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../lib/api'
 import type { FsEntry, Place } from '../lib/types'
+import { usePresenceProps } from './Presence'
 import { Button, ErrorBox, Spinner } from './ui'
 
 const PLACE_ICON: Record<Place['kind'], typeof Home> = {
@@ -153,11 +154,13 @@ export function FileBrowser({
     }
   }
 
+  const presence = usePresenceProps()
   const sep = listing.data?.sep ?? '/'
   const allLogsHere = entries.filter((e) => e.kind === 'file' && LOG_HINT.test(e.name))
 
   return createPortal(
     <div
+      {...presence}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-[2px] animate-backdrop-in motion-reduce:animate-none sm:items-center sm:p-6"
       onMouseDown={onClose}
     >

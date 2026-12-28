@@ -136,6 +136,18 @@ export function useMediaQuery(query: string) {
   return matches
 }
 
+/** 值变成 undefined 后再保留 ms 毫秒：关闭面板时内容还在，才有东西可播退场动画 */
+export function useLinger<T>(value: T | undefined, ms: number): T | undefined {
+  const [kept, setKept] = useState(value)
+  if (value !== undefined && value !== kept) setKept(value)
+  useEffect(() => {
+    if (value !== undefined) return
+    const timer = setTimeout(() => setKept(undefined), ms)
+    return () => clearTimeout(timer)
+  }, [value, ms])
+  return value ?? kept
+}
+
 /** 复制到剪贴板，成功或失败的提示 1.5 秒后自动消失，卸载时清理计时器 */
 export function useCopy() {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
