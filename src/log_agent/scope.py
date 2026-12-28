@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from threading import Lock
 
 
 @dataclass(frozen=True)
@@ -34,9 +34,16 @@ class AccessScope:
         return any(target == root or target.is_relative_to(root) for root in self.code_roots)
 
 
-_scope: AccessScope | None = None
-_UNSET: Any = object()
-_scope_ctx: ContextVar[Any] = ContextVar("log_agent_scope", default=_UNSET)
+class _ScopeState:
+    """同轮各 Context 副本共享此容器，读取仍返回不可变快照。"""
+
+    def __init__(self, value: AccessScope | None = None) -> None:
+        self.value = value
+        self.lock = Lock()
+
+
+_scope = _ScopeState()
+_scope_ctx = ContextVar("log_agent_scope", default=_scope)
 
 
 def _real(path: str | os.PathLike[str]) -> Path:
@@ -54,36 +61,32 @@ def _make_scope(log_paths: Iterable[str | os.PathLike[str]], code_dirs: Iterable
 
 
 def set_scope(log_paths: Iterable[str | os.PathLike[str]], code_dirs: Iterable[str | os.PathLike[str]]) -> AccessScope:
-    global _scope
-    _scope = _make_scope(log_paths, code_dirs)
-    return _scope
+    scope = _make_scope(log_paths, code_dirs)
+    restore_scope(scope)
+    return scope
 
 
 def clear_scope() -> None:
-    global _scope
-    _scope = None
+    restore_scope(None)
 
 
 def current_scope() -> AccessScope | None:
-    value = _scope_ctx.get()
-    return _scope if value is _UNSET else value
+    return _scope_ctx.get().value
 
 
 def restore_scope(scope: AccessScope | None) -> None:
-    global _scope
-    _scope = scope
+    with _scope.lock:
+        _scope.value = scope
 
 
 def allow_extra_log(path: str | os.PathLike[str]) -> Path:
     """将本轮动态产生的隔离日志文件（如超长 MCP 返回暂存文件）登记进当前生效的访问范围。"""
-    global _scope
     target = _real(path)
-    ctx_val = _scope_ctx.get()
-    if ctx_val is not _UNSET:
-        if ctx_val is not None and target not in ctx_val.logs:
-            _scope_ctx.set(AccessScope(logs=ctx_val.logs | {target}, code_roots=ctx_val.code_roots))
-    elif _scope is not None and target not in _scope.logs:
-        _scope = AccessScope(logs=_scope.logs | {target}, code_roots=_scope.code_roots)
+    state = _scope_ctx.get()
+    with state.lock:
+        scope = state.value
+        if scope is not None and target not in scope.logs:
+            state.value = AccessScope(logs=scope.logs | {target}, code_roots=scope.code_roots)
     return target
 
 
@@ -92,7 +95,7 @@ def override_scope(
     log_paths: Iterable[str | os.PathLike[str]], code_dirs: Iterable[str | os.PathLike[str]]
 ) -> Iterator[AccessScope]:
     scoped = _make_scope(log_paths, code_dirs)
-    token = _scope_ctx.set(scoped)
+    token = _scope_ctx.set(_ScopeState(scoped))
     try:
         yield scoped
     finally:

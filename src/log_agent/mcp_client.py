@@ -261,7 +261,6 @@ class _RemoteLogStager:
         self.directory = directory.expanduser().resolve()
         self.min_chars = min_chars
         self._lock = threading.Lock()
-        self._seq = 0
         self._written_bytes = 0
         self.paths: list[str] = []
 
@@ -277,22 +276,19 @@ class _RemoteLogStager:
         with self._lock:
             if self._written_bytes + len(encoded) > _MAX_STAGED_SESSION_BYTES:
                 return None
-            self._seq += 1
-            seq = self._seq
             self._written_bytes += len(encoded)
         safe_srv = _sanitize_part(server_name)[:24]
         safe_tool = _sanitize_part(raw_tool)[:32]
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        target = self.directory / f"mcp-{safe_srv}-{safe_tool}-{seq:03d}.log"
         content = text if text.endswith("\n") else text + "\n"
-        fd, tmp = tempfile.mkstemp(dir=self.directory, prefix=".mcp-stage-", suffix=".tmp")
+        # 每轮都会新建 stager，不能用从 1 开始的计数器覆盖历史。独占创建，关闭后才登记给工具。
+        fd, target = tempfile.mkstemp(dir=self.directory, prefix=f"mcp-{safe_srv}-{safe_tool}-", suffix=".log")
         try:
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(content)
-            os.replace(tmp, target)
         except BaseException:
             with contextlib.suppress(OSError):
-                os.unlink(tmp)
+                os.unlink(target)
             raise
         with contextlib.suppress(OSError):
             os.chmod(target, 0o600)
