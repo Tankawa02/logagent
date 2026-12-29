@@ -1,4 +1,5 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import type { LucideIcon } from 'lucide-react'
+import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { twMerge } from 'tailwind-merge'
 import { TONE_CLASS, type Tone } from '../lib/format'
 import { StatusDot } from './StatusDot'
@@ -90,7 +91,7 @@ export function Spinner({ className = '' }: { className?: string }) {
 }
 
 export function Skeleton({ className = '' }: { className?: string }) {
-  return <span aria-hidden className={`block animate-pulse rounded-md bg-accent motion-reduce:animate-none ${className}`} />
+  return <span aria-hidden className={`skeleton block rounded-md ${className}`} />
 }
 
 /** 页面级加载占位：形状接近真实内容，加载完成时不会整块跳动 */
@@ -201,6 +202,30 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="animate-fade-in px-4 py-10 text-center text-sm text-muted-foreground">{children}</div>
 }
 
+/** 带图标的空状态：说明这里会有什么、下一步做什么 */
+export function EmptyState({
+  icon: Icon,
+  title,
+  children,
+  className = '',
+}: {
+  icon: LucideIcon
+  title: string
+  children?: ReactNode
+  className?: string
+}) {
+  return (
+    <div className={`relative isolate flex animate-fade-in flex-col items-center overflow-hidden px-6 py-12 text-center ${className}`}>
+      <span className="ambient-glow -top-20 left-1/2 h-56 w-[26rem] -translate-x-1/2" aria-hidden />
+      <span className="flex size-11 animate-pop items-center justify-center rounded-full bg-brand-soft text-brand-strong">
+        <Icon className="size-5" aria-hidden />
+      </span>
+      <p className="mt-3 text-sm font-medium text-foreground">{title}</p>
+      {children && <div className="mt-1 max-w-lg text-pretty text-[13px] leading-6 text-muted-foreground">{children}</div>}
+    </div>
+  )
+}
+
 export function ErrorBox({ error }: { error: unknown }) {
   const message = error instanceof Error ? error.message : String(error)
   return (
@@ -221,8 +246,25 @@ export function List({ items, empty = '待确认 / 暂无信息' }: { items: str
   )
 }
 
-/** 轻量展开/收起过渡：用 CSS grid-template-rows 动画，关闭时隐藏可见性以免 Tab 焦点落入折叠内容 */
-export function Collapse({ open, id, className = '', children }: { open: boolean; id?: string; className?: string; children: ReactNode }) {
+/**
+ * 轻量展开/收起过渡：用 CSS grid-template-rows 动画，关闭时隐藏可见性以免 Tab 焦点落入折叠内容。
+ * lazy：第一次展开时才挂载内容，用于内容很长或挂载后会发请求的折叠区。
+ */
+export function Collapse({
+  open,
+  id,
+  lazy = false,
+  className = '',
+  children,
+}: {
+  open: boolean
+  id?: string
+  lazy?: boolean
+  className?: string
+  children: ReactNode
+}) {
+  const [opened, setOpened] = useState(open)
+  if (open && !opened) setOpened(true)
   return (
     <div
       id={id}
@@ -231,7 +273,7 @@ export function Collapse({ open, id, className = '', children }: { open: boolean
         open ? 'visible grid-rows-[1fr] opacity-100' : 'invisible grid-rows-[0fr] opacity-0'
       } ${className}`}
     >
-      <div className="min-h-0 overflow-hidden">{children}</div>
+      <div className="min-h-0 overflow-hidden">{(!lazy || opened) && children}</div>
     </div>
   )
 }

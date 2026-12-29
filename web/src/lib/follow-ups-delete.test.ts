@@ -39,6 +39,13 @@ describe('followUpsFor', () => {
     expect(followUpsFor(payload(null))).toEqual(followUpsFor(undefined))
   })
 
+  it('prefers model-predicted questions and falls back when they are empty', () => {
+    const report = payload({ issues: [issue()] })
+    const predicted = ['10:05 前后有没有发布？', '影响了多少订单？']
+    expect(followUpsFor({ ...report, follow_ups: predicted })).toEqual(predicted)
+    expect(followUpsFor({ ...report, follow_ups: [] })).toEqual(followUpsFor(report))
+  })
+
   it('asks about unconfirmed root causes and open questions first', () => {
     const result = followUpsFor(payload({ issues: [issue({ open_questions: ['超时是否只发生在高峰期？'] })] }))
     expect(result[0]).toContain('支付回调超时')

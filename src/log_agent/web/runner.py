@@ -5,7 +5,10 @@
 都在 StreamRenderer.run 里，Web 和终端必须得出同一份 TurnResult，存进会话后两边看到的才一致。
 这里只挂几个钩子：
 - 模型流式输出 -> CUSTOM `log_agent.draft`（实时预览，旁白也在这里出现）
+- 推理模型的思考过程 -> CUSTOM `log_agent.thinking`（只用于实时展示，存档走 trace）
 - 工具开始 / 结束 -> CUSTOM `log_agent.tool_start` / `log_agent.tool_end`
+- 工具刚返回 -> CUSTOM `log_agent.tool_returned`：`tool_end` 要等模型再次开口才结算，中间这段不能还显示成在跑
+- 子代理内部开始一步 -> CUSTOM `log_agent.subtool`
 - 报告正文落定（_flush_answer）-> TEXT_MESSAGE_*（前端 useChat 的助手消息）
 - 本轮存档 -> CUSTOM `log_agent.turn`
 工具调用故意不用 TOOL_CALL_* 事件：那会让 TanStack AI 认为是待客户端续接的工具调用并自动再发一次请求，
@@ -30,7 +33,9 @@ from typing import Any
 
 from ..db import connect_db
 from ..render import StreamRenderer, TurnResult
+from ..render_tools import _tool_meta
 from ..sessions import SessionInfo, SessionStore
+from ..subtrace import SubCall
 
 Emit = Callable[[dict[str, Any]], None]
 AgentFactory = Callable[..., Any]
@@ -62,6 +67,10 @@ class TurnCancelled(KeyboardInterrupt):
 
 # 跑完的轮次再保留一会儿：浏览器刚好在结束前后切回来时，仍能重放完整过程而不是 404
 LIVE_RUN_GRACE_SECONDS = 120
+
+
+# 只有最近一段有用的实时文字：每次 reset 清空重来
+_TRANSIENT_TEXT = ("log_agent.draft", "log_agent.thinking")
 
 
 class LiveRun:
@@ -107,7 +116,7 @@ class LiveRun:
         """记下用于重放的事件，同时压缩体积：重放结果不变，但不会随输出的字数线性增长。
 
         - 同一条回答连续的文字增量合并成一条；
-        - 草稿（log_agent.draft）每次 reset 都会清空，之前的草稿事件不再需要重放。
+        - 草稿和思考（_TRANSIENT_TEXT）每次 reset 都会清空，之前的同名事件不再需要重放。
         """
         kind = event.get("type")
         if kind == "CUSTOM" and event.get("name") == "log_agent.turn":
@@ -120,11 +129,12 @@ class LiveRun:
             # 推给订阅者的是原事件对象，这里只替换存档里的那一份，不能原地修改
             self.events[-1] = {**last, "delta": str(last.get("delta", "")) + str(event.get("delta", ""))}
             return
-        if kind == "CUSTOM" and event.get("name") == "log_agent.draft":
+        name = event.get("name")
+        if kind == "CUSTOM" and name in _TRANSIENT_TEXT:
             value = event.get("value") or {}
             if value.get("reset"):
-                self.events = [e for e in self.events if not (e.get("type") == "CUSTOM" and e.get("name") == "log_agent.draft")]
-            elif (last is not None and last.get("type") == "CUSTOM" and last.get("name") == "log_agent.draft"
+                self.events = [e for e in self.events if not (e.get("type") == "CUSTOM" and e.get("name") == name)]
+            elif (last is not None and last.get("type") == "CUSTOM" and last.get("name") == name
                     and "delta" in (last.get("value") or {}) and "delta" in value):
                 merged = str(last["value"]["delta"]) + str(value["delta"])
                 self.events[-1] = {**last, "value": {**last["value"], "delta": merged}}
@@ -244,6 +254,7 @@ class _TextTap:
 
         renderer = self._renderer
         renderer.emit(custom("log_agent.draft", {"reset": True}))
+        self._stream_thinking()
         buffer = ""
         appendix_seen = False
         for delta in self._inner.text:
@@ -267,15 +278,36 @@ class _TextTap:
                     renderer.emit(custom("log_agent.draft", {"delta": delta}))
             yield delta
 
+    def _stream_thinking(self) -> None:
+        """正文开始之前逐个消费原始事件，把思考增量推给浏览器，也让这段时间能响应停止。
+
+        流带回放缓冲：这里读过的事件不影响随后从头迭代 `.text`。
+        """
+        renderer = self._renderer
+        renderer.reset_thinking()
+        if not hasattr(type(self._inner), "__iter__"):
+            return
+        for event in self._inner:
+            renderer.check_cancelled()
+            block = event.get("delta") or event.get("content") or {}
+            kind = block.get("type") if isinstance(block, dict) else None
+            if kind == "reasoning-delta":
+                renderer.emit_thinking(block.get("reasoning") or "")
+            elif kind in ("text-delta", "text"):
+                return
+
     def __getattr__(self, name: str) -> Any:
         return getattr(self._inner, name)
 
 
 class WebStreamRenderer(StreamRenderer):
     def __init__(self, emit: Emit, cancelled: threading.Event, *, linker=None, budget=None,
-                 redact_owner: bool = True) -> None:
+                 redact_owner: bool = True, follow_up_context: dict[str, Any] | None = None) -> None:
         super().__init__(verbose=False, linker=linker, budget=budget, silent=True)
         from .app import _redacted_copy
+
+        # generate_follow_ups 要的 question / asked / has_code：发给 agent 的消息里拼了来源说明，不能直接当用户问题用
+        self.follow_up_context = follow_up_context
 
         self.emit = lambda event: emit(_redacted_copy(event, redact_owner))
         self.cancelled = cancelled
@@ -285,6 +317,33 @@ class WebStreamRenderer(StreamRenderer):
         self.live_answer = False
         self.sent_any = False
         self.current_phase = ""
+        self._thinking_sent = False
+        self._announced: set[str] = set()
+        self.tracker.on_main_tool_finished = self._tool_returned
+        self.tracker.on_subcall_started = self._subcall_started
+
+    def reset_thinking(self) -> None:
+        if self._thinking_sent:
+            self._thinking_sent = False
+            self.emit(custom("log_agent.thinking", {"reset": True}))
+
+    def emit_thinking(self, delta: str) -> None:
+        if delta:
+            self._thinking_sent = True
+            self.emit(custom("log_agent.thinking", {"delta": delta}))
+
+    def _tool_returned(self, call_id: str) -> None:
+        # 很快的工具可能在 tool_start 发出之前就返回了，那种情况由 _on_tool 补发
+        if call_id not in self._announced:
+            return
+        began, ended = self.tracker.tool_timing(call_id)
+        if began is not None and ended is not None:
+            self.emit(custom("log_agent.tool_returned", {"id": call_id, "seconds": round(ended - began, 3)}))
+
+    def _subcall_started(self, task_call_id: str, call: SubCall) -> None:
+        self.emit(custom("log_agent.subtool", {
+            "id": task_call_id, "name": call.name, "label": _tool_meta(call.name)[1], "args": call.args,
+        }))
 
     def phase(self, name: str) -> None:
         """正文之后的收尾阶段（整理结构化报告 → 核对证据 → 保存），每个阶段只通知一次。"""
@@ -296,6 +355,20 @@ class WebStreamRenderer(StreamRenderer):
     def _on_phase(self, name: str) -> None:
         self.phase(name)
         self.check_cancelled()
+
+    def _suggest_follow_ups(self, post: Any, result: TurnResult) -> None:
+        if self.follow_up_context is None or not result.report.strip():
+            return
+        from ..followups import generate_follow_ups
+
+        self._on_phase("suggesting")
+        try:
+            result.follow_ups, calls = generate_follow_ups(
+                post.models, report=result.report, analysis=result.analysis, **self.follow_up_context,
+            )
+        except Exception as exc:  # noqa: BLE001 — 追问是附加步骤，失败时页面退回按报告字段生成的追问
+            calls = [{"purpose": "follow_ups", "error": f"{type(exc).__name__}: {exc}"[:300]}]
+        self._absorb_post_calls(result, calls)
 
     def check_cancelled(self) -> None:
         if self.cancelled.is_set():
@@ -326,7 +399,10 @@ class WebStreamRenderer(StreamRenderer):
             run = self.running[-1]
             self.emit(custom("log_agent.tool_start", {
                 "id": run.call_id, "name": run.name, "label": run.label, "args": run.args, "note": run.note,
+                "started_at": int(time.time() * 1000),
             }))
+            self._announced.add(run.call_id)
+            self._tool_returned(run.call_id)
 
     def _record(self, run, subagent: str = "", incomplete: bool = False) -> None:
         super()._record(run, subagent, incomplete=incomplete)
@@ -534,6 +610,11 @@ def run_turn(
             renderer = WebStreamRenderer(
                 original_emit, cancelled, linker=CitationLinker(info.logs, info.code, mode="off"), budget=budget,
                 redact_owner=redact_owner,
+                follow_up_context={
+                    "question": question,
+                    "asked": [brief["question"] for brief in store.turn_briefs(info.name) if brief["question"]],
+                    "has_code": bool(info.code),
+                },
             )
             result = renderer.run(agent, {"messages": [{"role": "user", "content": content}]}, config=config)
             renderer.close_message()

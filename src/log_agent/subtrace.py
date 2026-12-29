@@ -10,6 +10,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -67,6 +68,9 @@ class SubagentTracker(BaseCallbackHandler):
         self._tool_outputs: dict[str, Any] = {}
         self._main_runs: dict[UUID, str] = {}
         self._main_times: dict[str, tuple[float, float | None]] = {}
+        # 实时进度钩子，在工具所在的线程里、锁外调用
+        self.on_main_tool_finished: Callable[[str], None] | None = None
+        self.on_subcall_started: Callable[[str, SubCall], None] | None = None
 
     # ---- 查询（渲染线程调用）----------------------------------------------
 
@@ -175,6 +179,8 @@ class SubagentTracker(BaseCallbackHandler):
             call = SubCall(name=name, args=dict(inputs) if isinstance(inputs, dict) else {"input": input_str})
             self._calls[run_id] = call
             self._children[owner].append(call)
+        if self.on_subcall_started is not None:
+            self.on_subcall_started(owner, call)
 
     def tool_output(self, tool_call_id: str) -> Any:
         """按 tool_call_id 取工具的完整返回（ToolMessage，含 artifact / status）。"""
@@ -188,21 +194,28 @@ class SubagentTracker(BaseCallbackHandler):
             tool_call_id = getattr(output, "tool_call_id", None)
             if tool_call_id:
                 self._tool_outputs[tool_call_id] = output
-            self._finish_main(run_id)
+            finished = self._finish_main(run_id)
             call = self._calls.get(run_id)
             if call is not None:
                 call.output = output
                 call.ended = time.perf_counter()
+        self._notify_finished(finished)
 
-    def _finish_main(self, run_id: UUID) -> None:
+    def _notify_finished(self, call_id: str | None) -> None:
+        if call_id is not None and self.on_main_tool_finished is not None:
+            self.on_main_tool_finished(call_id)
+
+    def _finish_main(self, run_id: UUID) -> str | None:
         call_id = self._main_runs.pop(run_id, None)
         if call_id is not None and call_id in self._main_times:
             self._main_times[call_id] = (self._main_times[call_id][0], time.perf_counter())
+        return call_id
 
     def on_tool_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
         with self._lock:
-            self._finish_main(run_id)
+            finished = self._finish_main(run_id)
             call = self._calls.get(run_id)
             if call is not None:
                 call.error = str(error) or type(error).__name__
                 call.ended = time.perf_counter()
+        self._notify_finished(finished)

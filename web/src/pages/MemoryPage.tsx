@@ -13,7 +13,8 @@ import {
 import { useConfirm, useToast } from '../components/Feedback'
 import { ScopeMenu } from '../components/ScopeMenu'
 import { formatDay } from '../lib/day'
-import { Button, ErrorBox, ListSkeleton, Spinner } from '../components/ui'
+import { ListMotion } from '../components/ListMotion'
+import { Button, EmptyState, ErrorBox, ListSkeleton, Spinner } from '../components/ui'
 import { PageScaffold } from '../components/TopBar'
 import { api } from '../lib/api'
 import { MOD } from '../lib/shortcuts'
@@ -210,7 +211,7 @@ function MemoryRow({ memory }: { memory: MemoryItem }) {
   }
 
   return (
-    <li className="flex gap-3 px-4 py-3">
+    <li data-motion-key={memory.id} className="flex gap-3 px-4 py-3">
       <KindBadge kind={memory.kind} />
       <div className="min-w-0 flex-1">
         {editing ? (
@@ -352,17 +353,17 @@ function MemoryList({ index }: { index: MemoryIndex }) {
         </div>
       </div>
 
-      <div role="group" aria-label="按类型筛选" className="flex gap-1 overflow-x-auto border-b border-border px-3 py-2">
+      <div role="group" aria-label="按类型筛选" className="relative flex gap-1 overflow-x-auto border-b border-border px-3 py-2">
+        <SegmentThumb active={kind} className="rounded-full bg-brand-soft shadow-none ring-1 ring-inset ring-primary/25" />
         {tabs.map((t) => (
           <button
             key={t.id}
             type="button"
+            data-segment={t.id}
             aria-pressed={kind === t.id}
             onClick={() => setKind(t.id)}
-            className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
-              kind === t.id
-                ? 'bg-brand-soft font-medium text-brand-strong ring-1 ring-inset ring-primary/25'
-                : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+            className={`relative inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
+              kind === t.id ? 'font-medium text-brand-strong' : 'text-muted-foreground hover:bg-accent hover:text-foreground'
             }`}
           >
             {t.label}
@@ -371,26 +372,26 @@ function MemoryList({ index }: { index: MemoryIndex }) {
         ))}
       </div>
 
-      {index.memories.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
-          <Brain className="size-6 text-muted-foreground" aria-hidden />
-          <p className="text-sm font-medium text-foreground">还没有记忆</p>
-          <p className="text-[13px] text-muted-foreground">在上方添加，或在对话里说“记住……”。</p>
-        </div>
-      ) : items.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
-          <p className="text-sm font-medium text-foreground">没有符合条件的记忆</p>
-          <Button size="sm" onClick={clearFilters}>
-            清除筛选
-          </Button>
-        </div>
-      ) : (
-        <ul className="divide-y divide-border">
-          {items.map((m) => (
-            <MemoryRow key={`${m.id}-${m.updated_at}`} memory={m} />
-          ))}
-        </ul>
-      )}
+      <ListMotion order={items.map((m) => m.id).join()}>
+        {index.memories.length === 0 ? (
+          <EmptyState icon={Brain} title="还没有记忆">
+            在上方添加，或在对话里说“记住……”。
+          </EmptyState>
+        ) : items.length === 0 ? (
+          <div className="flex animate-fade-in flex-col items-center gap-2 px-6 py-12 text-center">
+            <p className="text-sm font-medium text-foreground">没有符合条件的记忆</p>
+            <Button size="sm" onClick={clearFilters}>
+              清除筛选
+            </Button>
+          </div>
+        ) : (
+          <ul className="divide-y divide-border">
+            {items.map((m) => (
+              <MemoryRow key={`${m.id}-${m.updated_at}`} memory={m} />
+            ))}
+          </ul>
+        )}
+      </ListMotion>
     </section>
   )
 }

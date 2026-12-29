@@ -24,7 +24,8 @@ import { ExperienceHistory } from '../components/ExperienceHistory'
 import { useConfirm, useToast } from '../components/Feedback'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../components/Menu'
 import { ScopeMenu } from '../components/ScopeMenu'
-import { Button, ErrorBox, ListSkeleton, Spinner } from '../components/ui'
+import { ListMotion } from '../components/ListMotion'
+import { Button, Collapse, EmptyState, ErrorBox, ListSkeleton, Spinner } from '../components/ui'
 import { PageScaffold } from '../components/TopBar'
 import { api } from '../lib/api'
 import { formatDay } from '../lib/day'
@@ -178,7 +179,7 @@ function ExperienceCard({ entry }: { entry: ExperienceItem }) {
       setEditing(false)
     }
     return (
-      <li className="rounded-xl border border-border bg-card p-4">
+      <li data-motion-key={entry.id} className="rounded-xl border border-border bg-card p-4">
         <form
           className="space-y-3"
           onSubmit={(e) => {
@@ -202,7 +203,7 @@ function ExperienceCard({ entry }: { entry: ExperienceItem }) {
   }
 
   return (
-    <li className={`rounded-xl border border-border p-4 ${archived ? 'bg-muted/30' : 'bg-card'}`}>
+    <li data-motion-key={entry.id} className={`rounded-xl border border-border p-4 ${archived ? 'bg-muted/30' : 'bg-card'}`}>
       <div
         className={`flex gap-3 ${entry.status === 'candidate' || entry.status === 'retired' ? 'flex-col sm:flex-row sm:items-start' : 'items-start'}`}
       >
@@ -307,11 +308,11 @@ function ExperienceCard({ entry }: { entry: ExperienceItem }) {
         </button>
       </div>
 
-      {historyOpen && (
-        <div id={historyId} className="mt-3">
+      <Collapse open={historyOpen} id={historyId} lazy>
+        <div className="pt-3">
           <ExperienceHistory entry={entry} />
         </div>
-      )}
+      </Collapse>
       {error && !update.error && (
         <div className="mt-3">
           <ErrorBox error={error} />
@@ -389,67 +390,72 @@ export function ExperiencePage() {
 
           {formOpen && <AddExperience index={data} onClose={() => setFormOpen(false)} />}
 
-          {candidates.length > 0 && (
-            <section aria-labelledby="exp-candidates" className="space-y-3">
-              <h2 id="exp-candidates" className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                待确认
-                <span className="rounded-full bg-amber-100 px-2 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
-                  {candidates.length}
-                </span>
-              </h2>
-              <ul className="space-y-3">
-                {candidates.map((entry) => (
-                  <ExperienceCard key={`${entry.id}-${entry.updated_at}`} entry={entry} />
-                ))}
-              </ul>
-            </section>
-          )}
-
-          <section aria-labelledby="exp-active" className="space-y-3">
-            <h2 id="exp-active" className="text-sm font-semibold text-foreground">
-              生效中 <span className="font-normal text-muted-foreground">({active.length})</span>
-            </h2>
-            {active.length === 0 ? (
-              <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border px-6 py-10 text-center">
-                <Lightbulb className="size-6 text-muted-foreground" aria-hidden />
-                <p className="text-sm font-medium text-foreground">还没有生效中的经验</p>
-                <p className="text-[13px] text-muted-foreground">
-                  确认上方的候选经验，或运行 <code className="rounded bg-muted px-1 font-mono text-xs">log-agent eval learn</code>{' '}
-                  从评测中学习。
-                </p>
-              </div>
-            ) : (
-              <ul className="space-y-3">
-                {active.map((entry) => (
-                  <ExperienceCard key={`${entry.id}-${entry.updated_at}`} entry={entry} />
-                ))}
-              </ul>
+          <ListMotion order={[candidates, active, archived].map((list) => list.map((e) => e.id).join()).join('|')} className="space-y-6">
+            {candidates.length > 0 && (
+              <section aria-labelledby="exp-candidates" className="space-y-3">
+                <h2
+                  id="exp-candidates"
+                  data-motion-key="candidates"
+                  className="flex items-center gap-2 text-sm font-semibold text-foreground"
+                >
+                  待确认
+                  <span className="rounded-full bg-amber-100 px-2 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                    {candidates.length}
+                  </span>
+                </h2>
+                <ul className="space-y-3">
+                  {candidates.map((entry) => (
+                    <ExperienceCard key={`${entry.id}-${entry.updated_at}`} entry={entry} />
+                  ))}
+                </ul>
+              </section>
             )}
-          </section>
 
-          <ExperienceConsolidate index={data} />
-
-          {archived.length > 0 && (
-            <section aria-labelledby="exp-archived">
-              <button
-                type="button"
-                id="exp-archived"
-                aria-expanded={archivedOpen}
-                onClick={() => setArchivedOpen((o) => !o)}
-                className="inline-flex items-center gap-1.5 rounded-sm text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
-              >
-                <ChevronDown className={`size-4 transition-transform ${archivedOpen ? '' : '-rotate-90'}`} aria-hidden />
-                已归档与已升级 ({archived.length})
-              </button>
-              {archivedOpen && (
-                <ul className="mt-3 space-y-3">
-                  {archived.map((entry) => (
+            <section aria-labelledby="exp-active" className="space-y-3">
+              <h2 id="exp-active" data-motion-key="active" className="text-sm font-semibold text-foreground">
+                生效中 <span className="font-normal text-muted-foreground">({active.length})</span>
+              </h2>
+              {active.length === 0 ? (
+                <EmptyState icon={Lightbulb} title="还没有生效中的经验" className="rounded-xl border border-dashed border-border">
+                  {candidates.length > 0 ? '确认上方的候选经验' : '手动添加一条'}，或运行{' '}
+                  <code className="rounded bg-muted px-1 font-mono text-xs">log-agent eval learn</code> 从评测中学习。
+                </EmptyState>
+              ) : (
+                <ul className="space-y-3">
+                  {active.map((entry) => (
                     <ExperienceCard key={`${entry.id}-${entry.updated_at}`} entry={entry} />
                   ))}
                 </ul>
               )}
             </section>
-          )}
+
+            <div data-motion-key="consolidate" className="empty:hidden">
+              <ExperienceConsolidate index={data} />
+            </div>
+
+            {archived.length > 0 && (
+              <section aria-labelledby="exp-archived">
+                <button
+                  type="button"
+                  id="exp-archived"
+                  data-motion-key="archived"
+                  aria-expanded={archivedOpen}
+                  onClick={() => setArchivedOpen((o) => !o)}
+                  className="inline-flex items-center gap-1.5 rounded-sm text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+                >
+                  <ChevronDown className={`size-4 transition-transform ${archivedOpen ? '' : '-rotate-90'}`} aria-hidden />
+                  已归档与已升级 ({archived.length})
+                </button>
+                <Collapse open={archivedOpen} lazy>
+                  <ul className="space-y-3 pt-3">
+                    {archived.map((entry) => (
+                      <ExperienceCard key={`${entry.id}-${entry.updated_at}`} entry={entry} />
+                    ))}
+                  </ul>
+                </Collapse>
+              </section>
+            )}
+          </ListMotion>
 
           <p className="truncate font-mono text-xs text-muted-foreground" title={data.path}>
             存储位置：{data.path}

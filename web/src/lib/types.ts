@@ -172,6 +172,8 @@ export interface TurnPayload {
   evidence_repair?: EvidenceRepair | null
   cost?: TurnCost | null
   similar_cases?: SimilarCase[]
+  /** 收尾模型预测的追问；旧会话、终端里跑的轮次和生成失败时为空或缺失 */
+  follow_ups?: string[]
 }
 
 export interface Usage {

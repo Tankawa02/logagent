@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, ChevronDown, ChevronRight, MessageSquare } from 'lucide-react'
+import { ArrowRight, ChevronDown, ChevronRight, MessageSquare, Waypoints } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { CountUp } from '../components/CountUp'
 import { TopBar } from '../components/TopBar'
-import { Badge, buttonClass, Card, CardHeader, Empty, ErrorBox, ListSkeleton } from '../components/ui'
+import { Badge, buttonClass, Card, CardHeader, EmptyState, ErrorBox, ListSkeleton } from '../components/ui'
 import { TraceStatusBadge } from '../components/TraceStatusBadge'
 import { api } from '../lib/api'
 import { baseName, formatDuration, formatGenerated, formatTokens, formatUsd, parseMcpToolName, TURN_STATUS } from '../lib/format'
@@ -82,7 +83,9 @@ function QuestionTitle({ text }: { text: string }) {
   )
 }
 
-function Metric({ label, value, hint }: { label: string; value: string; hint?: ReactNode }) {
+const formatCount = (value: number) => String(Math.round(value))
+
+function Metric({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }) {
   return (
     <div className="min-w-0 rounded-xl border border-border bg-card px-4 py-3 shadow-card">
       <dt className="micro-label">{label}</dt>
@@ -277,7 +280,13 @@ export function TraceDetail({
           <dl className={`grid grid-cols-2 gap-3 sm:grid-cols-3 ${cost ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
             <Metric
               label="总耗时"
-              value={formatDuration(data.elapsed_seconds)}
+              value={
+                data.elapsed_seconds ? (
+                  <CountUp value={data.elapsed_seconds} format={formatDuration} />
+                ) : (
+                  formatDuration(data.elapsed_seconds)
+                )
+              }
               hint={
                 llm.length
                   ? `模型占 ${formatDuration(llmSeconds)} · 工具 ${formatDuration(toolSeconds)}`
@@ -286,19 +295,19 @@ export function TraceDetail({
             />
             <Metric
               label="模型调用"
-              value={llm.length ? String(llm.length) : '—'}
+              value={llm.length ? <CountUp value={llm.length} format={formatCount} /> : '—'}
               hint={llm.length ? (firstTokens.length ? `首 token 平均 ${avgFirstToken.toFixed(1)}s` : '主代理') : '旧记录未保存'}
             />
             <Metric
               label="Token"
-              value={formatTokens(data.usage?.total)}
+              value={data.usage?.total != null ? <CountUp value={data.usage.total} format={formatTokens} /> : formatTokens(undefined)}
               hint={`入 ${formatTokens(data.usage?.input)} · 出 ${formatTokens(data.usage?.output)}${
                 data.usage?.cache_read ? ` · 缓存 ${formatTokens(data.usage.cache_read)}` : ''
               }`}
             />
             <Metric
               label="工具调用"
-              value={String(tools.length)}
+              value={<CountUp value={tools.length} format={formatCount} />}
               hint={
                 failed && firstFailed ? (
                   <button
@@ -342,7 +351,9 @@ export function TraceDetail({
                 </p>
               )}
               {view.spans.length === 0 ? (
-                <Empty>这一轮没有模型或工具调用记录</Empty>
+                <EmptyState icon={Waypoints} title="没有调用记录">
+                  这一轮没有保存模型或工具调用，可以打开对话查看回答与证据。
+                </EmptyState>
               ) : (
                 <div className="grid md:h-[min(80vh,52rem)] md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:grid-rows-[minmax(0,1fr)]">
                   {/* 固定高度 + 单行 minmax(0,1fr)：左右两栏各自在内部滚动。之前左栏 overflow-visible，

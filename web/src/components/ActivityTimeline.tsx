@@ -22,7 +22,10 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { memo, useState } from 'react'
-import { parseMcpToolName, visibleReport } from '../lib/format'
+import { parseMcpToolName } from '../lib/format'
+import type { ThoughtStore } from '../lib/thought'
+import { StatusDot } from './StatusDot'
+import { Elapsed, ThoughtLine } from './ThoughtLine'
 import { Collapse, Spinner } from './ui'
 
 export interface ToolActivity {
@@ -36,6 +39,12 @@ export interface ToolActivity {
   failed?: boolean
   incomplete?: boolean
   seconds?: number
+  /** 开始执行的时刻（毫秒时间戳），执行中据此跳秒 */
+  startedAt?: number
+  /** 工具已经返回，但结果摘要要等模型下一次开口才会结算 */
+  returned?: boolean
+  /** 子代理正在执行的内部步骤 */
+  sub?: { count: number; label: string; detail: string }
   done: boolean
 }
 
@@ -70,15 +79,25 @@ function formatSeconds(seconds: number) {
   return seconds >= 60 ? `${Math.floor(seconds / 60)}m${Math.round(seconds % 60)}s` : `${seconds.toFixed(1)}s`
 }
 
-/** 回答正文流式输出时 tools / draft 都不变：memo 掉，免得每个字都重画整条取证时间线 */
+/** 没有思考文字可显示时，如实说明在等什么 */
+function describeStatus(tools: ToolActivity[]): string {
+  const pending = tools.filter((t) => !t.done && !t.returned)
+  if (pending.length > 1) return `等待 ${pending.length} 个工具返回`
+  if (pending.length === 1) return pending[0].name === 'task' ? '子代理正在取证' : `等待「${pending[0].label || pending[0].name}」返回`
+  return tools.length === 0 ? '正在加载模型与工具' : '正在看结果，考虑下一步'
+}
+
+/** 实时文字由 ThoughtLine 自己订阅，回答和思考逐字输出时这里都不重画 */
 export const ActivityTimeline = memo(function ActivityTimeline({
   tools,
-  draft,
+  thoughts,
+  startedAt,
   running,
   answering = false,
 }: {
   tools: ToolActivity[]
-  draft: string
+  thoughts: ThoughtStore
+  startedAt: number | null
   running: boolean
   /** 回答正文已经开始流式输出（直接进了助手消息，不经过草稿） */
   answering?: boolean
@@ -88,20 +107,16 @@ export const ActivityTimeline = memo(function ActivityTimeline({
   const open = manualOpen ?? (running && !answering)
   const failed = tools.filter((t) => t.failed).length
   const incomplete = tools.some((t) => t.incomplete || (!running && !t.done))
-  const current = [...tools].reverse().find((t) => !t.done)
-  const headline = running
-    ? draft
-      ? '正在整理结论'
-      : current
-        ? current.note || `${current.label || current.name}${current.detail ? ` · ${shortTarget(current.detail)}` : ''}`
-        : answering
-          ? tools.length === 0
-            ? '无需调用工具，正在直接回答'
-            : `已完成 ${tools.length} 步取证`
-          : '正在加载模型与工具'
-    : incomplete
-      ? '取证未完成'
-      : '已完成取证'
+  const thinking = running && !answering
+  const headline = thinking
+    ? '正在取证'
+    : running
+      ? tools.length === 0
+        ? '无需调用工具，正在直接回答'
+        : `正在回答 · 已完成 ${tools.length} 步取证`
+      : incomplete
+        ? '取证未完成'
+        : '已完成取证'
 
   return (
     <section aria-label="取证过程" className={`relative rounded-xl border border-border bg-card shadow-card ${running ? 'beam' : ''}`}>
@@ -113,7 +128,7 @@ export const ActivityTimeline = memo(function ActivityTimeline({
       >
         <span className="flex h-5 w-5 shrink-0 items-center justify-center">
           {running ? (
-            <Spinner className="h-4 w-4" />
+            <StatusDot tone="blue" live />
           ) : incomplete ? (
             <CirclePause className="h-4 w-4 text-amber-600 dark:text-amber-400" aria-hidden />
           ) : (
@@ -123,8 +138,7 @@ export const ActivityTimeline = memo(function ActivityTimeline({
           )}
         </span>
         <span className="min-w-0 flex-1 truncate text-sm text-foreground/90">
-          {running && <span className="font-medium">{answering && !current && !draft ? '正在回答 · ' : '正在取证 · '}</span>}
-          <span className={running ? 'text-shimmer' : 'font-medium'}>{headline}</span>
+          <span className={running && answering ? 'text-shimmer' : 'font-medium'}>{headline}</span>
         </span>
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
           {tools.length} 步{failed > 0 && <span className="text-red-600 dark:text-red-400"> · {failed} 失败</span>}
@@ -136,41 +150,32 @@ export const ActivityTimeline = memo(function ActivityTimeline({
       </button>
 
       <Collapse open={open}>
-        <div className="border-t border-border px-3.5 pb-3 pt-3">
-          {tools.length === 0 && running && (
-            <p className="pl-8 text-xs text-muted-foreground">{answering ? '本轮没有调用工具，回答见下方。' : '正在加载模型与工具…'}</p>
+        <div className={`border-t border-border px-3.5 pt-3 ${thinking ? '' : 'pb-3'} ${thinking && tools.length === 0 ? 'hidden' : ''}`}>
+          {tools.length === 0 && running && answering && (
+            <p className="pl-8 text-xs text-muted-foreground">本轮没有调用工具，回答见下方。</p>
           )}
           <ol>
             {tools.map((tool, index) => (
-              <Step key={tool.id} tool={tool} running={running} last={index === tools.length - 1 && !draft} />
+              <Step key={tool.id} tool={tool} running={running} last={index === tools.length - 1 && !thinking} />
             ))}
           </ol>
-          {draft && running && (
-            <div className="flex gap-3">
-              <span className="flex w-5 shrink-0 justify-center pt-1.5" aria-hidden>
-                <span className="motion-essential h-2 w-2 animate-pulse rounded-full bg-primary" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-medium text-muted-foreground">正在撰写结论</p>
-                {/* 只显示前三行：截掉看不到的部分，草稿再长每次增量也只排版这一小段 */}
-                <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-[13px] leading-relaxed text-muted-foreground">
-                  {visibleReport(draft).slice(0, DRAFT_PREVIEW_CHARS)}
-                </p>
-              </div>
-            </div>
-          )}
         </div>
+      </Collapse>
+      <Collapse open={thinking}>
+        {thinking && <ThoughtLine store={thoughts} status={describeStatus(tools)} startedAt={startedAt} />}
       </Collapse>
     </section>
   )
 })
 
-const DRAFT_PREVIEW_CHARS = 600
-
-function Step({ tool, last, running }: { tool: ToolActivity; last: boolean; running: boolean }) {
+const Step = memo(function Step({ tool, last, running }: { tool: ToolActivity; last: boolean; running: boolean }) {
   const mcp = parseMcpToolName(tool.name)
   const Icon = mcp ? PlugZap : (TOOL_ICONS[tool.name] ?? Wrench)
-  const state = tool.incomplete || (!running && !tool.done) ? 'incomplete' : !tool.done ? 'running' : tool.failed ? 'failed' : 'done'
+  const state =
+    tool.incomplete || (!running && !tool.done) ? 'incomplete' : !tool.done && !tool.returned ? 'running' : tool.failed ? 'failed' : 'done'
+  const result =
+    tool.summary ||
+    (state === 'running' && tool.sub ? `第 ${tool.sub.count} 步 · ${tool.sub.label}${tool.sub.detail ? ` ${tool.sub.detail}` : ''}` : '')
   const iconClass =
     state === 'running'
       ? 'border-brand-200 bg-brand-50 text-brand-600 dark:border-brand-900 dark:bg-brand-950/60 dark:text-brand-300'
@@ -181,62 +186,79 @@ function Step({ tool, last, running }: { tool: ToolActivity; last: boolean; runn
           : 'border-zinc-200 bg-zinc-50 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400'
 
   return (
-    <li className={`flex animate-message-in gap-3 ${tool.subagent ? 'pl-6' : ''}`}>
-      <div className="flex w-5 shrink-0 flex-col items-center">
-        <span
-          key={state}
-          className={`flex h-5 w-5 items-center justify-center rounded-full border ${iconClass} ${state === 'running' ? '' : 'animate-pop'}`}
-        >
-          {state === 'running' ? (
-            <Spinner className="h-2.5 w-2.5" />
-          ) : state === 'incomplete' ? (
-            <CirclePause className="h-3 w-3" aria-label="未完成" />
-          ) : state === 'failed' ? (
-            <X className="h-3 w-3" aria-label="失败" />
-          ) : (
-            <Icon className="h-3 w-3" aria-hidden />
+    <li className={`grid animate-step-in grid-rows-[1fr] ${tool.subagent ? 'pl-6' : ''}`}>
+      <div className="flex min-h-0 gap-3 overflow-hidden">
+        <div className="flex w-5 shrink-0 flex-col items-center">
+          <span
+            key={state}
+            className={`flex size-5 shrink-0 items-center justify-center rounded-full border ${iconClass} ${state === 'running' ? '' : 'animate-pop'}`}
+          >
+            {state === 'running' ? (
+              <Spinner className="h-2.5 w-2.5" />
+            ) : state === 'incomplete' ? (
+              <CirclePause className="h-3 w-3" aria-label="未完成" />
+            ) : state === 'failed' ? (
+              <X className="h-3 w-3" aria-label="失败" />
+            ) : (
+              <Icon className="h-3 w-3" aria-hidden />
+            )}
+          </span>
+          {!last && (
+            <span
+              className={`my-1 w-px flex-1 origin-top animate-grow-y bg-border ${state === 'running' ? 'rail-flow' : ''}`}
+              aria-hidden
+            />
           )}
-        </span>
-        {!last && <span className="my-1 w-px flex-1 origin-top animate-grow-y bg-border" aria-hidden />}
-      </div>
+        </div>
 
-      <div className={`min-w-0 flex-1 ${last ? '' : 'pb-3'}`}>
-        {tool.note && (
-          <p className="line-clamp-2 text-[13px] leading-5 text-zinc-700 dark:text-zinc-200" title={tool.note}>
-            {tool.note}
-          </p>
-        )}
-        <div
-          className={`flex min-w-0 items-center gap-1.5 text-xs leading-5 ${tool.note ? 'mt-0.5 text-zinc-400' : 'text-muted-foreground'}`}
-        >
-          {mcp ? (
-            <span className="inline-flex shrink-0 items-center gap-1">
-              <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-brand-strong">MCP</span>
-              <span className={`font-mono ${tool.note ? '' : 'font-medium text-zinc-700 dark:text-zinc-200'}`}>
-                {mcp.server}/{mcp.tool}
+        <div className={`min-w-0 flex-1 ${last ? '' : 'pb-3'}`}>
+          {tool.note && (
+            <p className="line-clamp-2 text-[13px] leading-5 text-zinc-700 dark:text-zinc-200" title={tool.note}>
+              {tool.note}
+            </p>
+          )}
+          <div className={`flex min-w-0 items-center gap-1.5 text-xs leading-5 text-muted-foreground ${tool.note ? 'mt-0.5' : ''}`}>
+            {mcp ? (
+              <span className="inline-flex shrink-0 items-center gap-1">
+                <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-brand-strong">MCP</span>
+                <span className="font-mono font-medium text-zinc-700 dark:text-zinc-200">
+                  {mcp.server}/{mcp.tool}
+                </span>
               </span>
-            </span>
-          ) : (
-            <span className={`shrink-0 ${tool.note ? '' : 'font-medium text-zinc-700 dark:text-zinc-200'}`}>{tool.label || tool.name}</span>
-          )}
-          {tool.detail && (
-            <code
-              className="max-w-[45%] shrink-0 truncate rounded bg-zinc-100 px-1.5 font-mono text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
-              title={tool.detail}
-            >
-              {shortTarget(tool.detail)}
-            </code>
-          )}
-          {tool.summary && (
-            <span className={`min-w-0 truncate ${tool.failed ? 'text-red-600 dark:text-red-400' : ''}`} title={tool.summary}>
-              {tool.summary}
-            </span>
-          )}
-          {tool.seconds !== undefined && (
-            <span className="num ml-auto shrink-0 pl-2 text-[11px] text-muted-foreground">{formatSeconds(tool.seconds)}</span>
+            ) : (
+              <span className={`shrink-0 font-medium ${state === 'running' ? 'text-shimmer' : 'text-zinc-700 dark:text-zinc-200'}`}>
+                {tool.label || tool.name}
+              </span>
+            )}
+            {tool.detail && (
+              <code
+                className="min-w-0 truncate rounded bg-zinc-100 px-1.5 font-mono text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
+                title={tool.detail}
+              >
+                {shortTarget(tool.detail)}
+              </code>
+            )}
+            {tool.seconds !== undefined ? (
+              <span className="num ml-auto shrink-0 pl-2 text-[11px] text-muted-foreground">{formatSeconds(tool.seconds)}</span>
+            ) : (
+              state === 'running' && tool.startedAt !== undefined && <Elapsed since={tool.startedAt} className="ml-auto pl-2" />
+            )}
+          </div>
+          {result && (
+            <div className="grid animate-step-in grid-rows-[1fr]">
+              <div className="flex min-h-0 min-w-0 items-start gap-1.5 overflow-hidden text-xs leading-5">
+                <span className="ml-1 h-3 w-2 shrink-0 rounded-bl border-b border-l border-zinc-300 dark:border-zinc-600" aria-hidden />
+                <span
+                  className={`min-w-0 truncate ${tool.failed ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'}`}
+                  title={result}
+                >
+                  {result}
+                </span>
+              </div>
+            </div>
           )}
         </div>
       </div>
     </li>
   )
-}
+})

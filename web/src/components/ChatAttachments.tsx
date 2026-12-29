@@ -8,7 +8,7 @@ export function AttachmentTray({ items, onRemove }: { items: PendingAttachment[]
   return (
     <ul aria-label="待发送的附件" className="flex flex-wrap gap-2 px-2 pb-1 pt-1">
       {items.map((item) => (
-        <li key={item.id} className="group relative">
+        <li key={item.id} className="group relative animate-pop">
           {item.kind === 'image' && item.preview ? (
             <div className="h-16 w-16 overflow-hidden rounded-xl bg-zinc-100 ring-1 ring-inset ring-zinc-200 dark:bg-zinc-800 dark:ring-zinc-700">
               <img src={item.preview} alt={item.name} className="h-full w-full object-cover" />

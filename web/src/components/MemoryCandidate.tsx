@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { api } from '../lib/api'
 import type { Tone } from '../lib/format'
 import type { MemoryCandidate, MemoryItem, MemoryKind } from '../lib/types'
+import { ListMotion } from './ListMotion'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './Menu'
 import { Button, ErrorBox } from './ui'
 
@@ -104,7 +105,7 @@ export function CandidateRow({ candidate, className = '' }: { candidate: MemoryC
   const busy = accept.isPending || reject.isPending
 
   return (
-    <li className={`@container rounded-lg border border-border bg-card p-3 ${className}`}>
+    <li data-motion-key={candidate.id} className={`@container rounded-lg border border-border bg-card p-3 ${className}`}>
       <div className="flex flex-col gap-3 @lg:flex-row @lg:items-center">
         <div className="min-w-0 flex-1">
           <div className="flex items-start gap-2">
@@ -195,11 +196,13 @@ export function CandidateSection({ candidates }: { candidates: MemoryCandidate[]
         </h2>
         <span className="text-xs text-muted-foreground">agent 从最近的对话里发现，确认后才会保存</span>
       </div>
-      <ul className="space-y-2 p-3">
-        {candidates.map((c) => (
-          <CandidateRow key={c.id} candidate={c} />
-        ))}
-      </ul>
+      <ListMotion order={candidates.map((c) => c.id).join()}>
+        <ul className="space-y-2 p-3">
+          {candidates.map((c) => (
+            <CandidateRow key={c.id} candidate={c} />
+          ))}
+        </ul>
+      </ListMotion>
     </section>
   )
 }

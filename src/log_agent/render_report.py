@@ -210,6 +210,8 @@ class TurnResult:
     evidence_repair: dict | None = field(default=None, init=False)
     # 在线经验复盘的结果（见 experience.py）；没有开启或本轮未复盘时为 None
     experience: dict | None = field(default=None, init=False)
+    # 收尾模型预测的追问（见 followups.py）；只在网页分析时生成
+    follow_ups: list[str] = field(default_factory=list, init=False)
 
     def __post_init__(self):
         self.report, analysis, self.structured_status = extract_analysis(self.report)

@@ -32,6 +32,7 @@ def build_payload(
         "evidence_check": deepcopy(result.evidence_check),
         "evidence_repair": deepcopy(result.evidence_repair),
         "experience": deepcopy(result.experience),
+        "follow_ups": list(result.follow_ups),
         "cost": cost,
         "usage_by_model": deepcopy(result.usage_by_model),
         "tool": "log-agent",

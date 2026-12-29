@@ -25,7 +25,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type ClipboardEvent,
   type DragEvent,
   type FormEvent,
@@ -52,6 +51,7 @@ import { liveChatConnection } from '../lib/live-chat'
 import { takePendingQuestion } from '../lib/pending'
 import { PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
 import { useSmoothText } from '../lib/smooth-text'
+import { createThoughtStore } from '../lib/thought'
 import type { LiveRun, SourceTarget, TurnBrief } from '../lib/types'
 import { ActivityTimeline, type ToolActivity } from './ActivityTimeline'
 import { AttachmentList, AttachmentTray } from './ChatAttachments'
@@ -118,55 +118,6 @@ function historyMessages(turns: TurnBrief[]): UIMessage[] {
   ])
 }
 
-interface DraftStore {
-  subscribe: (listener: () => void) => () => void
-  get: () => string
-  apply: (reset: boolean, delta: string) => void
-  reset: () => void
-}
-
-/** 流式草稿（工具调用前的思考/旁白）独立订阅，避免每个 delta 触发整棵 ChatPanel 重渲染 */
-function createDraftStore(): DraftStore {
-  let value = ''
-  const listeners = new Set<() => void>()
-  const emit = () => {
-    for (const listener of listeners) listener()
-  }
-  return {
-    subscribe: (listener) => {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-    get: () => value,
-    apply: (reset, delta) => {
-      const next = reset ? '' : value + delta
-      if (next === value) return
-      value = next
-      emit()
-    },
-    reset: () => {
-      if (!value) return
-      value = ''
-      emit()
-    },
-  }
-}
-
-const LiveActivity = memo(function LiveActivity({
-  tools,
-  draftStore,
-  running,
-  answering,
-}: {
-  tools: ToolActivity[]
-  draftStore: DraftStore
-  running: boolean
-  answering: boolean
-}) {
-  const draft = useSyncExternalStore(draftStore.subscribe, draftStore.get, draftStore.get)
-  return <ActivityTimeline tools={tools} draft={running ? draft : ''} running={running} answering={answering} />
-})
-
 export function ChatPanel({
   session,
   turns,
@@ -186,7 +137,9 @@ export function ChatPanel({
   onOpen: (target: SourceTarget, turn?: number) => void
 }) {
   const [tools, setTools] = useState<ToolActivity[]>([])
-  const draftStore = useMemo(() => createDraftStore(), [])
+  const thoughts = useMemo(() => createThoughtStore(), [])
+  /** 本轮开始的时刻；切回来接上时用服务端记的，不从零重新计时 */
+  const [startedAt, setStartedAt] = useState<number | null>(null)
   const [serverError, setServerError] = useState<string | null>(null)
   const [input, setInput] = useState('')
   // 重答时问题文字可以完全相同。用本次用户消息的 id 绑定存档，不按文本或最后一条回答猜轮号。
@@ -259,12 +212,32 @@ export function ChatPanel({
     onCustomEvent: (name, value) => {
       const data = (value ?? {}) as Record<string, any>
       if (name === 'log_agent.draft') {
-        draftStore.apply(Boolean(data.reset), String(data.delta ?? ''))
+        thoughts.apply('draft', Boolean(data.reset), String(data.delta ?? ''))
+      } else if (name === 'log_agent.thinking') {
+        thoughts.apply('thinking', Boolean(data.reset), String(data.delta ?? ''))
       } else if (name === 'log_agent.tool_start') {
         setTools((list) => [
           ...list,
-          { id: data.id, name: data.name, label: data.label, detail: describeArgs(data.args), note: data.note, done: false },
+          {
+            id: data.id,
+            name: data.name,
+            label: data.label,
+            detail: describeArgs(data.args),
+            note: data.note,
+            startedAt: typeof data.started_at === 'number' ? data.started_at : undefined,
+            done: false,
+          },
         ])
+      } else if (name === 'log_agent.tool_returned') {
+        setTools((list) => list.map((t) => (t.id === data.id && !t.done ? { ...t, returned: true, seconds: data.seconds } : t)))
+      } else if (name === 'log_agent.subtool') {
+        setTools((list) =>
+          list.map((t) =>
+            t.id === data.id
+              ? { ...t, sub: { count: (t.sub?.count ?? 0) + 1, label: data.label || data.name, detail: describeArgs(data.args) } }
+              : t,
+          ),
+        )
       } else if (name === 'log_agent.tool_end') {
         setTools((list) => {
           const done = {
@@ -319,7 +292,8 @@ export function ChatPanel({
       return true
     }
     setTools([])
-    draftStore.reset()
+    thoughts.reset()
+    setStartedAt(Date.now())
     setPhase(null)
     setServerError(null)
     setRetrying(false)
@@ -457,7 +431,8 @@ export function ChatPanel({
     if (resumeQuestion === null) return
     const timer = setTimeout(() => {
       setTools([])
-      draftStore.reset()
+      thoughts.reset()
+      setStartedAt(live?.started ? live.started * 1000 : Date.now())
       setPhase(null)
       setServerError(null)
       activeQuestion.current = initialMessages.at(-1)!.id
@@ -594,7 +569,7 @@ export function ChatPanel({
     })
   }
 
-  // 追问根据最近一轮的结构化报告生成；和报告面板共用同一份查询缓存
+  // 追问随最近一轮的存档一起返回；和报告面板共用同一份查询缓存
   const latestTurn = turns.at(-1)?.turn
   const ownerScope = useMemo(() => ({ kind: 'owner' as const, name: session }), [session])
   const latestPayload = useQuery({
@@ -700,7 +675,7 @@ export function ChatPanel({
                 return [
                   node,
                   <div key="activity" className="mt-6 animate-message-in">
-                    <LiveActivity tools={tools} draftStore={draftStore} running={isLoading} answering={answering} />
+                    <ActivityTimeline tools={tools} thoughts={thoughts} startedAt={startedAt} running={isLoading} answering={answering} />
                   </div>,
                 ]
               }
@@ -734,7 +709,7 @@ export function ChatPanel({
                 <MemoryConfirm memory={memory.data} />
               </div>
             )}
-            {!isLoading && messages.length > 0 && (
+            {!isLoading && messages.length > 0 && !latestPayload.isLoading && (
               <section aria-labelledby="related-heading" className="mt-10">
                 <h3 id="related-heading" className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium text-foreground">
                   <span className="inline-flex shrink-0 items-center gap-2">
@@ -1071,7 +1046,7 @@ const AssistantMessage = memo(function AssistantMessage({
             className="flex items-center gap-1 rounded-full p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
           >
             {copyState === 'copied' ? (
-              <Check className="h-3.5 w-3.5 text-emerald-600" />
+              <Check className="h-3.5 w-3.5 animate-pop text-emerald-600" />
             ) : copyState === 'failed' ? (
               <>
                 <X className="h-3.5 w-3.5 text-red-600" />

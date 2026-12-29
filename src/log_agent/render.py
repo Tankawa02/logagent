@@ -649,6 +649,12 @@ class StreamRenderer:
         self.check_cancelled()
         if experience is not None and post is not None and post.usable and experience.should_reflect(result):
             self._reflect(experience, post, question, result)
+        self.check_cancelled()
+        if post is not None and getattr(post, "usable", False) and result.ok:
+            self._suggest_follow_ups(post, result)
+
+    def _suggest_follow_ups(self, post: Any, result: TurnResult) -> None:
+        """报告定稿后的追问建议：终端不展示，只有 Web 渲染器实现。"""
 
     def _reflect(self, experience: Any, post: Any, question: str, result: TurnResult) -> None:
         """在线经验复盘（默认关闭）：失败只记录，不影响本轮报告。"""

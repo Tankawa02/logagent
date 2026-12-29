@@ -6,13 +6,15 @@ import json
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient  # noqa: E402
-from langchain_core.messages import AIMessage  # noqa: E402
+from langchain_core.messages import AIMessage, AIMessageChunk  # noqa: E402
+from langchain_core.outputs import ChatGenerationChunk  # noqa: E402
 from typer.testing import CliRunner  # noqa: E402
 
 from log_agent import agent as agent_module  # noqa: E402
@@ -1291,6 +1293,84 @@ def test_report_text_streams_to_browser_piece_by_piece() -> None:
     assert not any("先看" in d for d in deltas)
     assert renderer.answer_parts  # 存档用的分块记账照常进行
     assert [e["type"] for e in events if e["type"].startswith("TEXT_MESSAGE")][-1] == "TEXT_MESSAGE_END"
+
+
+class _ThinkingChatModel(ScriptedChatModel):
+    """先逐片输出思考内容，再输出剧本里的正文 / 工具调用。"""
+
+    def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+        for piece in ("先确认", f"时间窗 {self.cursor}。"):
+            yield ChatGenerationChunk(message=AIMessageChunk(content="", additional_kwargs={"reasoning_content": piece}))
+        yield from super()._stream(messages, stop=stop, run_manager=run_manager, **kwargs)
+
+
+def _live_events(script: list[AIMessage], cancelled=None, on_event=None) -> tuple[list[dict], Any]:
+    import threading
+
+    from log_agent.web.runner import WebStreamRenderer
+
+    events: list[dict] = []
+
+    def emit(event: dict) -> None:
+        events.append(event)
+        if on_event is not None:
+            on_event(event)
+
+    renderer = WebStreamRenderer(emit, cancelled or threading.Event(), redact_owner=False)
+    agent = agent_module.build_agent(model=_ThinkingChatModel(script=script))
+    result = renderer.run(agent, {"messages": [{"role": "user", "content": "为什么失败"}]})
+    return events, result
+
+
+def _values(events: list[dict], name: str) -> list[dict]:
+    return [e["value"] for e in events if e.get("name") == f"log_agent.{name}"]
+
+
+def test_thinking_is_streamed_live_and_cleared_before_next_step(sample_log: Path) -> None:
+    events, result = _live_events([
+        AIMessage(content="先看整体分布。", tool_calls=[
+            {"name": "log_overview", "args": {"path": str(sample_log)}, "id": "o1", "type": "tool_call"}]),
+        AIMessage(content="## 一句话结论\n\n字段缺失。"),
+    ])
+    assert _values(events, "thinking") == [
+        {"delta": "先确认"}, {"delta": "时间窗 0。"}, {"reset": True}, {"delta": "先确认"}, {"delta": "时间窗 1。"},
+    ]
+    # 先读原始事件拿思考，不能影响后面的旁白和正文
+    assert "".join(v.get("delta", "") for v in _values(events, "draft")) == "先看整体分布。"
+    assert _values(events, "tool_start")[0]["note"] == "先看整体分布。"
+    assert result.report == "## 一句话结论\n\n字段缺失。"
+    assert "时间窗" not in "".join(e["delta"] for e in events if e["type"] == "TEXT_MESSAGE_CONTENT")
+
+
+def test_tool_returned_and_subtool_progress_arrive_before_settlement(sample_log: Path, code_repo: Path) -> None:
+    events, _ = _live_events([
+        tool_call("task", "t1", subagent_type="code-investigator", description="找 order_id"),
+        tool_call("grep_code", "g1", code_dir=str(code_repo), pattern="order_id", regex=False),
+        AIMessage(content="在 app/order.py。"),
+        AIMessage(content="## 一句话结论\n\n字段缺失。"),
+    ])
+    names = [e["name"] for e in events if e.get("name") in {
+        "log_agent.tool_start", "log_agent.subtool", "log_agent.tool_returned", "log_agent.tool_end"}]
+    assert names[-3:] == ["log_agent.tool_returned", "log_agent.tool_end", "log_agent.tool_end"]
+    assert names.index("log_agent.tool_start") < names.index("log_agent.tool_returned")
+    [progress] = _values(events, "subtool")
+    assert progress["id"] == "t1" and progress["name"] == "grep_code" and progress["args"]["pattern"] == "order_id"
+    returned, ended = _values(events, "tool_returned")[-1], _values(events, "tool_end")[0]
+    assert returned["id"] == ended["id"] == "t1" and returned["seconds"] == ended["seconds"]
+
+
+def test_stop_takes_effect_while_model_is_still_thinking(sample_log: Path) -> None:
+    import threading
+
+    cancelled = threading.Event()
+
+    def stop_on_thinking(event: dict) -> None:
+        if event.get("name") == "log_agent.thinking":
+            cancelled.set()
+
+    events, result = _live_events([AIMessage(content="## 一句话结论\n\n不该出现。")], cancelled, stop_on_thinking)
+    assert result.interrupted and not result.report
+    assert _values(events, "thinking") == [{"delta": "先确认"}]
 
 
 def test_finishing_phases_are_announced_after_report_text() -> None:
