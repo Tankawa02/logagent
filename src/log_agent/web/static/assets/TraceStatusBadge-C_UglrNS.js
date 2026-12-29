@@ -1,1 +1,0 @@
-import{D as e,a as t,jt as n}from"./api-B5jIjime.js";var r=n(),i={ok:`bg-primary`,error:`bg-red-500`,interrupted:`bg-amber-500`};function a({status:n}){let i=e[n]??e.ok;return(0,r.jsx)(t,{tone:i.tone,dot:!0,children:i.label})}export{a as n,i as t};
