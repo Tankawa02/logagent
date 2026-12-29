@@ -228,7 +228,7 @@ def _shared_turn(payload: dict[str, Any], info: SessionInfo) -> dict[str, Any]:
     logs, code = payload.get("logs"), payload.get("code")
     if isinstance(logs, list) and isinstance(code, list) and all(isinstance(p, str) and p for p in logs + code):
         info = replace(info, logs=logs + info.logs, code=code + info.code)
-    visible = {k: v for k, v in payload.items() if k != "similar_cases"}
+    visible = {k: v for k, v in payload.items() if k not in ("similar_cases", "follow_ups")}
     return _shared_copy(_without_trace_detail(visible), info)
 
 

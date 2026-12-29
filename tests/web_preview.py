@@ -9,6 +9,7 @@ from __future__ import annotations
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import uvicorn
 from langchain_core.messages import AIMessage, AIMessageChunk
@@ -16,6 +17,8 @@ from langchain_core.outputs import ChatGenerationChunk
 
 from log_agent import agent as agent_module
 from log_agent import cli
+from log_agent.followups import FollowUps
+from log_agent.postprocess import PostProcessor
 from log_agent.web.app import WebConfig, create_app
 
 from .conftest import ScriptedChatModel, tool_call
@@ -37,6 +40,22 @@ class PacedChatModel(ScriptedChatModel):
                 time.sleep(0.02)
                 yield ChatGenerationChunk(message=AIMessageChunk(content=text[i:i + 4]))
             yield ChatGenerationChunk(message=chunk.message.model_copy(update={"content": ""}))
+
+
+class PreviewPostModel:
+    """只会答「相关追问」的收尾模型，用来看模型追问在页面上的样子。"""
+
+    def with_structured_output(self, schema, method, include_raw):
+        if schema is not FollowUps:
+            raise NotImplementedError
+
+        def invoke(_messages):
+            time.sleep(2)
+            return {"raw": AIMessage(content=""), "parsing_error": None, "parsed": schema.model_validate({"questions": [
+                "缺 order_id 的请求是从哪个入口进来的？", "10:05 之前有没有出现过同样的 KeyError？", "pay() 里该怎么处理缺失的 order_id？",
+            ]})}
+
+        return SimpleNamespace(invoke=invoke)
 
 
 def thinking(message: AIMessage, text: str) -> AIMessage:
@@ -73,7 +92,9 @@ def main(argv: list[str]) -> None:
             thinking(AIMessage(content=report_text(log)),
                      "源码里直接用下标取值，和日志里的异常对得上。证据够了，可以下结论。"),
         ]
-        return real_build(model=PacedChatModel(script=script), checkpointer=kwargs.get("checkpointer"))
+        agent = real_build(model=PacedChatModel(script=script), checkpointer=kwargs.get("checkpointer"))
+        agent.log_agent_post = PostProcessor(PreviewPostModel(), "auto")
+        return agent
 
     agent_module.build_agent = scripted
     config = WebConfig(db_path=db, token="preview", agent_factory=cli._web_agent_factory, can_chat=True)

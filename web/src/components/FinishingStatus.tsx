@@ -2,13 +2,14 @@ import { Check } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Spinner } from './ui'
 
-export type FinishPhase = 'structuring' | 'verifying' | 'repairing' | 'reflecting' | 'saving'
+export type FinishPhase = 'structuring' | 'verifying' | 'repairing' | 'reflecting' | 'suggesting' | 'saving'
 
 const STEPS: { phase: FinishPhase; label: string; hint: string }[] = [
   { phase: 'structuring', label: '整理结构化报告', hint: '正文已写完，模型正在生成结论、证据清单等可核对的字段' },
   { phase: 'verifying', label: '核对证据原文', hint: '逐条回到日志与源码里确认引用的行号和内容' },
   { phase: 'repairing', label: '修正证据引用', hint: '有证据与原文对不上，正在对照原文校正行号或摘录' },
   { phase: 'reflecting', label: '复盘经验', hint: '已开启在线经验复盘：总结本轮哪些做法值得以后参考' },
+  { phase: 'suggesting', label: '准备追问', hint: '报告已定稿，正在根据还没查清的地方想几个值得接着问的问题' },
   { phase: 'saving', label: '保存本轮', hint: '写入会话记录，完成后可查看结构化报告' },
 ]
 

@@ -569,7 +569,7 @@ export function ChatPanel({
     })
   }
 
-  // 追问根据最近一轮的结构化报告生成；和报告面板共用同一份查询缓存
+  // 追问随最近一轮的存档一起返回；和报告面板共用同一份查询缓存
   const latestTurn = turns.at(-1)?.turn
   const ownerScope = useMemo(() => ({ kind: 'owner' as const, name: session }), [session])
   const latestPayload = useQuery({
@@ -709,7 +709,7 @@ export function ChatPanel({
                 <MemoryConfirm memory={memory.data} />
               </div>
             )}
-            {!isLoading && messages.length > 0 && (
+            {!isLoading && messages.length > 0 && !latestPayload.isLoading && (
               <section aria-labelledby="related-heading" className="mt-10">
                 <h3 id="related-heading" className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium text-foreground">
                   <span className="inline-flex shrink-0 items-center gap-2">

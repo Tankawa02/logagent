@@ -302,9 +302,12 @@ class _TextTap:
 
 class WebStreamRenderer(StreamRenderer):
     def __init__(self, emit: Emit, cancelled: threading.Event, *, linker=None, budget=None,
-                 redact_owner: bool = True) -> None:
+                 redact_owner: bool = True, follow_up_context: dict[str, Any] | None = None) -> None:
         super().__init__(verbose=False, linker=linker, budget=budget, silent=True)
         from .app import _redacted_copy
+
+        # generate_follow_ups 要的 question / asked / has_code：发给 agent 的消息里拼了来源说明，不能直接当用户问题用
+        self.follow_up_context = follow_up_context
 
         self.emit = lambda event: emit(_redacted_copy(event, redact_owner))
         self.cancelled = cancelled
@@ -352,6 +355,20 @@ class WebStreamRenderer(StreamRenderer):
     def _on_phase(self, name: str) -> None:
         self.phase(name)
         self.check_cancelled()
+
+    def _suggest_follow_ups(self, post: Any, result: TurnResult) -> None:
+        if self.follow_up_context is None or not result.report.strip():
+            return
+        from ..followups import generate_follow_ups
+
+        self._on_phase("suggesting")
+        try:
+            result.follow_ups, calls = generate_follow_ups(
+                post.models, report=result.report, analysis=result.analysis, **self.follow_up_context,
+            )
+        except Exception as exc:  # noqa: BLE001 — 追问是附加步骤，失败时页面退回按报告字段生成的追问
+            calls = [{"purpose": "follow_ups", "error": f"{type(exc).__name__}: {exc}"[:300]}]
+        self._absorb_post_calls(result, calls)
 
     def check_cancelled(self) -> None:
         if self.cancelled.is_set():
@@ -593,6 +610,11 @@ def run_turn(
             renderer = WebStreamRenderer(
                 original_emit, cancelled, linker=CitationLinker(info.logs, info.code, mode="off"), budget=budget,
                 redact_owner=redact_owner,
+                follow_up_context={
+                    "question": question,
+                    "asked": [brief["question"] for brief in store.turn_briefs(info.name) if brief["question"]],
+                    "has_code": bool(info.code),
+                },
             )
             result = renderer.run(agent, {"messages": [{"role": "user", "content": content}]}, config=config)
             renderer.close_message()

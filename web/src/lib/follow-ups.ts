@@ -13,10 +13,11 @@ function clip(text: string, length = 36): string {
 }
 
 /**
- * 根据上一轮的结构化报告给出追问：优先追问还没确认的根因和未决问题，
+ * 优先用收尾模型针对本轮报告预测的追问。没有时根据结构化报告拼：先追问还没确认的根因和未决问题，
  * 再落到修复验证；报告缺失或没有结构化结果时退回通用追问。
  */
 export function followUpsFor(payload: TurnPayload | undefined | null): string[] {
+  if (payload?.follow_ups?.length) return payload.follow_ups.slice(0, MAX)
   const analysis = payload?.analysis
   if (!analysis) return GENERIC
   const result: string[] = []
