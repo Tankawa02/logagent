@@ -1082,12 +1082,18 @@ def list_code_files(code_dir: str, path_glob: str = "", max_files: int = 300) ->
 
 _ANY_DIRS = re.compile(r"(?:^|(?<=/))(?:\*\*/)+")
 _MAX_ANY_DIRS = 5
+_CURRENT_DIR = re.compile(r"(?:^|(?<=/))(?:\./+)+")
 
 
 @functools.lru_cache(maxsize=64)
 def _glob_variants(pattern: str) -> tuple[str, ...]:
-    """fnmatch 的 `**/` 至少要占一层目录；补上零层的写法，让 `src/**/*.java` 也包含 `src/A.java`（与 git 一致）。"""
-    head, *rest = _ANY_DIRS.split(pattern.replace("\\", "/"), maxsplit=_MAX_ANY_DIRS)
+    """把 path_glob 展开成 fnmatch 能正确处理的几种写法，与 git 的路径规则一致。
+
+    fnmatch 的 `**/` 至少要占一层目录；补上零层的写法，让 `src/**/*.java` 也包含 `src/A.java`。
+    待匹配的路径都不带 `./`，所以 `./src/*` 要先去掉 `./`，否则一个文件都匹配不到。
+    """
+    normalized = _CURRENT_DIR.sub("", pattern.replace("\\", "/"))
+    head, *rest = _ANY_DIRS.split(normalized, maxsplit=_MAX_ANY_DIRS)
     variants = [head]
     for piece in rest:
         variants = [prefix + dirs + piece for prefix in variants for dirs in ("", "*/")]
