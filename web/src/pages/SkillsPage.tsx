@@ -3,9 +3,10 @@ import { AlertTriangle, BookOpen, FileText, FolderOpen, Layers, Link2, Plus, Sav
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Markdown } from '../components/Markdown'
 import { useConfirm, useToast } from '../components/Feedback'
+import { SegmentThumb } from '../components/SegmentThumb'
 import { Select } from '../components/Select'
 import { TopBar, TopBarTitle } from '../components/TopBar'
-import { Badge, Button, Card, CardHeader, Empty, ErrorBox, ListSkeleton, Spinner } from '../components/ui'
+import { Badge, Button, Card, CardHeader, Empty, EmptyState, ErrorBox, ListSkeleton, Spinner } from '../components/ui'
 import { api } from '../lib/api'
 import { MOD } from '../lib/shortcuts'
 import type { SkillSource, SkillSummary } from '../lib/types'
@@ -288,15 +289,17 @@ function SkillEditor({
         <Badge>{data.source_label}</Badge>
         {dirty && <Badge tone="amber">未保存</Badge>}
         <div className="ml-auto flex items-center gap-2">
-          <div role="tablist" aria-label="视图" className="flex rounded-md bg-zinc-100 p-0.5 text-xs dark:bg-zinc-800">
+          <div role="tablist" aria-label="视图" className="relative flex rounded-md bg-muted p-0.5 text-xs">
+            <SegmentThumb active={tab} className="rounded" />
             {(['edit', 'preview'] as const).map((key) => (
               <button
                 key={key}
                 type="button"
                 role="tab"
+                data-segment={key}
                 aria-selected={tab === key}
                 onClick={() => setTab(key)}
-                className={`rounded px-2 py-1 ${tab === key ? 'bg-white font-medium text-zinc-900 shadow-xs dark:bg-zinc-700 dark:text-zinc-100' : 'text-zinc-500'}`}
+                className={`relative rounded px-2 py-1 transition-colors ${tab === key ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 {key === 'edit' ? '编辑' : '预览'}
               </button>
@@ -498,11 +501,10 @@ export function SkillsPage() {
               />
             ) : (
               <Card>
-                <Empty>
-                  还没有技能。点「新建技能」写第一本排查手册，
-                  <br />
-                  或把现成的 <code className="font-mono">{'<名称>/SKILL.md'}</code> 放进左侧任一目录。
-                </Empty>
+                <EmptyState icon={BookOpen} title="还没有技能">
+                  点「新建技能」写第一本排查手册，或把现成的 <code className="font-mono text-xs">{'<名称>/SKILL.md'}</code>{' '}
+                  放进左侧任一目录。
+                </EmptyState>
               </Card>
             )}
           </div>

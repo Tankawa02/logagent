@@ -485,6 +485,55 @@ pre,
   }
 }
 
+/* 骨架屏：一道柔光从左扫到右，只动 transform */
+@keyframes skeleton-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  65%,
+  to {
+    transform: translateX(100%);
+  }
+}
+@utility skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--accent);
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--raised) 75%, transparent), transparent);
+    animation: skeleton-sweep 1.8s ease-in-out infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton::after {
+    display: none;
+  }
+}
+
+/* 原生 <details> 平滑展开 / 收起；不支持的浏览器照常瞬间开合 */
+@supports (interpolate-size: allow-keywords) {
+  details {
+    interpolate-size: allow-keywords;
+  }
+  details::details-content {
+    height: 0;
+    overflow: clip;
+    opacity: 0;
+    transition:
+      height 200ms,
+      opacity 200ms,
+      content-visibility 200ms allow-discrete;
+    transition-timing-function: var(--ease-smooth);
+  }
+  details[open]::details-content {
+    height: auto;
+    opacity: 1;
+  }
+}
+
 /* ---------- 「正在工作」的状态动效：只在分析进行时出现 ---------- */
 
 /* 沿边框流动的光 */

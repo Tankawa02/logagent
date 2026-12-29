@@ -31,6 +31,7 @@ import { openCommandPalette } from './CommandPalette'
 import { useToast } from './Feedback'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './Menu'
 import { Presence } from './Presence'
+import { ListMotion } from './ListMotion'
 import { SegmentThumb } from './SegmentThumb'
 import { openShortcuts } from './ShortcutsDialog'
 import { StatusDot } from './StatusDot'
@@ -358,30 +359,34 @@ export function Sidebar({
         {sessions.data?.length === 0 && (
           <p className="px-2.5 py-6 text-center text-sm leading-relaxed text-muted-foreground">还没有会话，点上方「新建分析」开始</p>
         )}
-        {groups.map(([label, items]) => (
-          <section key={label} aria-label={label} className="mt-3 first:mt-0">
-            <h2 className="micro-label px-2.5 pb-1">{label}</h2>
-            <ul className="space-y-0.5">
-              {items.map((s) =>
-                editing === s.name ? (
-                  <li key={s.name}>
-                    <RenameInput initial={s.title} onSave={(title) => void rename(s, title)} onCancel={() => setEditing(null)} />
-                  </li>
-                ) : (
-                  <SessionRow
-                    key={s.name}
-                    session={s}
-                    active={pathname === `/sessions/${encodeURIComponent(s.name)}` || pathname === `/sessions/${s.name}`}
-                    onNavigate={onNavigate}
-                    onTogglePin={() => void patch(s, { pinned: !s.pinned })}
-                    onRename={() => setEditing(s.name)}
-                    onDelete={() => requestDelete(s)}
-                  />
-                ),
-              )}
-            </ul>
-          </section>
-        ))}
+        <ListMotion order={groups.map(([label, items]) => `${label}:${items.map((s) => s.name).join()}`).join('|')} className="space-y-3">
+          {groups.map(([label, items]) => (
+            <section key={label} aria-label={label}>
+              <h2 data-motion-key={`group:${label}`} className="micro-label px-2.5 pb-1">
+                {label}
+              </h2>
+              <ul className="space-y-0.5">
+                {items.map((s) =>
+                  editing === s.name ? (
+                    <li key={s.name} data-motion-key={s.name}>
+                      <RenameInput initial={s.title} onSave={(title) => void rename(s, title)} onCancel={() => setEditing(null)} />
+                    </li>
+                  ) : (
+                    <SessionRow
+                      key={s.name}
+                      session={s}
+                      active={pathname === `/sessions/${encodeURIComponent(s.name)}` || pathname === `/sessions/${s.name}`}
+                      onNavigate={onNavigate}
+                      onTogglePin={() => void patch(s, { pinned: !s.pinned })}
+                      onRename={() => setEditing(s.name)}
+                      onDelete={() => requestDelete(s)}
+                    />
+                  ),
+                )}
+              </ul>
+            </section>
+          ))}
+        </ListMotion>
       </div>
 
       <div className="flex items-center gap-1 border-t border-sidebar-border px-3 py-2.5">
@@ -461,6 +466,7 @@ function SessionRow({
 
   return (
     <li
+      data-motion-key={s.name}
       className={`group relative rounded-lg transition-colors ${
         active ? 'bg-card shadow-card ring-1 ring-border' : 'hover:bg-sidebar-accent'
       }`}

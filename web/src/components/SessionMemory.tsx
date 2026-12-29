@@ -3,6 +3,7 @@ import { Brain, ChevronDown, Lightbulb } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { MemoryItem, SessionMemory } from '../lib/types'
 import { CandidateRow, KIND_TONE } from './MemoryCandidate'
+import { Presence } from './Presence'
 import { Badge } from './ui'
 
 /** 输入框上方的记忆状态：本会话每轮会带上的记忆，点开可查看具体条目 */
@@ -56,48 +57,50 @@ export function MemoryStatus({ memory }: { memory: SessionMemory }) {
         <span className="truncate">{label}</span>
         <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
       </button>
-      {open && (
-        <div
-          id={panelId}
-          role="region"
-          aria-label="本会话使用的记忆"
-          className="absolute bottom-full left-0 z-20 mb-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-lg dark:border-zinc-800 dark:bg-zinc-900"
-        >
-          <div className="border-b border-zinc-100 px-3 py-2 dark:border-zinc-800">
-            <p className="text-xs font-medium text-zinc-800 dark:text-zinc-100">{off ? '长期记忆已关闭' : '每轮分析都会带上这些记忆'}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {off
-                ? '在配置文件里把 memory 设为 suggest 或 explicit 后重启服务即可开启。'
-                : `范围：全局 + ${memory.project_label}。与本次证据冲突时以证据为准。`}
-            </p>
+      <Presence>
+        {open && (
+          <div
+            id={panelId}
+            role="region"
+            aria-label="本会话使用的记忆"
+            className="absolute bottom-full left-0 z-20 mb-2 w-80 max-w-[calc(100vw-2rem)] origin-bottom-left animate-dialog-in overflow-hidden rounded-xl border border-border bg-popover shadow-lg"
+          >
+            <div className="border-b border-zinc-100 px-3 py-2 dark:border-zinc-800">
+              <p className="text-xs font-medium text-zinc-800 dark:text-zinc-100">{off ? '长期记忆已关闭' : '每轮分析都会带上这些记忆'}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {off
+                  ? '在配置文件里把 memory 设为 suggest 或 explicit 后重启服务即可开启。'
+                  : `范围：全局 + ${memory.project_label}。与本次证据冲突时以证据为准。`}
+              </p>
+            </div>
+            {!off && (
+              <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto dark:divide-zinc-800">
+                {count === 0 && skipped === 0 && (
+                  <li className="px-3 py-3 text-xs text-muted-foreground">
+                    还没有保存的记忆。在对话里说「记住……」，或纠正 agent 的理解，它会提议保存。
+                  </li>
+                )}
+                {memory.memories.map((m) => (
+                  <MemoryLine key={m.id} memory={m} />
+                ))}
+                {skipped > 0 && (
+                  <li className="bg-zinc-50 px-3 py-2 text-xs text-muted-foreground dark:bg-zinc-950/40">
+                    以下 {skipped} 条超出篇幅上限，本轮没有带上。可以在记忆管理里合并或删除不常用的条目。
+                  </li>
+                )}
+                {memory.skipped.map((m) => (
+                  <MemoryLine key={m.id} memory={m} muted />
+                ))}
+              </ul>
+            )}
+            <div className="border-t border-zinc-100 px-3 py-2 text-right dark:border-zinc-800">
+              <Link to="/memory" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">
+                管理记忆
+              </Link>
+            </div>
           </div>
-          {!off && (
-            <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto dark:divide-zinc-800">
-              {count === 0 && skipped === 0 && (
-                <li className="px-3 py-3 text-xs text-muted-foreground">
-                  还没有保存的记忆。在对话里说「记住……」，或纠正 agent 的理解，它会提议保存。
-                </li>
-              )}
-              {memory.memories.map((m) => (
-                <MemoryLine key={m.id} memory={m} />
-              ))}
-              {skipped > 0 && (
-                <li className="bg-zinc-50 px-3 py-2 text-xs text-muted-foreground dark:bg-zinc-950/40">
-                  以下 {skipped} 条超出篇幅上限，本轮没有带上。可以在记忆管理里合并或删除不常用的条目。
-                </li>
-              )}
-              {memory.skipped.map((m) => (
-                <MemoryLine key={m.id} memory={m} muted />
-              ))}
-            </ul>
-          )}
-          <div className="border-t border-zinc-100 px-3 py-2 text-right dark:border-zinc-800">
-            <Link to="/memory" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">
-              管理记忆
-            </Link>
-          </div>
-        </div>
-      )}
+        )}
+      </Presence>
     </div>
   )
 }

@@ -1071,7 +1071,7 @@ const AssistantMessage = memo(function AssistantMessage({
             className="flex items-center gap-1 rounded-full p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
           >
             {copyState === 'copied' ? (
-              <Check className="h-3.5 w-3.5 text-emerald-600" />
+              <Check className="h-3.5 w-3.5 animate-pop text-emerald-600" />
             ) : copyState === 'failed' ? (
               <>
                 <X className="h-3.5 w-3.5 text-red-600" />

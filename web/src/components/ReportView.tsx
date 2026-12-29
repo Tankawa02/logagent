@@ -560,7 +560,7 @@ function EvidenceCard({
           aria-label="复制摘录"
           className="absolute right-1.5 top-1.5 flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[11px] text-muted-foreground opacity-0 shadow-xs ring-1 ring-inset ring-zinc-200 transition-opacity hover:text-zinc-900 focus-visible:opacity-100 group-hover/excerpt:opacity-100 dark:bg-zinc-900/90 dark:ring-zinc-700 dark:hover:text-zinc-100 [@media(hover:none)]:opacity-100"
         >
-          {state === 'copied' ? <Check className="h-3 w-3" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}
+          {state === 'copied' ? <Check className="h-3 w-3 animate-pop" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}
           {state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : '复制'}
         </button>
       </div>

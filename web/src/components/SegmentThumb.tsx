@@ -38,6 +38,9 @@ export function SegmentThumb({ active, className = 'rounded-md' }: { active: str
       else place(false)
     })
     observer.observe(track)
+    // 选中项里的计数变长时轨道宽度可能不变，要单独盯着它
+    const current = [...track.querySelectorAll<HTMLElement>('[data-segment]')].find((el) => el.dataset.segment === active)
+    if (current) observer.observe(current)
     return () => observer.disconnect()
   }, [active])
 

@@ -2,6 +2,8 @@ import { ArrowUpRight, Bot, Brain, Check, ChevronLeft, ChevronRight, Copy, Corne
 import { useState, type ReactNode } from 'react'
 import { formatDuration, parseMcpToolName } from '../lib/format'
 import { useCopy } from '../lib/hooks'
+import { SegmentThumb } from './SegmentThumb'
+import { Collapse } from './ui'
 import type { ClippedText, LlmCall, TraceMessage, ToolCall, ToolRequest } from '../lib/types'
 
 export type Span =
@@ -67,7 +69,7 @@ function CopyButton({ text }: { text: string }) {
       title={state === 'failed' ? '复制失败' : '复制'}
       className="absolute top-1.5 right-1.5 rounded bg-white/90 p-1 text-zinc-400 opacity-0 ring-1 ring-zinc-200 transition-opacity group-hover/code:opacity-100 hover:text-zinc-700 focus-visible:opacity-100 dark:bg-zinc-900/90 dark:ring-zinc-700 dark:hover:text-zinc-200"
     >
-      {state === 'copied' ? <Check className="h-3 w-3 text-brand-600" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}
+      {state === 'copied' ? <Check className="h-3 w-3 animate-pop text-brand-600" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}
     </button>
   )
 }
@@ -173,12 +175,12 @@ function MessageItem({ message }: { message: TraceMessage }) {
         {!open && <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{preview}</span>}
         <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">{message.chars.toLocaleString()} 字符</span>
       </button>
-      {open && (
+      <Collapse open={open} lazy>
         <div className="space-y-2 border-t border-border p-2.5">
           {(message.text || !message.tool_requests?.length) && <TextBlock text={message.text} chars={message.chars} />}
           {message.tool_requests?.length ? <ToolRequestList requests={message.tool_requests} /> : null}
         </div>
-      )}
+      </Collapse>
     </li>
   )
 }
@@ -420,27 +422,27 @@ export function TraceSpanDetail({
             <span className="font-medium text-foreground underline-offset-4 hover:underline">{links.parent.label}</span> 发起
           </button>
         )}
-        <div role="tablist" aria-label="查看内容" className="flex gap-4 border-b border-border">
+        <div role="tablist" aria-label="查看内容" className="relative flex gap-4 border-b border-border">
+          <SegmentThumb active={tab} className="rounded-none border-b-2 border-primary bg-transparent shadow-none" />
           {tabs.map((t) => (
             <button
               key={t.key}
               type="button"
               role="tab"
               id={`span-tab-${t.key}`}
+              data-segment={t.key}
               aria-selected={tab === t.key}
               aria-controls="span-tabpanel"
               onClick={() => onTabChange(t.key)}
-              className={`-mb-px border-b-2 pb-2 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                tab === t.key
-                  ? 'border-primary font-medium text-foreground'
-                  : 'border-transparent text-muted-foreground hover:text-foreground'
+              className={`relative -mb-px border-b-2 border-transparent pb-2 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                tab === t.key ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               {t.label}
             </button>
           ))}
         </div>
-        <div role="tabpanel" id="span-tabpanel" aria-labelledby={`span-tab-${tab}`}>
+        <div key={tab} className="animate-tab-in" role="tabpanel" id="span-tabpanel" aria-labelledby={`span-tab-${tab}`}>
           {span.kind === 'llm' ? (
             tab === 'input' ? (
               <LlmInput call={span.call} index={span.index} />

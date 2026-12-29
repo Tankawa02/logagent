@@ -5,6 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type React
 import { isUnknownModel, ModelCombobox } from '../components/ModelCombobox'
 import { McpSettingsSection } from '../components/McpSettingsSection'
 import { Badge, Button, ErrorBox, FormSkeleton, Spinner, Switch } from '../components/ui'
+import { SegmentThumb } from '../components/SegmentThumb'
 import { PageScaffold } from '../components/TopBar'
 import { api } from '../lib/api'
 import type { ConnectionTestResult, SettingField, SettingKey, Settings, SettingsUpdate, SettingValue } from '../lib/types'
@@ -148,19 +149,21 @@ export function SettingsPage() {
           aria-label="设置分区"
           className="sticky top-0 z-20 -mx-4 -mt-6 flex gap-1 overflow-x-auto border-b border-border bg-background/95 px-4 py-2 backdrop-blur [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:-mx-6 sm:px-6 lg:hidden"
         >
+          <SegmentThumb active={activeSection} className="rounded-full bg-brand-soft shadow-none" />
           {SECTIONS.map((sec) => {
             const active = activeSection === sec.id
             return (
               <button
                 key={sec.id}
                 type="button"
+                data-segment={sec.id}
                 aria-current={active ? 'location' : undefined}
                 onClick={() => {
                   setActiveSection(sec.id)
                   document.getElementById(sec.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                 }}
-                className={`shrink-0 rounded-full px-3 py-1 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
-                  active ? 'bg-brand-soft font-medium text-brand-strong' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                className={`relative shrink-0 rounded-full px-3 py-1 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
+                  active ? 'font-medium text-brand-strong' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                 }`}
               >
                 {sec.label}
@@ -172,19 +175,21 @@ export function SettingsPage() {
       <div className="grid gap-8 lg:grid-cols-[160px_minmax(0,1fr)]">
         <nav ref={navRef} aria-label="设置分区" className="hidden lg:block">
           <ul className="sticky top-0 space-y-0.5">
+            <SegmentThumb active={activeSection} className="rounded-md bg-brand-soft shadow-none" />
             {SECTIONS.map((sec) => {
               const active = activeSection === sec.id
               return (
                 <li key={sec.id}>
                   <button
                     type="button"
+                    data-segment={sec.id}
                     aria-current={active ? 'location' : undefined}
                     onClick={() => {
                       setActiveSection(sec.id)
                       document.getElementById(sec.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                     }}
-                    className={`w-full rounded-md px-2.5 py-1.5 text-left text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
-                      active ? 'bg-brand-soft font-medium text-brand-strong' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    className={`relative w-full rounded-md px-2.5 py-1.5 text-left text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
+                      active ? 'font-medium text-brand-strong' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                     }`}
                   >
                     {sec.label}
@@ -575,7 +580,7 @@ function SettingsForm({
             </span>
           ) : savedAt ? (
             <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300">
-              <Check className="size-4" aria-hidden />
+              <Check className="size-4 animate-pop" aria-hidden />
               已保存，立即生效
             </span>
           ) : (
