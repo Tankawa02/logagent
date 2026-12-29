@@ -1080,10 +1080,24 @@ def list_code_files(code_dir: str, path_glob: str = "", max_files: int = 300) ->
     return _ok("\n".join(shown) + tail, shown=len(shown), total=len(files))
 
 
+_ANY_DIRS = re.compile(r"(?:^|(?<=/))(?:\*\*/)+")
+_MAX_ANY_DIRS = 5
+
+
+@functools.lru_cache(maxsize=64)
+def _glob_variants(pattern: str) -> tuple[str, ...]:
+    """fnmatch 的 `**/` 至少要占一层目录；补上零层的写法，让 `src/**/*.java` 也包含 `src/A.java`（与 git 一致）。"""
+    head, *rest = _ANY_DIRS.split(pattern.replace("\\", "/"), maxsplit=_MAX_ANY_DIRS)
+    variants = [head]
+    for piece in rest:
+        variants = [prefix + dirs + piece for prefix in variants for dirs in ("", "*/")]
+    return tuple(variants)
+
+
 def _glob_match(rel: str, pattern: str) -> bool:
     normalized = rel.replace("\\", "/")
-    pattern = pattern.replace("\\", "/")
-    return fnmatch.fnmatch(normalized, pattern) or fnmatch.fnmatch(normalized.rsplit("/", 1)[-1], pattern)
+    name = normalized.rsplit("/", 1)[-1]
+    return any(fnmatch.fnmatch(normalized, p) or fnmatch.fnmatch(name, p) for p in _glob_variants(pattern))
 
 
 def read_code_file(code_dir: str, rel_path: str, start_line: int = 1, end_line: int = 0) -> ToolOutput:

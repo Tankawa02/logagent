@@ -117,6 +117,59 @@ def test_glob_pointing_at_directory_explains_the_syntax(repo: Path) -> None:
     assert "是目录" not in dotted and REAL in _posix(dotted)
 
 
+GLOB_TREE = ["Root.java", "src/A.java", "src/a/B.java", "src/a/b/C.java", "src/a/b/note.py", "lib/src/D.java", "mysrc/E.java"]
+DOUBLE_STAR = {
+    "**/*.java": {"Root.java", "src/A.java", "src/a/B.java", "src/a/b/C.java", "lib/src/D.java", "mysrc/E.java"},
+    "src/**/*.java": {"src/A.java", "src/a/B.java", "src/a/b/C.java"},
+    "src/**/b/**/*.java": {"src/a/b/C.java"},
+    "src/**/**/A.java": {"src/A.java"},
+    "**/src/**/*.java": {"src/A.java", "src/a/B.java", "src/a/b/C.java", "lib/src/D.java"},
+    "src/**": {"src/A.java", "src/a/B.java", "src/a/b/C.java", "src/a/b/note.py"},
+}
+
+
+@pytest.fixture
+def glob_repo(tmp_path: Path) -> Path:
+    for rel in GLOB_TREE:
+        _write(tmp_path, rel)
+    return tmp_path
+
+
+@pytest.mark.parametrize("pattern", DOUBLE_STAR)
+@pytest.mark.parametrize("use_rg", [False, True])
+def test_double_star_also_matches_zero_directories(
+    glob_repo: Path, monkeypatch: pytest.MonkeyPatch, pattern: str, use_rg: bool
+) -> None:
+    if use_rg and not shutil.which("rg"):
+        pytest.skip("ripgrep 未安装")
+    if not use_rg:
+        monkeypatch.setenv("LOG_AGENT_NO_RG", "1")
+    expected = DOUBLE_STAR[pattern]
+    for written in (pattern, pattern.replace("/", "\\")):
+        assert set(_posix(tools.list_code_files(str(glob_repo), written)).splitlines()) == expected
+        hits = _posix(tools.grep_code(str(glob_repo), "class A", path_glob=written)).splitlines()
+        assert {line.split(":", 1)[0] for line in hits} == expected
+
+
+@needs_git
+@pytest.mark.parametrize("pattern", DOUBLE_STAR)
+def test_double_star_agrees_with_git(glob_repo: Path, pattern: str) -> None:
+    _git(glob_repo, "init", "-q", "-b", "main")
+    _git(glob_repo, "add", "-A")
+    listed = subprocess.run(["git", "-C", str(glob_repo), "ls-files", "--", f":(glob){pattern}"],
+                            check=True, capture_output=True, text=True).stdout
+    assert set(listed.splitlines()) == DOUBLE_STAR[pattern]
+
+
+def test_single_star_still_includes_subdirectories(glob_repo: Path) -> None:
+    out = _posix(tools.list_code_files(str(glob_repo), "src/*.java"))
+    assert set(out.splitlines()) == {"src/A.java", "src/a/B.java", "src/a/b/C.java"}
+
+
+def test_many_double_stars_stay_bounded(glob_repo: Path) -> None:
+    assert tools.list_code_files(str(glob_repo), "src/" + "**/x/" * 40 + "*.java").meta["kind"] == "no_path"
+
+
 def test_missing_code_dir_lists_siblings_only_inside_scope(repo: Path) -> None:
     _write(repo.parent / "private-project", "a.py")
     scope.set_scope([], [str(repo)])
