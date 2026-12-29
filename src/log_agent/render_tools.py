@@ -41,6 +41,7 @@ _TRAIL_MAX_STEPS = 8
 
 _HINT_SUMMARIES = {
     "no_match": "无命中",
+    "no_path": "路径不存在",
     "eof": "已到文件末尾",
     "empty": "内容为空",
     "empty_window": "时间窗口内无日志",

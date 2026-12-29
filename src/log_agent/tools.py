@@ -24,6 +24,7 @@ from .decode import decode_value
 from .gittools import GIT_TOOLS
 from .logfile import HIT_LINE_CHARS, MAX_LINE_CHARS, clip_line, open_log, read_text_file
 from .logformat import UNPARSED, is_stack_line, level_and_body, line_record, maybe_wrapped, unwrap
+from .pathhint import dir_summary, glob_hint, missing_dir, path_hint
 from .redact import is_enabled as redact_enabled
 from .redact import redact_code, redact_code_lines, redact_log
 from .scope import code_denied, current_scope, log_denied
@@ -1054,7 +1055,7 @@ def list_code_files(code_dir: str, path_glob: str = "", max_files: int = 300) ->
 
     Args:
         code_dir: 源码目录路径。
-        path_glob: 可选的路径过滤，如 `*.java`、`src/order/*`。
+        path_glob: 可选的路径过滤，如 `*.java`、`src/order/*`；已知类名时用 `*OrderService*` 直接找到它的路径。
         max_files: 最多列出的文件数量，默认 300，上限 1000。
     """
     denied = code_denied(code_dir)
@@ -1062,15 +1063,20 @@ def list_code_files(code_dir: str, path_glob: str = "", max_files: int = 300) ->
         return _err(denied)
     base = Path(code_dir).expanduser()
     if not base.is_dir():
-        return _err(f"代码目录不存在: {code_dir}")
+        return _err(*missing_dir(code_dir))
     max_files = max(1, min(int(max_files), MAX_LIST_FILES))
-    files = _code_files(base)
-    if path_glob:
-        files = [f for f in files if _glob_match(f, path_glob)]
+    every = _code_files(base)
+    files = [f for f in every if _glob_match(f, path_glob)] if path_glob else every
     if not files:
-        return _hint(f"{code_dir} 下没有匹配的代码文件。", "empty")
+        if every:
+            return _hint(f"path_glob '{path_glob}' 没有匹配到任何文件。", "no_path", glob_hint(path_glob, every))
+        return _hint(f"{code_dir} 下没有代码文件。", "empty")
     shown = files[:max_files]
-    tail = f"\n... 共 {len(files)} 个文件，已达上限 {max_files}，可用 path_glob 缩小范围。" if len(files) > max_files else ""
+    tail = (
+        f"\n... 共 {len(files)} 个文件，已达上限 {max_files}，可用 path_glob 缩小范围。{dir_summary(files)}"
+        if len(files) > max_files
+        else ""
+    )
     return _ok("\n".join(shown) + tail, shown=len(shown), total=len(files))
 
 
@@ -1087,7 +1093,7 @@ def read_code_file(code_dir: str, rel_path: str, start_line: int = 1, end_line: 
 
     Args:
         code_dir: 源码根目录。
-        rel_path: 相对于根目录的文件路径。
+        rel_path: 相对于根目录的文件路径，取自 list_code_files / grep_code 的结果，不要按包名或模块名推测。
         start_line: 起始行号（从 1 开始）。
         end_line: 结束行号（含），0 表示从 start_line 起读 400 行。
     """
@@ -1095,11 +1101,15 @@ def read_code_file(code_dir: str, rel_path: str, start_line: int = 1, end_line: 
     if denied:
         return _err(denied)
     base = Path(code_dir).expanduser().resolve()
+    if not base.is_dir():
+        return _err(*missing_dir(code_dir))
     target = (base / rel_path).resolve()
     if not target.is_relative_to(base):
         return _err(f"非法路径（越界）: {rel_path}")
+    if target.is_dir():
+        return _err(f"这是目录，不是文件: {rel_path or '.'}", "\n用 list_code_files 查看其中的文件。")
     if not target.is_file():
-        return _err(f"文件不存在: {rel_path}")
+        return _err(f"文件不存在: {rel_path}", path_hint(rel_path, _code_files(base)))
     try:
         size = target.stat().st_size
     except OSError as exc:
@@ -1217,7 +1227,7 @@ def grep_code(
         return _err(denied)
     base = Path(code_dir).expanduser()
     if not base.is_dir():
-        return _err(f"代码目录不存在: {code_dir}")
+        return _err(*missing_dir(code_dir))
     max_results = max(1, min(int(max_results), MAX_GREP_RESULTS))
     compiled, note = _compile(pattern, regex, ignore_case)
     literal = not regex or bool(note)
@@ -1244,6 +1254,13 @@ def grep_code(
                 break
 
     if not matches:
+        if path_glob:
+            every = _code_files(base)
+            if every and not any(_glob_match(f, path_glob) for f in every):
+                return _hint(
+                    f"path_glob '{path_glob}' 没有匹配到任何文件，等于没有搜索，不能说明源码里没有 '{pattern}'。",
+                    "no_path", glob_hint(path_glob, every), hits=0,
+                )
         return _hint(f"源码中未匹配到 '{pattern}'{note}。", "no_match", hits=0)
     shown = matches[:max_results]
     truncated = len(matches) > max_results
