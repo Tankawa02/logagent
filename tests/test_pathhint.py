@@ -125,6 +125,8 @@ DOUBLE_STAR = {
     "src/**/**/A.java": {"src/A.java"},
     "**/src/**/*.java": {"src/A.java", "src/a/B.java", "src/a/b/C.java", "lib/src/D.java"},
     "src/**": {"src/A.java", "src/a/B.java", "src/a/b/C.java", "src/a/b/note.py"},
+    "./src/**/*.java": {"src/A.java", "src/a/B.java", "src/a/b/C.java"},
+    "././**/src/./**/D.java": {"lib/src/D.java"},
 }
 
 
@@ -164,6 +166,19 @@ def test_double_star_agrees_with_git(glob_repo: Path, pattern: str) -> None:
 def test_single_star_still_includes_subdirectories(glob_repo: Path) -> None:
     out = _posix(tools.list_code_files(str(glob_repo), "src/*.java"))
     assert set(out.splitlines()) == {"src/A.java", "src/a/B.java", "src/a/b/C.java"}
+
+
+@pytest.mark.parametrize("pattern", ["./src/*.java", ".\\src\\*.java", "src/./*.java"])
+def test_current_dir_prefix_is_ignored(glob_repo: Path, pattern: str) -> None:
+    plain = tools.list_code_files(str(glob_repo), "src/*.java")
+    assert plain.status == "ok" and tools.list_code_files(str(glob_repo), pattern) == plain
+    assert tools.grep_code(str(glob_repo), "class", path_glob=pattern) == tools.grep_code(
+        str(glob_repo), "class", path_glob="src/*.java")
+
+
+@pytest.mark.parametrize("pattern", ["../src/*.java", ".src/*.java"])
+def test_other_leading_dots_are_kept(glob_repo: Path, pattern: str) -> None:
+    assert tools.list_code_files(str(glob_repo), pattern).meta["kind"] == "no_path"
 
 
 def test_many_double_stars_stay_bounded(glob_repo: Path) -> None:

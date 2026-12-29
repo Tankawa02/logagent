@@ -18,7 +18,8 @@ npm run format:check  # Prettier；npm run format 自动修正
 npm test              # Vitest 单元测试
 ```
 
-CI 在 Ubuntu / Windows / macOS × Python 3.11 / 3.13 上运行同一套测试。其中 `tests/test_smoke.py`
+CI 在 Ubuntu / Windows × Python 3.11 / 3.13 上运行同一套测试；macOS 机器经常排不上队，只在每周定时和手动触发时跑，
+改动涉及 macOS 时请在 Actions 页面手动运行一次。其中 `tests/test_smoke.py`
 用真实子进程跑完整的 `analyze`（只把模型换成脚本），覆盖 Windows 默认 GBK 控制台、中文 / 带空格路径、
 日志和源码不在同一盘符等场景；也可以手动跑 `uv run python -m tests.smoke_driver <日志> src <输出.json>` 看实际终端效果。
 

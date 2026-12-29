@@ -1,0 +1,1 @@
+import{Dn as e,U as t,lt as n}from"./index-nx0AFbON.js";var r=e(),i={ok:`bg-primary`,error:`bg-red-500`,interrupted:`bg-amber-500`};function a({status:e}){let i=n[e]??n.ok;return r.jsx(t,{tone:i.tone,dot:!0,children:i.label})}export{a as n,i as t};
