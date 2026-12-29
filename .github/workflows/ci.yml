@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    # 每周一跑一次"上游最新版"检查，依赖在允许范围内发新版时提前发现补丁失效
+    # 每周一跑一次：macOS 测试，以及"上游最新版"检查（依赖在允许范围内发新版时提前发现补丁失效）
     - cron: "0 1 * * 1"
   workflow_dispatch:
 
@@ -20,7 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # GitHub 的 macOS 机器经常排队 15 分钟仍分不到，任务被取消、整个 CI 误报失败；
+        # 所以 PR 和 push 不跑 macOS，只在每周定时和手动触发时跑
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
         python: ["3.11", "3.13"]
     steps:
       - uses: actions/checkout@v4
