@@ -28,9 +28,10 @@ def _ok(text: str, **meta: Any) -> ToolOutput:
     return ToolOutput(text, "ok", **meta)
 
 
-def _hint(message: str, kind: str, **meta: Any) -> ToolOutput:
-    return ToolOutput(f"[提示] {message}", "hint", kind=kind, message=message, **meta)
+def _hint(message: str, kind: str, detail: str = "", **meta: Any) -> ToolOutput:
+    """detail 只进给模型的正文，不进 meta.message：展示层的一行摘要不需要多行线索。"""
+    return ToolOutput(f"[提示] {message}{detail}", "hint", kind=kind, message=message, **meta)
 
 
-def _err(message: str) -> ToolOutput:
-    return ToolOutput(f"[错误] {message}", "error", message=message)
+def _err(message: str, detail: str = "") -> ToolOutput:
+    return ToolOutput(f"[错误] {message}{detail}", "error", message=message)

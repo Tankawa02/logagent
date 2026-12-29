@@ -28,6 +28,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .logfile import clip_line
+from .pathhint import missing_dir, path_hint
 from .redact import redact_code, redact_code_lines, redact_log
 from .timefilter import BOUND_EXAMPLES, default_timezone, parse_bound, utc_stamp
 from .tooloutput import ToolOutput, _err, _hint, _ok
@@ -162,7 +163,7 @@ def _open_repo(code_dir: str) -> tuple[_Repo | None, ToolOutput | None]:
         return None, _err(denied)
     base = Path(code_dir).expanduser().resolve()
     if not base.is_dir():
-        return None, _err(f"源码目录不存在: {code_dir}")
+        return None, _err(*missing_dir(code_dir))
     if shutil.which("git") is None:
         return None, _hint("本机未安装 git，无法查看提交历史；可改用 read_code_file / grep_code。", "no_git")
     try:
@@ -223,6 +224,32 @@ def _pathspec(repo: _Repo, path: str) -> list[str]:
         raise ValueError(f"非法路径（越界）: {path}")
     # `**` 等通配需要 glob 魔法前缀；普通路径原样传入
     return ["--", f":(glob){path}" if literal != path else path]
+
+
+def _tracked_files(repo: _Repo, ref: str = "HEAD") -> list[str]:
+    """ref 版本里 code_dir 之下的全部文件，路径相对 code_dir；读不到时返回空列表。"""
+    try:
+        return [f for f in _run(repo.base, "ls-tree", "-r", "-z", "--name-only", ref).split("\0") if f]
+    except _GitError:
+        return []
+
+
+def _unknown_path(repo: _Repo, path: str, spec: list[str], *refs: str) -> str:
+    """path 在 refs 的历史里从未出现过时返回说明与线索，否则返回空串。
+
+    查历史而不是只看当前文件：已删除或改名前的路径是合法的过滤条件，不能当成写错。
+    """
+    path = (path or "").strip().replace("\\", "/")
+    if not path or (repo.base / path).exists():  # 工作区里有：是未提交的新文件，不是写错
+        return ""
+    try:
+        if _run(repo.base, "log", "-n1", "--format=%h", *refs, *spec).strip():
+            return ""
+    except _GitError:
+        return ""
+    return f"\n{path} 在本地提交历史里从未出现过，多半是路径写错，不能据此认为没有改动。" + path_hint(
+        path, _tracked_files(repo, refs[0])
+    )
 
 
 def _check_ref(repo: _Repo, ref: str) -> str:
@@ -329,6 +356,9 @@ def recent_changes(code_dir: str, since: str = "", until: str = "", path: str = 
     target = f" · {path}" if path else ""
     header = f"--- {repo.label}{target} · {scope} · {_head_line(repo)} · 时区 {_tz_label()} ---"
     if not commits:
+        unknown = _unknown_path(repo, path, spec, "HEAD")
+        if unknown:
+            return _hint(header, "no_path", unknown, commits=0)
         return _hint(f"{header}\n该范围内没有提交。可以放宽 since / until 或去掉 path 再查。", "no_commits", commits=0)
 
     out = [header]
@@ -422,7 +452,9 @@ def show_commit(code_dir: str, commit: str, path: str = "", max_lines: int = 300
     ]
     if not diff:
         scope = f"在 {path} 下" if path else ""
-        return _hint("\n".join(header) + f"该提交{scope}没有文本改动。", "empty_diff", files=0)
+        unknown = _unknown_path(repo, path, spec, sha)
+        return _hint("\n".join(header) + f"该提交{scope}没有文本改动。", "no_path" if unknown else "empty_diff",
+                     unknown, files=0)
     # 先脱敏再截断单行：mask_private_keys 能处理被截断 / 只含半个块的私钥
     shown = [clip_line(line, _DIFF_LINE_CHARS)
              for line in redact_code("\n".join(diff), preserve_lines=True).split("\n")]
@@ -500,8 +532,10 @@ def blame_lines(code_dir: str, rel_path: str, start_line: int, end_line: int = 0
     target = (repo.base / rel_path).resolve()
     if not target.is_relative_to(repo.base):
         return _err(f"非法路径（越界）: {rel_path}")
+    if target.is_dir():
+        return _err(f"这是目录，不是文件: {rel_path or '.'}", "\n查看目录的改动历史请用 recent_changes 的 path 参数。")
     if not target.is_file():
-        return _err(f"文件不存在: {rel_path}")
+        return _err(f"文件不存在: {rel_path}", path_hint(rel_path, _tracked_files(repo)))
     start = max(1, int(start_line))
     end = int(end_line or 0)
     end = start if end < start else min(end, start + MAX_BLAME_LINES - 1)
@@ -645,7 +679,9 @@ def diff_refs(
     header = f"--- 对比 {base} ({base_sha[:8]}) .. {head} ({head_sha[:8]}){commit_note} · {files} 个文件 +{added} -{deleted} ---"
     if not body_lines:
         scope_note = f"在 {path} 下" if path else ""
-        return _hint(f"{header}\n两个版本{scope_note}没有文本差异。", "empty_diff", files=0, additions=0, deletions=0)
+        unknown = _unknown_path(repo, path, spec, head_sha, base_sha)
+        return _hint(f"{header}\n两个版本{scope_note}没有文本差异。", "no_path" if unknown else "empty_diff", unknown,
+                     files=0, additions=0, deletions=0)
 
     if stat_only:
         shown = [clip_line(line, _DIFF_LINE_CHARS) for line in body_lines]
