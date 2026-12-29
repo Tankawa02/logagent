@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { undoDelete, useDeferredDelete } from '../lib/deferred-delete'
 import { useModal } from '../lib/hooks'
 import { Presence } from './Presence'
 import { Button } from './ui'
@@ -80,6 +81,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
           {toasts.map((t) => (
             <Presence key={t.id}>{!t.leaving && <Toast item={t} onDismiss={dismiss} />}</Presence>
           ))}
+          <UndoDeleteToast />
         </div>
       </ToastContext.Provider>
     </ConfirmContext.Provider>
@@ -145,6 +147,46 @@ const TOAST_STYLE: Record<ToastTone, { icon: typeof Info; className: string }> =
   info: { icon: Info, className: 'text-primary' },
 }
 
+const TOAST_CARD =
+  'pointer-events-auto flex max-w-[min(100%,24rem)] items-center gap-2.5 rounded-xl border border-border bg-card py-2 pl-3 pr-1.5 text-sm text-card-foreground shadow-lg animate-toast-in motion-reduce:animate-none'
+
+function ToastIcon({ tone }: { tone: ToastTone }) {
+  const { icon: Icon, className } = TOAST_STYLE[tone]
+  return <Icon className={`h-4 w-4 shrink-0 ${className}`} aria-hidden />
+}
+
+function ToastActionButton({ label, onClick }: ToastAction) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="shrink-0 rounded-md px-2 py-0.5 text-xs font-medium text-brand-strong transition-colors hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {label}
+    </button>
+  )
+}
+
+/** 会话删除的撤销提示：跟随 deferred-delete 的状态出现和消失，不依赖侧边栏是否展开 */
+function UndoDeleteToast() {
+  const { pending } = useDeferredDelete()
+  return (
+    <Presence>
+      {pending && (
+        <div role="status" className={TOAST_CARD}>
+          <ToastIcon tone="success" />
+          <span className="flex min-w-0 flex-1" title={pending.label}>
+            <span className="shrink-0">已删除「</span>
+            <span className="truncate">{pending.label}</span>
+            <span className="shrink-0">」</span>
+          </span>
+          <ToastActionButton label="撤销" onClick={undoDelete} />
+        </div>
+      )}
+    </Presence>
+  )
+}
+
 function Toast({ item, onDismiss }: { item: ToastItem; onDismiss: (id: number) => void }) {
   const [paused, setPaused] = useState(false)
   const delay = item.duration ?? (item.tone === 'error' || item.action ? 5000 : 2500)
@@ -153,7 +195,6 @@ function Toast({ item, onDismiss }: { item: ToastItem; onDismiss: (id: number) =
     const timer = setTimeout(() => onDismiss(item.id), delay)
     return () => clearTimeout(timer)
   }, [item.id, delay, onDismiss, paused])
-  const { icon: Icon, className } = useMemo(() => TOAST_STYLE[item.tone], [item.tone])
 
   return (
     <div
@@ -162,21 +203,18 @@ function Toast({ item, onDismiss }: { item: ToastItem; onDismiss: (id: number) =
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
-      className="pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-xl border border-border bg-card py-2 pl-3 pr-1.5 text-sm text-card-foreground shadow-lg animate-toast-in motion-reduce:animate-none"
+      className={TOAST_CARD}
     >
-      <Icon className={`h-4 w-4 shrink-0 ${className}`} aria-hidden />
+      <ToastIcon tone={item.tone} />
       <span className="min-w-0 flex-1">{item.message}</span>
       {item.action && (
-        <button
-          type="button"
+        <ToastActionButton
+          label={item.action.label}
           onClick={() => {
             item.action?.onClick()
             onDismiss(item.id)
           }}
-          className="shrink-0 rounded-md px-2 py-0.5 text-xs font-medium text-brand-strong transition-colors hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {item.action.label}
-        </button>
+        />
       )}
       <button
         type="button"

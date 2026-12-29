@@ -23,14 +23,13 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../lib/api'
-import { dismissDeleteError, scheduleDelete, undoDelete, useDeferredDelete } from '../lib/deferred-delete'
+import { dismissDeleteError, scheduleDelete, useDeferredDelete } from '../lib/deferred-delete'
 import { ASSESSMENT, parseTimestamp, relativeTime, sessionMcpServers } from '../lib/format'
 import { MOD } from '../lib/shortcuts'
 import type { SessionSummary } from '../lib/types'
 import { openCommandPalette } from './CommandPalette'
 import { useToast } from './Feedback'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './Menu'
-import { Presence } from './Presence'
 import { ListMotion } from './ListMotion'
 import { SegmentThumb } from './SegmentThumb'
 import { openShortcuts } from './ShortcutsDialog'
@@ -412,26 +411,6 @@ export function Sidebar({
           <Keyboard className="size-4" aria-hidden />
         </button>
         <ThemeCycleButton className={ICON_BUTTON} />
-      </div>
-
-      <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4" aria-live="polite">
-        <Presence>
-          {deletion.pending && (
-            <div
-              role="status"
-              className="pointer-events-auto flex animate-toast-in items-center gap-3 rounded-xl bg-foreground py-2 pl-4 pr-2 text-sm text-background shadow-lg motion-reduce:animate-none"
-            >
-              <span className="max-w-[240px] truncate">已删除「{deletion.pending.label}」</span>
-              <button
-                type="button"
-                onClick={undoDelete}
-                className="rounded-md px-2 py-1 font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background/60"
-              >
-                撤销
-              </button>
-            </div>
-          )}
-        </Presence>
       </div>
     </nav>
   )
