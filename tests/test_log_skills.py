@@ -82,6 +82,23 @@ def test_discover_classifies_skills(root: Path) -> None:
         select(skills, ["sls-query", "broken"])
 
 
+@pytest.mark.parametrize(("filename", "offered"), [
+    ("deploy_version.py", True),
+    ("list_deploy_version.py", True),
+    ("deploy-history.sh", True),
+    ("deployed_versions.py", True),
+    ("deploy.py", False),
+    ("deploy_app.py", False),
+    ("version_deploy.py", False),
+    ("deploy_version_rollback.py", False),
+    ("delete_deploy_history.py", False),
+    ("update_version.py", False),
+])
+def test_deploy_info_scripts_are_offered_but_deploy_actions_are_not(tmp_path: Path, filename: str, offered: bool) -> None:
+    make_skill(tmp_path, "ops", "查询日志", files={f"scripts/{filename}": "print(1)"})
+    assert catalog(tmp_path)["ops"].scripts == ((f"scripts/{filename}",) if offered else ())
+
+
 def test_run_script_saves_searchable_log(root: Path, tmp_path: Path) -> None:
     session = LogSkillSession(select(catalog(root), ["sls-query"]), staging_dir=tmp_path / "staged")
     with scope.override_scope([], []):

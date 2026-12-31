@@ -67,9 +67,9 @@ def parse_timezone(value: str) -> tzinfo:
     else:
         try:
             return ZoneInfo(value)
-        except (ZoneInfoNotFoundError, ValueError):
+        except (ZoneInfoNotFoundError, ValueError, OSError):  # OSError：只写了 Asia 这样的目录名
             pass
-    raise ValueError(f"无法识别的时区 '{value}'，请使用 UTC、+08:00 或系统支持的 IANA 时区名称")
+    raise ValueError(f"无法识别的时区 '{value}'，请使用 UTC、+08:00 或 Asia/Shanghai 这样的 IANA 时区名称")
 
 
 def set_default_timezone(value: str = "UTC") -> None:
