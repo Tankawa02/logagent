@@ -20,6 +20,8 @@ dependencies = [
     "langgraph-checkpoint-sqlite>=3.1.0,<4",
     "prompt-toolkit>=3.0.43",
     "mcp>=1.9,<2",
+    # Windows 和精简容器没有系统时区库，缺了它 ZoneInfo("Asia/Shanghai") 会报错
+    "tzdata>=2024.1",
 ]
 
 [project.scripts]

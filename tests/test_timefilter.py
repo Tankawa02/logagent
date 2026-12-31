@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
+from zoneinfo import TZPATH, ZoneInfo, reset_tzpath
 
 import pytest
 from typer.testing import CliRunner
 
 from log_agent import cli, timefilter, tools
+from log_agent.decode import decode_value
 from log_agent.render import summarize_tool_output
 from log_agent.timefilter import (
     WindowTracker,
@@ -168,3 +170,18 @@ def test_cli_rejects_bad_time(sample_log: Path, monkeypatch: pytest.MonkeyPatch)
     result = CliRunner().invoke(cli.app, ["analyze", "-l", str(sample_log), "--since", "noon"])
     assert result.exit_code == 2
     assert "无法识别的时间" in result.output
+
+
+def test_iana_timezone_works_without_system_tz_database() -> None:
+    """Windows 和精简容器没有系统时区库，要靠 tzdata 依赖；清空搜索路径来模拟。"""
+    ZoneInfo.clear_cache()
+    reset_tzpath([])
+    try:
+        assert datetime(2026, 6, 9, tzinfo=timefilter.parse_timezone("Asia/Shanghai")).utcoffset() == timedelta(hours=8)
+        result = decode_value("1764501900123", mode="timestamp", timezone="Asia/Shanghai")
+        assert result.status == "ok" and "2025-11-30T19:25:00.123+08:00" in result
+        with pytest.raises(ValueError, match="无法识别的时区"):
+            timefilter.parse_timezone("Asia")
+    finally:
+        reset_tzpath(TZPATH)
+        ZoneInfo.clear_cache()

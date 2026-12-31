@@ -7,7 +7,7 @@ skill 有两种查法，可以并存：
 执行脚本等于运行第三方代码，而日志内容不可信，所以边界收得很窄：
 - 只有用户为本次会话明确选定的 skill 才能执行，其它 skill 仍然只读；
 - 只能运行该 skill 目录里已有的脚本文件，参数逐个传递，不经过 shell，没有任意命令；
-- 名字像写操作（delete / deploy 等）的脚本不提供；
+- 名字像写操作（delete / deploy 等）的脚本不提供，deploy_version 这类查部署信息的除外；
 - 密钥类环境变量只有在 skill 文件里写到名字时才传给脚本，模型的 API Key 始终不传；传入的密钥值从输出里抹掉。
 """
 
@@ -57,6 +57,8 @@ _WRITE_WORDS = frozenset({
     "delete", "remove", "drop", "purge", "truncate", "update", "create", "insert", "write", "upload", "publish",
     "deploy", "rollback", "restart", "kill", "stop", "install", "uninstall", "setup",
 })
+# deploy 也常当名词用：后面紧跟这些词时（deploy_version、list_deploy_history）指部署信息，是查询而不是部署动作
+_DEPLOY_INFO_WORDS = frozenset({"version", "versions", "history", "status", "info", "record", "records"})
 
 _LOG_WORDS = re.compile(
     r"日志|(?<![a-z])logs?(?![a-z])|(?<![a-z])(?:sls|loki|logql|kibana|elasticsearch|opensearch|splunk|graylog|cloudwatch)(?![a-z])",
@@ -144,7 +146,10 @@ def _is_script(path: Path) -> bool:
     if path.suffix.lower() not in _SCRIPT_SUFFIXES or path.name == "__init__.py":
         return False
     words = re.split(r"[^a-z0-9]+", path.stem.lower())
-    return not _WRITE_WORDS.intersection(words)
+    return not any(
+        word in _WRITE_WORDS and not (word == "deploy" and following in _DEPLOY_INFO_WORDS)
+        for word, following in zip(words, [*words[1:], ""], strict=True)
+    )
 
 
 def _read(path: Path) -> str:
