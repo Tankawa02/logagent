@@ -1,5 +1,5 @@
 import { useQueries } from '@tanstack/react-query'
-import { CircleAlert, CircleCheck, FileText, FolderGit2, FolderOpen, History, Plus, Upload, X } from 'lucide-react'
+import { CircleAlert, CircleCheck, FolderGit2, FolderOpen, History, Plus, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { api } from '../lib/api'
 import { LOG_UPLOAD_ACCEPT, LOG_UPLOAD_MAX_BYTES } from '../lib/attachments'
@@ -50,7 +50,6 @@ export function SourcePicker({
   onChange,
   onValidity,
   recent = [],
-  optional,
 }: {
   kind: 'log' | 'code'
   values: string[]
@@ -58,8 +57,6 @@ export function SourcePicker({
   onValidity?: (validity: SourceValidity) => void
   /** 之前会话里用过的路径，点一下就加进来 */
   recent?: string[]
-  /** 覆盖默认的必填标记（例如已勾选 MCP 时，本地日志变为可选） */
-  optional?: boolean
 }) {
   const [browsing, setBrowsing] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -71,7 +68,6 @@ export function SourcePicker({
   const suggestionNames = distinctNames(suggestions)
   const [typed, setTyped] = useState('')
   const isLog = kind === 'log'
-  const Icon = isLog ? FileText : FolderGit2
   const label = isLog ? '日志文件' : '源码目录'
   const inputId = `${kind}-path-input`
 
@@ -173,19 +169,18 @@ export function SourcePicker({
 
   const last = values.at(-1)
 
-  const isRequired = optional !== undefined ? !optional : isLog
-
   return (
     <div className="min-w-0">
-      <div className="mb-1.5 flex items-center gap-2">
-        <label htmlFor={inputId} className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
-          <Icon className="size-3.5 text-muted-foreground" aria-hidden />
-          {label}
-        </label>
-        <span className={`rounded px-1.5 text-xs ${isRequired ? 'bg-brand-soft text-brand-strong' : 'bg-muted text-muted-foreground'}`}>
-          {isRequired ? '必填' : '可选'}
-        </span>
-      </div>
+      {/* 日志的标题和「任选其一」由外层 LogSourcePicker 统一给出 */}
+      {!isLog && (
+        <div className="mb-1.5 flex items-center gap-2">
+          <label htmlFor={inputId} className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+            <FolderGit2 className="size-3.5 text-muted-foreground" aria-hidden />
+            {label}
+          </label>
+          <span className="rounded bg-muted px-1.5 text-xs text-muted-foreground">可选</span>
+        </div>
+      )}
 
       {values.length > 0 && (
         <ul className="mb-2 space-y-1.5">

@@ -1,6 +1,6 @@
 """网页里的 skill 与记忆管理接口（仅本人）。
 
-- Skill：列出各来源目录下的 `<名字>/SKILL.md`，查看、编辑、新建、删除。保存前按 deepagents 的规则校验 frontmatter，
+- Skill：列出各来源目录下的 `<名字>/SKILL.md`，查看、编辑、新建、导入、删除，检查并安装脚本依赖。保存前按 deepagents 的规则校验 frontmatter，
   不合规的手册会被 SkillsMiddleware 静默跳过，所以这里直接拒绝保存并说明原因。
 - 记忆：与 `log-agent memory` 子命令同一个库（~/.log-agent/memory.db），列出全部范围的记忆与待确认建议，
   支持新增、编辑、删除、采纳 / 拒绝建议。新增或采纳时发现相似记忆，先把相似项返回给前端让用户选「新增」还是「替换」。
@@ -20,9 +20,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
+from ..log_skills import discover
 from ..memory import (
     KIND_LABELS,
     Candidate,
@@ -32,12 +34,20 @@ from ..memory import (
     project_key,
     project_label,
 )
-from ..skills import SKILL_FILE, find_project_skills_dir, user_skills_dir
+from ..skill_setup import (
+    InstallError,
+    SkillConflict,
+    SkillImportError,
+    import_archive,
+    inspect_setup,
+    install_dependencies,
+)
+from ..skills import SKILL_FILE, find_project_skills_dir, parse_skill, user_skills_dir
+from .uploads import received_file
 
 MAX_SKILL_BYTES = 512 * 1024
-MAX_SKILL_FILES = 200
+MAX_SKILL_FILES = 2000
 _SKILL_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-_FRONTMATTER = re.compile(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", re.DOTALL)
 
 
 # ---------------------------------------------------------------------------
@@ -63,33 +73,6 @@ def skill_sources(extra: Sequence[str | Path], user_dir: Path | None, cwd: Path 
         path = Path(item).expanduser()
         sources.append(ManagedSource(f"extra-{index}", f"自定义（{path.name or path}）", path, "配置文件 skills = [...]"))
     return sources
-
-
-def parse_skill(content: str, directory_name: str) -> tuple[dict[str, Any], list[str]]:
-    """返回 (frontmatter, 问题列表)。问题非空时 SkillsMiddleware 会跳过这个 skill。"""
-    import yaml
-
-    match = _FRONTMATTER.match(content)
-    if not match:
-        return {}, ["缺少 YAML frontmatter：文件开头需要 --- 包围的 name / description"]
-    try:
-        data = yaml.safe_load(match.group(1))
-    except yaml.YAMLError as exc:
-        return {}, [f"frontmatter 不是合法的 YAML：{exc}"]
-    if not isinstance(data, dict):
-        return {}, ["frontmatter 需要是 key: value 形式"]
-    problems = []
-    name = str(data.get("name") or "").strip()
-    description = str(data.get("description") or "").strip()
-    if not name:
-        problems.append("缺少 name")
-    elif name != directory_name:
-        problems.append(f"name「{name}」必须与目录名「{directory_name}」一致")
-    if not description:
-        problems.append("缺少 description：模型靠它判断什么时候用这本手册")
-    elif len(description) > 1024:
-        problems.append("description 超过 1024 个字符")
-    return data, problems
 
 
 def _skill_files(folder: Path) -> list[str]:
@@ -253,6 +236,8 @@ def register(
     skills_cwd: Path | None,
     memory_path: Path | None,
     session_projects: Callable[[], list[str]],
+    staging_dir: Path,
+    mcp_servers: Callable[[], list[str]] = list,
 ) -> None:
     owner = [Depends(require_owner)]
 
@@ -305,6 +290,24 @@ def register(
     def skills_index() -> dict[str, Any]:
         return {"sources": list_skills(sources())}
 
+    @app.get("/api/log-skills", dependencies=owner)
+    def log_skills_index() -> dict[str, Any]:
+        """新建分析 / 调整来源时可选作日志来源的 skill：能不能单独查日志、依赖哪些已配置的 MCP。"""
+        configured = mcp_servers()
+        return {"skills": [
+            {
+                "name": skill.name,
+                "description": skill.description,
+                "source_label": skill.label,
+                "scripts": list(skill.scripts),
+                "log_query": skill.log_query,
+                "runnable": skill.runnable,
+                "mentions_mcp": skill.mentions_mcp,
+                "mcp": skill.mcp_servers(configured),
+            }
+            for skill in sorted(discover(sources()).values(), key=lambda s: (not s.log_query, s.name))
+        ]}
+
     @app.get("/api/skills/{source}/{name}", dependencies=owner)
     def skill_get(source: str, name: str) -> dict[str, Any]:
         src, folder = skill_folder(source, name)
@@ -325,6 +328,35 @@ def register(
         except OSError as exc:
             raise HTTPException(500, f"创建失败：{exc}") from exc
         return skill_detail(src, folder)
+
+    @app.post("/api/skills/import", dependencies=owner)
+    async def skill_import(request: Request, source: str, filename: str, overwrite: bool = False) -> dict[str, Any]:
+        """请求体是 skill 的压缩包（网页选文件夹时由前端打包）；同名且未要求覆盖时返回 409。"""
+        src = source_by_key(source)
+        async with received_file(request, staging_dir) as archive:
+            try:
+                names = await run_in_threadpool(import_archive, archive, filename, src.directory, overwrite=overwrite)
+            except SkillConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
+            except SkillImportError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            except OSError as exc:
+                raise HTTPException(500, f"导入失败：{exc}") from exc
+        return {"source": src.key, "names": names}
+
+    @app.get("/api/skills/{source}/{name}/setup", dependencies=owner)
+    def skill_setup(source: str, name: str) -> dict[str, Any]:
+        _, folder = skill_folder(source, name)
+        return inspect_setup(folder)
+
+    @app.post("/api/skills/{source}/{name}/install", dependencies=owner)
+    def skill_install(source: str, name: str) -> dict[str, Any]:
+        _, folder = skill_folder(source, name, writable=True)
+        try:
+            install_dependencies(folder)
+        except InstallError as exc:
+            raise HTTPException(502, f"依赖安装失败：{exc}") from exc
+        return inspect_setup(folder)
 
     @app.put("/api/skills/{source}/{name}", dependencies=owner)
     def skill_update(source: str, name: str, body: SkillUpdate) -> dict[str, Any]:

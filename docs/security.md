@@ -23,3 +23,6 @@
 - 网页「设置」保存的 API Key 与 MCP 密钥写在 `~/.log-agent/credentials.toml`，权限 0600、原子写入，和可能被复制或提交的 `config.toml` 分开存放；
   接口只返回 `sk-…abcd` 这样的掩码，从不回传完整 Key。设置接口只对本人开放，修改要求访问令牌和防跨站请求头，分享链接无法访问。
 - 外部 MCP 数据源（见 [MCP 扩展](mcp.md)）默认开启 `read_only = true`（自动拦截 `destructiveHint=true`、`readOnlyHint=false` 及疑似写/执行操作的工具，并支持 `strict_read_only`、`allow_tools` / `deny_tools` 精细过滤）；所有 MCP 返回文本同样经过默认脱敏与字符数截断，并在系统提示词中声明为不可信外部数据。
+- 日志查询 skill（见[用 skill 查日志](memory-and-skills.md#用-skill-查日志)）是唯一会执行本地代码的来源：只有你为本次会话选定的 skill 能运行，
+  且只能运行它目录里已有的脚本，参数不经过 shell，名字像写操作的脚本不提供；密钥类环境变量按需传入，输出同样脱敏。
+  脚本以你的用户权限运行，**没有沙箱隔离**，脚本本身做什么取决于它的作者，所以只选信任的来源。

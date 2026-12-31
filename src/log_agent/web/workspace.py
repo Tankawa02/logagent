@@ -13,6 +13,7 @@ import string
 import sys
 import threading
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ class CreateSessionRequest(BaseModel):
     logs: list[str] = Field(default_factory=list)
     code: list[str] = Field(default_factory=list)
     mcp: list[str] = Field(default_factory=list)
+    log_skills: list[str] = Field(default_factory=list)
     model: str | None = None
     since: str | None = None
     until: str | None = None
@@ -238,11 +240,14 @@ def list_models(base_url: str | None, default: str) -> dict[str, Any]:
     return {"default": default, "models": models}
 
 
-def validate_request(body: CreateSessionRequest, *, cwd: Path | None = None) -> tuple[list[str], list[str], dict[str, Any]]:
-    """校验并展开路径 / MCP / 时间设置；返回 (日志绝对路径, 源码绝对路径, 会话设置)。"""
+def validate_request(
+    body: CreateSessionRequest, *, cwd: Path | None = None, skill_sources: Sequence[Any] = (),
+) -> tuple[list[str], list[str], dict[str, Any]]:
+    """校验并展开路径 / MCP / 日志查询 skill / 时间设置；返回 (日志绝对路径, 源码绝对路径, 会话设置)。"""
     from ..compare import parse_range
     from ..config import ConfigError, load_config
     from ..inputs import LogInputError, resolve_log_inputs
+    from ..log_skills import NOT_RUNNABLE, discover, select
     from ..mcp_config import load_mcp_settings, parse_mcp_flag, select_servers
     from ..timefilter import parse_bound, parse_timezone
 
@@ -255,8 +260,15 @@ def validate_request(body: CreateSessionRequest, *, cwd: Path | None = None) -> 
         except ConfigError as exc:
             raise HTTPException(400, str(exc)) from exc
 
-    if not raw_logs and not mcp_names:
-        raise HTTPException(400, "至少选择一个日志文件，或启用至少一个 MCP 服务")
+    log_skills = []
+    if body.log_skills:
+        try:
+            log_skills = select(discover(skill_sources), body.log_skills)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    if not raw_logs and not mcp_names and not any(skill.runnable for skill in log_skills):
+        raise HTTPException(400, NOT_RUNNABLE if log_skills else "请至少选择一种日志来源：日志文件、MCP 服务或日志查询 skill")
     if "-" in raw_logs:
         raise HTTPException(400, "网页里不能从标准输入读取日志，请选择日志文件")
     logs: list[str] = []
@@ -310,4 +322,6 @@ def validate_request(body: CreateSessionRequest, *, cwd: Path | None = None) -> 
     }
     if mcp_names:
         settings["mcp"] = mcp_names
+    if log_skills:
+        settings["log_skills"] = [skill.name for skill in log_skills]
     return logs, code, settings

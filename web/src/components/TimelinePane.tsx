@@ -44,7 +44,7 @@ export function peakBucket(data: Timeline): number | null {
 export function TimelinePane({
   scope,
   canAsk,
-  hasMcp = false,
+  remoteSource,
   at,
   onOpen,
   onAsk,
@@ -52,7 +52,8 @@ export function TimelinePane({
 }: {
   scope: Scope
   canAsk: boolean
-  hasMcp?: boolean
+  /** 会话不靠日志文件时，日志是从哪查的 */
+  remoteSource?: 'MCP' | 'Skill'
   at?: string
   onOpen: (target: SourceTarget) => void
   onAsk: (question: string) => void
@@ -144,14 +145,14 @@ export function TimelinePane({
         {data && noFiles && (
           <div className="mx-auto flex max-w-sm flex-col items-center px-6 py-12 text-center">
             <span className="flex size-10 items-center justify-center rounded-xl bg-brand-soft text-brand-strong">
-              {hasMcp ? <PlugZap className="size-5" aria-hidden /> : <BarChart3 className="size-5" aria-hidden />}
+              {remoteSource ? <PlugZap className="size-5" aria-hidden /> : <BarChart3 className="size-5" aria-hidden />}
             </span>
             <p className="mt-3 text-sm font-medium text-foreground">
-              {hasMcp ? '当前为纯 MCP 会话，暂无本地时间线' : '当前会话尚未关联日志文件'}
+              {remoteSource ? `日志通过 ${remoteSource} 查询，暂无本地时间线` : '当前会话尚未关联日志文件'}
             </p>
             <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
-              {hasMcp
-                ? '添加本地日志，或当 MCP 工具返回大段远程日志并自动暂存到本地后，这里会自动绘制错误时间线与尖峰分布。'
+              {remoteSource
+                ? '查询结果自动保存到本地后，这里会绘制错误时间线与尖峰分布；也可以直接添加日志文件。'
                 : '添加或上传日志文件后，这里会自动识别时间戳并绘制错误时间线。'}
             </p>
             {onEditSources && (

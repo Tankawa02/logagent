@@ -24,7 +24,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { dismissDeleteError, scheduleDelete, useDeferredDelete } from '../lib/deferred-delete'
-import { ASSESSMENT, parseTimestamp, relativeTime, sessionMcpServers } from '../lib/format'
+import { ASSESSMENT, parseTimestamp, relativeTime, sessionLogSkills, sessionMcpServers } from '../lib/format'
 import { MOD } from '../lib/shortcuts'
 import type { SessionSummary } from '../lib/types'
 import { openCommandPalette } from './CommandPalette'
@@ -436,11 +436,14 @@ function SessionRow({
   const label = s.title || '新的分析'
   const status = s.last?.assessment ? ASSESSMENT[s.last.assessment].label : s.turns ? '暂无结论' : '未提问'
   const mcp = sessionMcpServers(s.settings)
+  const skills = sessionLogSkills(s.settings)
   const baseSource = s.logs[0]?.name
     ? `${s.logs[0].name}${s.logs.length > 1 ? ` +${s.logs.length - 1}` : ''}`
-    : mcp.length > 0
-      ? `MCP · ${mcp.join(', ')}`
-      : '无日志'
+    : skills.length > 0
+      ? `Skill · ${skills.join(', ')}`
+      : mcp.length > 0
+        ? `MCP · ${mcp.join(', ')}`
+        : '无日志'
   const source = `${baseSource}${s.origin === 'analyze' ? ' · CLI' : ''}`
 
   return (

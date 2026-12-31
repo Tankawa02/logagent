@@ -602,8 +602,11 @@ class StreamRenderer:
         elif self.linker is not None:
             from .evidence import check_analysis
 
-            mcp_obj = getattr(agent, "log_agent_mcp", None)
-            staged = list(getattr(mcp_obj, "staged_logs", ()) or ())
+            staged = [
+                path
+                for source in ("log_agent_mcp", "log_agent_log_skills")
+                for path in getattr(getattr(agent, source, None), "staged_logs", ()) or ()
+            ]
             verify_logs = list(dict.fromkeys([*self.linker.log_paths, *staged]))
             self._on_phase("verifying")
             try:

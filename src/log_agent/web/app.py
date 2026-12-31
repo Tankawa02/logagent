@@ -179,7 +179,7 @@ def _shared_session_dict(info: SessionInfo) -> dict[str, Any]:
         "total_tokens": info.total_tokens,
         "created_at": info.created_at,
         "updated_at": info.updated_at,
-        "settings": {key: info.settings[key] for key in ("since", "until", "timezone", "baseline", "mcp")
+        "settings": {key: info.settings[key] for key in ("since", "until", "timezone", "baseline", "mcp", "log_skills")
                      if key in info.settings},
     }
 
@@ -196,7 +196,7 @@ def _shared_copy(value: Any, info: SessionInfo) -> Any:
         return [_shared_copy(item, info) for item in value]
     if isinstance(value, dict):
         result = {key: _shared_copy(
-            {k: v for k, v in item.items() if k in {"since", "until", "timezone", "baseline", "mcp"}}
+            {k: v for k, v in item.items() if k in {"since", "until", "timezone", "baseline", "mcp", "log_skills"}}
             if key == "settings" and isinstance(item, dict) else item, info,
         ) for key, item in value.items()}
         # Browser source handles use URL separators, including on Windows hosts.
@@ -284,6 +284,7 @@ class SessionSourcesRequest(BaseModel):
     logs: list[str] = Field(default_factory=list)
     code: list[str] = Field(default_factory=list)
     mcp: list[str] | None = None
+    log_skills: list[str] | None = None
     since: str | None = None
     until: str | None = None
     baseline: str | None = None
@@ -390,35 +391,17 @@ def create_app(config: WebConfig) -> FastAPI:
             return {"default": config.default_model, "models": []}
         return list_models(config.base_url, config.default_model)
 
+    uploads_root = (config.uploads_dir or (config.db_path.parent / "uploads")).expanduser().resolve()
+
     async def _receive_upload(request: Request, filename: str) -> dict[str, Any]:
-        import tempfile
+        from ..archives import ArchiveError, ingest_upload
+        from .uploads import received_file
 
-        from ..archives import MAX_UPLOAD_BYTES, ArchiveError, ingest_upload
-
-        uploads_root = (config.uploads_dir or (config.db_path.parent / "uploads")).expanduser().resolve()
-        staging = uploads_root / ".staging"
-        staging.mkdir(parents=True, exist_ok=True)
-        temp_path: Path | None = None
-        received = 0
-        try:
-            with tempfile.NamedTemporaryFile(dir=staging, prefix="upload-", delete=False) as tmp:
-                temp_path = Path(tmp.name)
-                async for chunk in request.stream():
-                    if not chunk:
-                        continue
-                    received += len(chunk)
-                    if received > MAX_UPLOAD_BYTES:
-                        raise HTTPException(
-                            413,
-                            f"上传文件超过大小上限（{MAX_UPLOAD_BYTES // (1024 * 1024)} MB）",
-                        )
-                    tmp.write(chunk)
-            return ingest_upload(filename, temp_path, uploads_root=uploads_root)
-        except ArchiveError as exc:
-            raise HTTPException(400, str(exc)) from exc
-        finally:
-            if temp_path is not None:
-                temp_path.unlink(missing_ok=True)
+        async with received_file(request, uploads_root / ".staging") as temp_path:
+            try:
+                return ingest_upload(filename, temp_path, uploads_root=uploads_root)
+            except ArchiveError as exc:
+                raise HTTPException(400, str(exc)) from exc
 
     @app.post("/api/uploads", dependencies=[Depends(require_owner)])
     async def upload_log_file(request: Request, filename: str = "upload.log") -> dict[str, Any]:
@@ -469,7 +452,7 @@ def create_app(config: WebConfig) -> FastAPI:
         if config.agent_factory is None or not config.can_chat:
             raise HTTPException(503, "当前服务不能新建分析：还没有 API Key（可在「设置」页填写），或启动时用了 --read-only")
         mcp_cwd = config.settings.cwd if config.settings is not None else None
-        logs, code, settings = validate_request(body, cwd=mcp_cwd)
+        logs, code, settings = validate_request(body, cwd=mcp_cwd, skill_sources=_skill_sources(config))
         model = (body.model or "").strip() or config.default_model
         if ":" not in model:
             model = f"openai:{model}"
@@ -549,14 +532,15 @@ def create_app(config: WebConfig) -> FastAPI:
             store, info = _load(conn, scope.name)
             current = info.settings
             next_mcp = list(current.get("mcp") or []) if body.mcp is None else list(body.mcp)
+            next_skills = list(current.get("log_skills") or []) if body.log_skills is None else list(body.log_skills)
             mcp_cwd = config.settings.cwd if config.settings is not None else None
             logs, code, checked = validate_request(
                 CreateSessionRequest(
-                    logs=body.logs, code=body.code, mcp=next_mcp,
+                    logs=body.logs, code=body.code, mcp=next_mcp, log_skills=next_skills,
                     since=body.since, until=body.until, baseline=body.baseline,
                     timezone=current.get("timezone"), encoding=current.get("encoding"),
                 ),
-                cwd=mcp_cwd,
+                cwd=mcp_cwd, skill_sources=_skill_sources(config),
             )
             settings = {**current, **{k: checked[k] for k in ("since", "until", "baseline")}}
             checked_mcp = checked.get("mcp") or []
@@ -565,7 +549,15 @@ def create_app(config: WebConfig) -> FastAPI:
             else:
                 settings.pop("mcp", None)
             prev_mcp = list(current.get("mcp") or [])
-            changed_sources = logs != info.logs or code != info.code or checked_mcp != prev_mcp
+            checked_skills = checked.get("log_skills") or []
+            if checked_skills:
+                settings["log_skills"] = checked_skills
+            else:
+                settings.pop("log_skills", None)
+            prev_skills = list(current.get("log_skills") or [])
+            changed_sources = (
+                logs != info.logs or code != info.code or checked_mcp != prev_mcp or checked_skills != prev_skills
+            )
             changed_window = any(current.get(k) != settings[k] for k in ("since", "until", "baseline"))
             if not changed_sources and not changed_window:
                 return _session_dict(info)
@@ -580,6 +572,13 @@ def create_app(config: WebConfig) -> FastAPI:
                         else "已取消挂载所有 MCP 服务。"
                     )
                     note = f"{note}\n{mcp_line}" if note else mcp_line
+                if checked_skills != prev_skills:
+                    skill_line = (
+                        f"用来查日志的 skill 已更新为：{'、'.join(checked_skills)}，请先阅读手册再查询。"
+                        if checked_skills
+                        else "不再使用 skill 查日志。"
+                    )
+                    note = f"{note}\n{skill_line}" if note else skill_line
                 note += ("\n" if note else "") + "分析设置已更新，请以下列来源和范围重新核实，之前的范围和基线不再适用：\n"
                 note += _build_context_message(logs, code, "继续排查", baseline)
                 note += f"\n范围：{settings['since'] or '开头'} → {settings['until'] or '结尾'}；基线：{settings['baseline'] or '未设置'}。"
@@ -760,8 +759,8 @@ def create_app(config: WebConfig) -> FastAPI:
         missing = [p for p in info.logs if not Path(p).is_file()]
         if missing:
             raise HTTPException(409, f"会话使用的日志已不存在：{missing[0]}")
-        if not info.logs and not info.settings.get("mcp"):
-            raise HTTPException(409, "当前会话没有可用的日志文件或 MCP 服务，请先在来源设置中添加")
+        if not info.logs and not info.settings.get("mcp") and not info.settings.get("log_skills"):
+            raise HTTPException(409, "当前会话没有可用的日志来源，请先在来源设置中添加日志文件、MCP 服务或日志查询 skill")
         return _start_turn(config, info, question, body, attachments)
 
     @app.get("/api/sessions/{name}/chat/live")
@@ -802,6 +801,8 @@ def create_app(config: WebConfig) -> FastAPI:
         skills_cwd=config.skills_cwd,
         memory_path=config.memory_path,
         session_projects=lambda: manage.projects_from_sessions(config.db_path),
+        mcp_servers=lambda: _mcp_server_names(config),
+        staging_dir=uploads_root / ".staging",
     )
 
     from . import experience_api
@@ -989,6 +990,23 @@ def _question_from(body: Any) -> str:
     return ""
 
 
+def _skill_sources(config: WebConfig) -> list[Any]:
+    from .manage import skill_sources
+
+    return skill_sources(config.skill_dirs, config.skills_home, config.skills_cwd)
+
+
+def _mcp_server_names(config: WebConfig) -> list[str]:
+    from ..config import ConfigError, load_config
+    from ..mcp_config import load_mcp_settings
+
+    try:
+        settings = load_mcp_settings(load_config(config.settings.cwd if config.settings is not None else None).shared.get("mcp"))
+    except ConfigError:
+        return []
+    return list(settings.servers)
+
+
 def _start_turn(config: WebConfig, info: SessionInfo, question: str, body: dict[str, Any],
                 attachments: list[Any] | None = None) -> StreamingResponse:
     from .attachments import describe
@@ -1019,7 +1037,7 @@ def _start_turn(config: WebConfig, info: SessionInfo, question: str, body: dict[
                 redact_owner=config.redact_owner, memory_path=config.memory_path, memory_mode=config.memory_mode,
                 prefix=prefix, experience_path=config.experience_path, attachments=attachments,
                 mcp_cwd=config.settings.cwd if config.settings is not None else None,
-                uploads_dir=config.uploads_dir,
+                uploads_dir=config.uploads_dir, skill_sources=_skill_sources(config),
             )
         except Exception as exc:  # noqa: BLE001 — 任何失败都要以 RUN_ERROR 告知浏览器，而不是让流悄悄断开
             from ..redact import redact_log

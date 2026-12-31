@@ -9,6 +9,7 @@ export interface NewSessionDraft {
   code: string[]
   /** null 表示用户尚未手动改动 MCP 选择（页面按服务端默认启用项自动预选） */
   mcp: string[] | null
+  skills: string[]
   model: string
   since: string
   until: string
@@ -24,6 +25,7 @@ export const EMPTY_DRAFT: NewSessionDraft = {
   logs: [],
   code: [],
   mcp: null,
+  skills: [],
   model: '',
   since: '',
   until: '',
@@ -45,6 +47,7 @@ export function readDraft(): NewSessionDraft {
       logs: Array.isArray(parsed.logs) ? parsed.logs.filter((p): p is string => typeof p === 'string') : [],
       code: Array.isArray(parsed.code) ? parsed.code.filter((p): p is string => typeof p === 'string') : [],
       mcp: Array.isArray(parsed.mcp) ? parsed.mcp.filter((p): p is string => typeof p === 'string') : null,
+      skills: Array.isArray(parsed.skills) ? parsed.skills.filter((p): p is string => typeof p === 'string') : [],
     }
   } catch {
     return EMPTY_DRAFT

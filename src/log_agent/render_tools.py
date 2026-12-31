@@ -35,6 +35,7 @@ _TOOL_META: dict[str, tuple[str, str]] = {
     "read_file": ("other", "读取文件"),
     "task": ("other", "委派子任务"),
     "suggest_memory": ("other", "建议记忆"),
+    "run_skill_script": ("log", "Skill 查询"),
 }
 
 _TRAIL_MAX_STEPS = 8
@@ -265,6 +266,11 @@ def _tool_parts(name: str, args: dict[str, Any]) -> list[tuple[str, str]]:
     elif name == "suggest_memory":
         if arg("text"):
             parts.append((_clip(" ".join(arg("text").split()), 40), "muted"))
+    elif name == "run_skill_script":
+        parts.append((f"{arg('skill')}/{_path_name(arg('script'))}", "accent"))
+        script_args = args.get("arguments")
+        if isinstance(script_args, list) and script_args:
+            parts.append((_clip(" ".join(str(item) for item in script_args), 60), "muted"))
     elif name.startswith("mcp__"):
         priority = ("query", "pattern", "sql", "service", "app", "namespace", "pod", "since", "start", "until", "end", "limit")
         ordered_keys = [k for k in priority if k in args] + [k for k in args if k not in priority]
@@ -348,6 +354,8 @@ def _summarize_meta(name: str, meta: dict[str, Any]) -> str:
     if name == "grep_code":
         more = "+" if meta.get("truncated") else ""
         return f"命中 {meta.get('hits', 0)}{more} 处{sep}{meta.get('files', 0)} 个文件"
+    if name == "run_skill_script":
+        return f"返回 {int(meta.get('lines') or 0):,} 行"
     if name.startswith("mcp__") or meta.get("mcp_server"):
         chars = int(meta.get("chars") or 0)
         suffix = "（已截断）" if meta.get("truncated") else ""

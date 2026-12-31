@@ -392,6 +392,7 @@ export interface CreateSessionBody {
   logs: string[]
   code: string[]
   mcp?: string[]
+  log_skills?: string[]
   model?: string
   since?: string
   until?: string
@@ -404,6 +405,7 @@ export interface SessionSourcesBody {
   logs: string[]
   code: string[]
   mcp?: string[]
+  log_skills?: string[]
   since?: string
   until?: string
   baseline?: string
@@ -489,6 +491,21 @@ export interface SkillSummary {
   readonly: boolean
 }
 
+/** 可以选作日志来源的 skill */
+export interface LogSkill {
+  name: string
+  description: string
+  source_label: string
+  scripts: string[]
+  /** 名称和描述看起来是用来查日志的（或 frontmatter 里声明了 log-source: true） */
+  log_query: boolean
+  /** 自带查询脚本，不依赖日志文件和 MCP 就能查 */
+  runnable: boolean
+  mentions_mcp: boolean
+  /** 手册里用到的、已经配置好的 MCP 服务 */
+  mcp: string[]
+}
+
 export interface SkillSource {
   key: string
   label: string
@@ -496,6 +513,25 @@ export interface SkillSource {
   directory: string
   exists: boolean
   skills: SkillSummary[]
+}
+
+export interface SkillMissingEnv {
+  name: string
+  /** 脚本里没有给默认值 */
+  required: boolean
+  secret: boolean
+}
+
+/** skill 自带脚本的运行条件 */
+export interface SkillSetupStatus {
+  /** requirements.txt / pyproject.toml 里声明的依赖 */
+  declared: string[]
+  /** 按脚本里的 import 推断、点安装时会装的包 */
+  packages: string[]
+  /** package 为 null：无法确定 PyPI 包名，不会自动安装 */
+  missing_modules: { module: string; package: string | null }[]
+  can_install: boolean
+  missing_env: SkillMissingEnv[]
 }
 
 export interface SkillDetail {
