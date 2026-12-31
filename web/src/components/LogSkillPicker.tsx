@@ -40,8 +40,11 @@ export function LogSkillPicker({ selected, onChange }: { selected: string[]; onC
     <div className="space-y-2">
       {shown.length === 0 && missing.length === 0 && (
         <p className="rounded-lg border border-dashed border-border px-3 py-2.5 text-xs leading-5 text-muted-foreground">
-          没有找到能查日志的 skill。把日志提供方给的 skill 文件夹放进{' '}
-          <code className="font-mono text-foreground">~/.log-agent/skills/</code> 后刷新即可。
+          没有找到能查日志的 skill。日志提供方给了 skill 文件夹或压缩包时，可以{' '}
+          <Link to="/skills" hash="import" className="font-medium text-brand-strong hover:underline">
+            直接导入
+          </Link>
+          。
         </p>
       )}
 
@@ -114,6 +117,9 @@ export function LogSkillPicker({ selected, onChange }: { selected: string[]; onC
               {showAll ? '只看查日志的' : `其他 ${others.length} 个 skill`}
             </button>
           )}
+          <Link to="/skills" hash="import" className="hover:text-brand-strong hover:underline">
+            导入
+          </Link>
           <Link to="/skills" className="hover:text-brand-strong hover:underline">
             管理 Skill
           </Link>

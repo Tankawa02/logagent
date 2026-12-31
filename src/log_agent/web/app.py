@@ -391,35 +391,17 @@ def create_app(config: WebConfig) -> FastAPI:
             return {"default": config.default_model, "models": []}
         return list_models(config.base_url, config.default_model)
 
+    uploads_root = (config.uploads_dir or (config.db_path.parent / "uploads")).expanduser().resolve()
+
     async def _receive_upload(request: Request, filename: str) -> dict[str, Any]:
-        import tempfile
+        from ..archives import ArchiveError, ingest_upload
+        from .uploads import received_file
 
-        from ..archives import MAX_UPLOAD_BYTES, ArchiveError, ingest_upload
-
-        uploads_root = (config.uploads_dir or (config.db_path.parent / "uploads")).expanduser().resolve()
-        staging = uploads_root / ".staging"
-        staging.mkdir(parents=True, exist_ok=True)
-        temp_path: Path | None = None
-        received = 0
-        try:
-            with tempfile.NamedTemporaryFile(dir=staging, prefix="upload-", delete=False) as tmp:
-                temp_path = Path(tmp.name)
-                async for chunk in request.stream():
-                    if not chunk:
-                        continue
-                    received += len(chunk)
-                    if received > MAX_UPLOAD_BYTES:
-                        raise HTTPException(
-                            413,
-                            f"上传文件超过大小上限（{MAX_UPLOAD_BYTES // (1024 * 1024)} MB）",
-                        )
-                    tmp.write(chunk)
-            return ingest_upload(filename, temp_path, uploads_root=uploads_root)
-        except ArchiveError as exc:
-            raise HTTPException(400, str(exc)) from exc
-        finally:
-            if temp_path is not None:
-                temp_path.unlink(missing_ok=True)
+        async with received_file(request, uploads_root / ".staging") as temp_path:
+            try:
+                return ingest_upload(filename, temp_path, uploads_root=uploads_root)
+            except ArchiveError as exc:
+                raise HTTPException(400, str(exc)) from exc
 
     @app.post("/api/uploads", dependencies=[Depends(require_owner)])
     async def upload_log_file(request: Request, filename: str = "upload.log") -> dict[str, Any]:
@@ -820,6 +802,7 @@ def create_app(config: WebConfig) -> FastAPI:
         memory_path=config.memory_path,
         session_projects=lambda: manage.projects_from_sessions(config.db_path),
         mcp_servers=lambda: _mcp_server_names(config),
+        staging_dir=uploads_root / ".staging",
     )
 
     from . import experience_api

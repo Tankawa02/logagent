@@ -30,6 +30,7 @@ import type {
   SessionUploadResult,
   Share,
   SkillDetail,
+  SkillSetupStatus,
   SkillSource,
   SourceContext,
   Timeline,
@@ -182,6 +183,14 @@ export const api = {
   skill: (source: string, name: string) => request<SkillDetail>(skillUrl(source, name)),
   createSkill: (source: string, name: string, content: string) =>
     request<SkillDetail>('/api/skills', { method: 'POST', headers: CSRF_HEADERS, body: JSON.stringify({ source, name, content }) }),
+  importSkill: (source: string, archive: File, overwrite = false) =>
+    request<{ source: string; names: string[] }>(
+      `/api/skills/import?${query({ source, filename: archive.name, overwrite: overwrite ? 'true' : undefined })}`,
+      { method: 'POST', headers: { ...CSRF_HEADERS, 'Content-Type': 'application/octet-stream' }, body: archive },
+    ),
+  skillSetup: (source: string, name: string) => request<SkillSetupStatus>(`${skillUrl(source, name)}/setup`),
+  installSkill: (source: string, name: string) =>
+    request<SkillSetupStatus>(`${skillUrl(source, name)}/install`, { method: 'POST', headers: CSRF_HEADERS }),
   saveSkill: (source: string, name: string, content: string) =>
     request<SkillDetail>(skillUrl(source, name), { method: 'PUT', headers: CSRF_HEADERS, body: JSON.stringify({ content }) }),
   deleteSkill: (source: string, name: string) =>

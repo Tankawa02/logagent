@@ -1,17 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, BookOpen, FileText, FolderOpen, Layers, Link2, Plus, Save, Trash2 } from 'lucide-react'
+import { useLocation } from '@tanstack/react-router'
+import { AlertTriangle, BookOpen, FileText, FolderInput, FolderOpen, Layers, Link2, Plus, Save, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Markdown } from '../components/Markdown'
 import { useConfirm, useToast } from '../components/Feedback'
+import { ImportSkill } from '../components/ImportSkill'
 import { SegmentThumb } from '../components/SegmentThumb'
 import { Select } from '../components/Select'
+import { SkillSetup } from '../components/SkillSetup'
 import { TopBar, TopBarTitle } from '../components/TopBar'
 import { Badge, Button, Card, CardHeader, Empty, EmptyState, ErrorBox, ListSkeleton, Spinner } from '../components/ui'
 import { api } from '../lib/api'
 import { MOD } from '../lib/shortcuts'
 import type { SkillSource, SkillSummary } from '../lib/types'
 
-type Selection = { kind: 'skill'; source: string; name: string } | { kind: 'new' } | null
+type Selection = { kind: 'skill'; source: string; name: string } | { kind: 'new' } | { kind: 'import' } | null
 
 const FIELD =
   'w-full rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-zinc-800 dark:bg-zinc-950'
@@ -359,6 +362,8 @@ function SkillEditor({
         </div>
       )}
 
+      {data.files.length > 1 && <SkillSetup source={source} name={name} readonly={data.readonly} />}
+
       {tab === 'edit' ? (
         <textarea
           value={content}
@@ -401,7 +406,8 @@ function SkillEditor({
 
 export function SkillsPage() {
   const skills = useQuery({ queryKey: ['skills'], queryFn: api.skills })
-  const [selection, setSelection] = useState<Selection>(null)
+  const { hash } = useLocation()
+  const [selection, setSelection] = useState<Selection>(hash === 'import' ? { kind: 'import' } : null)
   const [dirty, setDirty] = useState(false)
   const sources = useMemo(() => skills.data?.sources ?? [], [skills.data])
   const total = sources.reduce((sum, s) => sum + s.skills.length, 0)
@@ -440,10 +446,16 @@ export function SkillsPage() {
     <div className="flex h-full min-h-0 flex-col">
       <TopBar
         actions={
-          <Button variant="primary" onClick={() => select({ kind: 'new' })}>
-            <Plus className="size-4" aria-hidden />
-            新建技能
-          </Button>
+          <>
+            <Button onClick={() => select({ kind: 'new' })}>
+              <Plus className="size-4" aria-hidden />
+              新建
+            </Button>
+            <Button variant="primary" onClick={() => select({ kind: 'import' })}>
+              <FolderInput className="size-4" aria-hidden />
+              导入技能
+            </Button>
+          </>
         }
       >
         <TopBarTitle>技能</TopBarTitle>
@@ -482,7 +494,13 @@ export function SkillsPage() {
           </aside>
 
           <div className="min-w-0 flex-1 p-4 lg:overflow-y-auto">
-            {selection?.kind === 'new' ? (
+            {selection?.kind === 'import' ? (
+              <ImportSkill
+                sources={byPriority(sources)}
+                onCancel={() => setSelection(null)}
+                onImported={(source, name) => setSelection({ kind: 'skill', source, name })}
+              />
+            ) : selection?.kind === 'new' ? (
               <NewSkillForm
                 sources={sources}
                 onCancel={() => setSelection(null)}
@@ -502,8 +520,7 @@ export function SkillsPage() {
             ) : (
               <Card>
                 <EmptyState icon={BookOpen} title="还没有技能">
-                  点「新建技能」写第一本排查手册，或把现成的 <code className="font-mono text-xs">{'<名称>/SKILL.md'}</code>{' '}
-                  放进左侧任一目录。
+                  点「导入技能」添加现成的 skill 文件夹或压缩包，或点「新建」自己写一本排查手册。
                 </EmptyState>
               </Card>
             )}

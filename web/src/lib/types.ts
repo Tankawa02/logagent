@@ -515,6 +515,25 @@ export interface SkillSource {
   skills: SkillSummary[]
 }
 
+export interface SkillMissingEnv {
+  name: string
+  /** 脚本里没有给默认值 */
+  required: boolean
+  secret: boolean
+}
+
+/** skill 自带脚本的运行条件 */
+export interface SkillSetupStatus {
+  /** requirements.txt / pyproject.toml 里声明的依赖 */
+  declared: string[]
+  /** 按脚本里的 import 推断、点安装时会装的包 */
+  packages: string[]
+  /** package 为 null：无法确定 PyPI 包名，不会自动安装 */
+  missing_modules: { module: string; package: string | null }[]
+  can_install: boolean
+  missing_env: SkillMissingEnv[]
+}
+
 export interface SkillDetail {
   source: string
   source_label: string

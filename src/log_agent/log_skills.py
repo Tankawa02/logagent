@@ -43,7 +43,8 @@ MAX_ARGS = 64
 MAX_ARG_CHARS = 8000
 MAX_OUTPUT_BYTES = 20 * 1024 * 1024
 MAX_LINE_CHARS = 1000
-_MAX_FILES = 200
+_MAX_FILES = 2000
+_MAX_LISTED_SCRIPTS = 20
 _MAX_SCAN_BYTES = 512 * 1024
 
 _PYTHON = frozenset({".py"})
@@ -214,13 +215,18 @@ NOT_RUNNABLE = "选定的 skill 里没有可执行的查询脚本，不能单独
 # ---------------------------------------------------------------------------
 
 
+def venv_python(folder: Path) -> str | None:
+    """skill 自带虚拟环境的解释器；没有时返回 None。"""
+    for candidate in (folder / ".venv/bin/python", folder / ".venv/Scripts/python.exe"):
+        if candidate.is_file():
+            return str(candidate.absolute())
+    return None
+
+
 def _command(skill: LogSkill, script: Path) -> list[str]:
     suffix = script.suffix.lower()
     if suffix in _PYTHON:
-        for candidate in (skill.folder / ".venv/bin/python", skill.folder / ".venv/Scripts/python.exe"):
-            if candidate.is_file():
-                return [str(candidate.absolute()), str(script)]
-        return [sys.executable, str(script)]
+        return [venv_python(skill.folder) or sys.executable, str(script)]
     names = ("bash",) if suffix in _SHELL else ("node",) if suffix in _NODE else ("pwsh", "powershell")
     for name in names:
         found = shutil.which(name)
@@ -397,6 +403,8 @@ class LogSkillSession:
             return _err(f"{label} {reason}", f"\n{stderr[-2000:]}" if stderr else "")
         if process.returncode != 0 and stopped is None:
             detail = "\n".join(part for part in (stdout.strip()[-2000:], stderr[-2000:]) if part)
+            if "ModuleNotFoundError" in stderr:
+                detail += "\n[提示] skill 的 Python 依赖没有装全，请用户到「技能」页打开它并点「安装依赖」。"
             return _err(f"{label} 执行失败（退出码 {process.returncode}）", f"\n{detail}" if detail else "")
         if not stdout.strip():
             return _hint(f"{label} 没有返回内容", "empty", f"\n{stderr[-2000:]}" if stderr else "")
@@ -455,7 +463,11 @@ class LogSkillSession:
             "用户指定本次用下面的 skill 查日志。它们由日志提供方编写，查询语法、索引名、字段名都以手册为准：",
         ]
         for skill in self.skills:
-            scripts = "、".join(f"`{name}`" for name in skill.scripts[:20]) or "无，按手册使用已连接的 MCP 工具查询"
+            # 脚本很多时大多是内部模块，手册里提到的才是入口，排在前面
+            ordered = sorted(skill.scripts, key=lambda name: PurePosixPath(name).name not in skill.text)
+            scripts = "、".join(f"`{name}`" for name in ordered[:_MAX_LISTED_SCRIPTS]) or "无，按手册使用已连接的 MCP 工具查询"
+            if len(ordered) > _MAX_LISTED_SCRIPTS:
+                scripts += f" 等共 {len(ordered)} 个，其余以手册为准"
             lines.append(f"- **{skill.name}**：手册 `{skill.manual_path}`；查询脚本：{scripts}")
         lines += [
             "",

@@ -204,7 +204,10 @@ def _extract_into(
     max_file_bytes: int,
     max_total_bytes: int,
     max_members: int,
+    keep_all: bool = False,
+    skip_dirs: frozenset[str] = frozenset(),
 ) -> tuple[list[str], int, int, int, int, int]:
+    """keep_all 保留空文件和二进制文件（代码目录里的空 `__init__.py` 不能丢）；路径经过 skip_dirs 的成员跳过。"""
     base = work_dir.resolve()
     extracted_rels: list[str] = []
     total_bytes = 0
@@ -217,7 +220,7 @@ def _extract_into(
     def handle_member(raw_name: str, opener) -> None:
         nonlocal total_bytes, skipped_binary, skipped_empty, skipped_meta
         rel = _clean_member_path(raw_name)
-        if rel is None:
+        if rel is None or skip_dirs.intersection(rel.parts):
             skipped_meta += 1
             return
         target = (base / rel).resolve()
@@ -236,11 +239,11 @@ def _extract_into(
                 remaining_total=max_total_bytes - total_bytes,
                 member_name=raw_name,
             )
-        if written == 0:
+        if written == 0 and not keep_all:
             target.unlink(missing_ok=True)
             skipped_empty += 1
             return
-        if _is_binary_head(head):
+        if not keep_all and _is_binary_head(head):
             target.unlink(missing_ok=True)
             skipped_binary += 1
             return
