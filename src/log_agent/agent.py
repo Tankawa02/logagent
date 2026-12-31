@@ -103,15 +103,15 @@ class _HarnessOverrides(AgentMiddleware):
         return await handler(self._patch(request))
 
 
-class McpPromptMiddleware(AgentMiddleware):
-    """每次模型调用前把已连接 MCP 服务的清单与使用约束追加到系统提示词末尾。"""
+class _SourcePromptMiddleware(AgentMiddleware):
+    """每次模型调用前把某类远程日志来源的清单与使用约束追加到系统提示词末尾。"""
 
-    def __init__(self, mcp: Any) -> None:
+    def __init__(self, source: Any) -> None:
         super().__init__()
-        self.mcp = mcp
+        self.source = source
 
     def _patch(self, request):
-        section = self.mcp.prompt_section() if self.mcp is not None else ""
+        section = self.source.prompt_section() if self.source is not None else ""
         if not section:
             return request
         blocks: list[Any] = list(request.system_message.content_blocks) if request.system_message else []
@@ -123,6 +123,14 @@ class McpPromptMiddleware(AgentMiddleware):
 
     async def awrap_model_call(self, request, handler):
         return await handler(self._patch(request))
+
+
+class McpPromptMiddleware(_SourcePromptMiddleware):
+    """已连接的 MCP 服务。"""
+
+
+class LogSkillPromptMiddleware(_SourcePromptMiddleware):
+    """用户选定的日志查询 skill（见 log_skills.py）。"""
 
 
 SYSTEM_PROMPT = """你是一名资深的 SRE / 后端工程师，专长是结合日志和源码排查线上问题。
@@ -321,6 +329,7 @@ def build_agent(
     structured: str | None = None,
     experience: ExperienceSession | None = None,
     mcp: Any = None,
+    log_skills: Any = None,
 ):
     """创建并返回一个配置好的日志分析 deep agent。
 
@@ -343,6 +352,8 @@ def build_agent(
             （见 postprocess.py）。
         experience: 本次运行的经验上下文（见 experience.py）。传入后把相关的排查经验追加到系统提示词末尾，
             开启在线复盘时每轮收尾还会复盘一次。传 None 时提示词保持原样。
+        log_skills: 用户选定用来查日志的 skill（log_skills.LogSkillSession）。传入后主代理会先读它们的手册，
+            其中带查询脚本的还会多一个 `run_skill_script` 工具；需要同时传 skill_dirs，手册才读得到。
     """
     from .postprocess import PostProcessor, normalize_mode
 
@@ -356,7 +367,8 @@ def build_agent(
     subagents = _subagents(tools, mcp_tools=mcp_tools)
     # 按"最后一条用户消息"区分每一轮 / 每次委派，主代理和各子代理共用一个实例也不会串
     readonly_mcp = getattr(mcp, "readonly_tool_names", ()) if mcp is not None else ()
-    dedupe = DuplicateCallMiddleware([*(t.name for t in tools), *readonly_mcp])
+    skill_tools = list(getattr(log_skills, "tools", ()) or ()) if log_skills is not None else []
+    dedupe = DuplicateCallMiddleware([*(t.name for t in tools), *readonly_mcp, *(t.name for t in skill_tools)])
     for spec in subagents:
         spec["middleware"] = [*spec["middleware"], dedupe]
     sub_model = None
@@ -381,7 +393,7 @@ def build_agent(
     if skills_middleware is not None:
         middleware.append(skills_middleware)
     # 记忆同样只给主代理：子代理拿不到 suggest_memory，也看不到记忆段，需要的背景由主代理写进 description。
-    main_tools = [*tools, *mcp_tools]
+    main_tools = [*tools, *mcp_tools, *skill_tools]
     if memory is not None:
         middleware.append(MemoryPromptMiddleware(memory))
         if memory.suggests:
@@ -391,6 +403,8 @@ def build_agent(
         middleware.append(ExperiencePromptMiddleware(experience))
     if mcp is not None and mcp_tools:
         middleware.append(McpPromptMiddleware(mcp))
+    if log_skills is not None:
+        middleware.append(LogSkillPromptMiddleware(log_skills))
     if budget is not None:
         middleware.append(BudgetMiddleware(budget))
     if fallbacks:
@@ -412,6 +426,7 @@ def build_agent(
     # 收尾时的经验复盘、开头的经验挑选都用同一组收尾模型（见 StreamRenderer.run、ExperienceSession._select）
     graph.log_agent_experience = experience
     graph.log_agent_mcp = mcp
+    graph.log_agent_log_skills = log_skills
     if experience is not None and experience.selector is None:
         experience.selector = [m for m in (post_model, *post_fallbacks) if hasattr(m, "with_structured_output")] or None
     return graph

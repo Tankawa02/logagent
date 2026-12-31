@@ -71,6 +71,12 @@ class ChatSession:
     last_question: str | None = None
     totals: ChatTotals = field(default_factory=ChatTotals)
     mcp: Any = None
+    log_skills: Any = None
+
+    @property
+    def remote_staged_logs(self) -> list[str]:
+        """MCP 与日志查询 skill 本次对话里查回来、保存到本地的日志。"""
+        return [path for source in (self.mcp, self.log_skills) if source is not None for path in source.staged_logs]
 
     def persist(self) -> None:
         self.store.touch(self.session, self.log_paths, self.code_paths, self.model, self.settings)

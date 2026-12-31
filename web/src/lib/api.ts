@@ -11,6 +11,7 @@ import type {
   FsGlob,
   FsListing,
   LiveRun,
+  LogSkill,
   McpConfigResponse,
   McpSecretItem,
   McpServerPayload,
@@ -177,6 +178,7 @@ export const api = {
     }),
 
   skills: () => request<{ sources: SkillSource[] }>('/api/skills'),
+  logSkills: () => request<{ skills: LogSkill[] }>('/api/log-skills'),
   skill: (source: string, name: string) => request<SkillDetail>(skillUrl(source, name)),
   createSkill: (source: string, name: string, content: string) =>
     request<SkillDetail>('/api/skills', { method: 'POST', headers: CSRF_HEADERS, body: JSON.stringify({ source, name, content }) }),

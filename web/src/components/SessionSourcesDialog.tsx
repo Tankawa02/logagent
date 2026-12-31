@@ -1,13 +1,14 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { api } from '../lib/api'
-import { sessionMcpServers } from '../lib/format'
+import { sessionLogSkills, sessionMcpServers } from '../lib/format'
 import { useModal } from '../lib/hooks'
+import { defaultLogSourceTab, logSourceProblem, type LogSourceTab } from '../lib/log-source'
 import { checkBound, checkRange, type BoundCheck } from '../lib/time-input'
 import type { SessionDetail } from '../lib/types'
 import { useToast } from './Feedback'
-import { McpPicker } from './McpPicker'
+import { LogSourcePicker } from './LogSourcePicker'
 import { SourcePicker, type SourceValidity } from './SourcePicker'
 import { TimeField, TimePresets } from './TimeField'
 import { Button, ErrorBox, Spinner } from './ui'
@@ -24,6 +25,10 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
   const [logs, setLogs] = useState(() => info.logs.map((l) => l.path))
   const [code, setCode] = useState(() => info.code.map((c) => c.path))
   const [mcp, setMcp] = useState(() => sessionMcpServers(info.settings))
+  const [skills, setSkills] = useState(() => sessionLogSkills(info.settings))
+  const logSource = { logs, mcp, skills }
+  const [logTab, setLogTab] = useState<LogSourceTab>(() => defaultLogSourceTab(logSource))
+  const logSkills = useQuery({ queryKey: ['log-skills'], queryFn: api.logSkills, staleTime: 30_000 })
   const [since, setSince] = useState(settings.since ?? '')
   const [until, setUntil] = useState(settings.until ?? '')
   const [baseline, setBaseline] = useState(settings.baseline ?? '')
@@ -37,6 +42,7 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
         logs,
         code,
         mcp,
+        log_skills: skills,
         since: since.trim() || undefined,
         until: until.trim() || undefined,
         baseline: baseline.trim() || undefined,
@@ -57,16 +63,16 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
       ? { ok: false, error: '结束时间早于开始时间' }
       : untilRaw
   const baselineCheck = checkRange(baseline)
-  const blocker =
-    logs.length === 0 && mcp.length === 0
-      ? '至少保留一个日志文件或 MCP 服务'
-      : logValidity.invalid + codeValidity.invalid > 0
-        ? '有路径不存在或类型不对'
-        : logValidity.checking + codeValidity.checking > 0
-          ? '正在检查路径…'
-          : [sinceCheck, untilCheck, baselineCheck].some((c) => c && !c.ok)
-            ? '时间设置有误'
-            : null
+  const sourceProblem = logSourceProblem(logSource, logSkills.data?.skills)
+  const blocker = sourceProblem
+    ? sourceProblem
+    : logValidity.invalid + codeValidity.invalid > 0
+      ? '有路径不存在或类型不对'
+      : logValidity.checking + codeValidity.checking > 0
+        ? '正在检查路径…'
+        : [sinceCheck, untilCheck, baselineCheck].some((c) => c && !c.ok)
+          ? '时间设置有误'
+          : null
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -108,9 +114,17 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
           <div className="space-y-4 rounded-xl border border-border/60 bg-muted/30 p-4">
-            <SourcePicker kind="log" values={logs} onChange={setLogs} onValidity={setLogValidity} optional={mcp.length > 0} />
+            <LogSourcePicker
+              value={logSource}
+              onLogs={setLogs}
+              onMcp={setMcp}
+              onSkills={setSkills}
+              onLogValidity={setLogValidity}
+              tab={logTab}
+              onTab={setLogTab}
+              ready={!sourceProblem}
+            />
             <SourcePicker kind="code" values={code} onChange={setCode} onValidity={setCodeValidity} />
-            <McpPicker selected={mcp} onChange={setMcp} compact />
           </div>
 
           <fieldset className="grid gap-3 sm:grid-cols-2">

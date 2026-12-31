@@ -23,6 +23,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from ..log_skills import discover
 from ..memory import (
     KIND_LABELS,
     Candidate,
@@ -32,12 +33,11 @@ from ..memory import (
     project_key,
     project_label,
 )
-from ..skills import SKILL_FILE, find_project_skills_dir, user_skills_dir
+from ..skills import SKILL_FILE, find_project_skills_dir, parse_skill, user_skills_dir
 
 MAX_SKILL_BYTES = 512 * 1024
 MAX_SKILL_FILES = 200
 _SKILL_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-_FRONTMATTER = re.compile(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", re.DOTALL)
 
 
 # ---------------------------------------------------------------------------
@@ -63,33 +63,6 @@ def skill_sources(extra: Sequence[str | Path], user_dir: Path | None, cwd: Path 
         path = Path(item).expanduser()
         sources.append(ManagedSource(f"extra-{index}", f"自定义（{path.name or path}）", path, "配置文件 skills = [...]"))
     return sources
-
-
-def parse_skill(content: str, directory_name: str) -> tuple[dict[str, Any], list[str]]:
-    """返回 (frontmatter, 问题列表)。问题非空时 SkillsMiddleware 会跳过这个 skill。"""
-    import yaml
-
-    match = _FRONTMATTER.match(content)
-    if not match:
-        return {}, ["缺少 YAML frontmatter：文件开头需要 --- 包围的 name / description"]
-    try:
-        data = yaml.safe_load(match.group(1))
-    except yaml.YAMLError as exc:
-        return {}, [f"frontmatter 不是合法的 YAML：{exc}"]
-    if not isinstance(data, dict):
-        return {}, ["frontmatter 需要是 key: value 形式"]
-    problems = []
-    name = str(data.get("name") or "").strip()
-    description = str(data.get("description") or "").strip()
-    if not name:
-        problems.append("缺少 name")
-    elif name != directory_name:
-        problems.append(f"name「{name}」必须与目录名「{directory_name}」一致")
-    if not description:
-        problems.append("缺少 description：模型靠它判断什么时候用这本手册")
-    elif len(description) > 1024:
-        problems.append("description 超过 1024 个字符")
-    return data, problems
 
 
 def _skill_files(folder: Path) -> list[str]:
@@ -253,6 +226,7 @@ def register(
     skills_cwd: Path | None,
     memory_path: Path | None,
     session_projects: Callable[[], list[str]],
+    mcp_servers: Callable[[], list[str]] = list,
 ) -> None:
     owner = [Depends(require_owner)]
 
@@ -304,6 +278,24 @@ def register(
     @app.get("/api/skills", dependencies=owner)
     def skills_index() -> dict[str, Any]:
         return {"sources": list_skills(sources())}
+
+    @app.get("/api/log-skills", dependencies=owner)
+    def log_skills_index() -> dict[str, Any]:
+        """新建分析 / 调整来源时可选作日志来源的 skill：能不能单独查日志、依赖哪些已配置的 MCP。"""
+        configured = mcp_servers()
+        return {"skills": [
+            {
+                "name": skill.name,
+                "description": skill.description,
+                "source_label": skill.label,
+                "scripts": list(skill.scripts),
+                "log_query": skill.log_query,
+                "runnable": skill.runnable,
+                "mentions_mcp": skill.mentions_mcp,
+                "mcp": skill.mcp_servers(configured),
+            }
+            for skill in sorted(discover(sources()).values(), key=lambda s: (not s.log_query, s.name))
+        ]}
 
     @app.get("/api/skills/{source}/{name}", dependencies=owner)
     def skill_get(source: str, name: str) -> dict[str, Any]:

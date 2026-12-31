@@ -392,6 +392,7 @@ export interface CreateSessionBody {
   logs: string[]
   code: string[]
   mcp?: string[]
+  log_skills?: string[]
   model?: string
   since?: string
   until?: string
@@ -404,6 +405,7 @@ export interface SessionSourcesBody {
   logs: string[]
   code: string[]
   mcp?: string[]
+  log_skills?: string[]
   since?: string
   until?: string
   baseline?: string
@@ -487,6 +489,21 @@ export interface SkillSummary {
   updated_at: string | null
   /** 符号链接的 skill：只能查看，需在链接目标处编辑 */
   readonly: boolean
+}
+
+/** 可以选作日志来源的 skill */
+export interface LogSkill {
+  name: string
+  description: string
+  source_label: string
+  scripts: string[]
+  /** 名称和描述看起来是用来查日志的（或 frontmatter 里声明了 log-source: true） */
+  log_query: boolean
+  /** 自带查询脚本，不依赖日志文件和 MCP 就能查 */
+  runnable: boolean
+  mentions_mcp: boolean
+  /** 手册里用到的、已经配置好的 MCP 服务 */
+  mcp: string[]
 }
 
 export interface SkillSource {

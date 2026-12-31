@@ -19,6 +19,7 @@ import {
   MoreHorizontal,
   Pencil,
   PlugZap,
+  Sparkles,
   Share2,
   SlidersHorizontal,
   X,
@@ -62,7 +63,7 @@ const SharePanel = lazy(() => import('../components/SharePanel').then((m) => ({ 
 import { useToast } from '../components/Feedback'
 import { Badge, buttonClass, Empty, ErrorBox, PageSkeleton } from '../components/ui'
 import { api, scopeKey, type Scope } from '../lib/api'
-import { ASSESSMENT, formatGenerated, sessionMcpServers, shortModel } from '../lib/format'
+import { ASSESSMENT, formatGenerated, sessionLogSkills, sessionMcpServers, shortModel } from '../lib/format'
 import { useLinger, useMediaQuery, useModal } from '../lib/hooks'
 import { discardPendingQuestion, holdPendingQuestion } from '../lib/pending'
 import { TimeJumpContext } from '../lib/time-jump'
@@ -369,7 +370,9 @@ export function Workspace({
                   <TimelinePane
                     scope={scope}
                     canAsk={canChat}
-                    hasMcp={sessionMcpServers(info.settings).length > 0}
+                    remoteSource={
+                      sessionLogSkills(info.settings).length > 0 ? 'Skill' : sessionMcpServers(info.settings).length > 0 ? 'MCP' : undefined
+                    }
                     at={search.at}
                     onOpen={openSource}
                     onAsk={(text) => {
@@ -722,7 +725,7 @@ function MoreMenu({
                   <Copy />
                   <span className="min-w-0 flex-1">
                     复用来源
-                    <span className="block text-xs text-muted-foreground">用同样的日志、源码和 MCP 新建分析</span>
+                    <span className="block text-xs text-muted-foreground">用同样的日志来源和源码新建分析</span>
                   </span>
                 </Link>
               </DropdownMenuItem>
@@ -739,16 +742,18 @@ function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEd
   const [open, setOpen] = useState(false)
   const settings = info.settings as Record<string, string | number | null>
   const mcpServers = sessionMcpServers(info.settings)
+  const logSkills = sessionLogSkills(info.settings)
   const range = settings.since || settings.until ? `${settings.since || '开头'} → ${settings.until || '结尾'}` : null
   const sources = [
     ...info.logs.map((ref) => ({ ...ref, kind: 'log' as const })),
     ...info.code.map((ref) => ({ ...ref, kind: 'code' as const })),
     ...mcpServers.map((name) => ({ path: `mcp://${name}`, name, kind: 'mcp' as const, exists: true as boolean | undefined })),
+    ...logSkills.map((name) => ({ path: `skill://${name}`, name, kind: 'skill' as const, exists: true as boolean | undefined })),
   ]
   const missing = info.logs.some((log) => log.exists === false)
   const rows = [
     { label: '模型', value: info.model || '默认模型' },
-    { label: '时间范围', value: range ?? (info.logs.length === 0 && mcpServers.length > 0 ? '不限' : '整份日志') },
+    { label: '时间范围', value: range ?? (info.logs.length === 0 && mcpServers.length + logSkills.length > 0 ? '不限' : '整份日志') },
     { label: '时区', value: settings.timezone ? String(settings.timezone) : 'UTC' },
     { label: '基线', value: settings.baseline ? String(settings.baseline) : '不对比' },
     { label: '编码', value: settings.encoding ? String(settings.encoding).toUpperCase() : '自动识别' },
@@ -794,13 +799,15 @@ function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEd
                       className={`flex size-7 shrink-0 items-center justify-center rounded-md ${
                         lost
                           ? 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-300'
-                          : s.kind === 'mcp'
+                          : s.kind === 'mcp' || s.kind === 'skill'
                             ? 'bg-brand-soft text-brand-strong'
                             : 'bg-muted text-muted-foreground'
                       }`}
                     >
                       {s.kind === 'mcp' ? (
                         <PlugZap className="size-3.5" />
+                      ) : s.kind === 'skill' ? (
+                        <Sparkles className="size-3.5" />
                       ) : s.kind === 'code' ? (
                         <FolderCode className="size-3.5" />
                       ) : (
@@ -812,7 +819,15 @@ function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEd
                         {s.name}
                       </span>
                       <span className={`block truncate text-xs ${lost ? 'text-red-600 dark:text-red-300' : 'text-muted-foreground'}`}>
-                        {lost ? '文件已不存在' : s.kind === 'mcp' ? 'MCP 数据源' : s.kind === 'code' ? '源码目录' : '日志文件'}
+                        {lost
+                          ? '文件已不存在'
+                          : s.kind === 'mcp'
+                            ? 'MCP 数据源'
+                            : s.kind === 'skill'
+                              ? '日志查询 Skill'
+                              : s.kind === 'code'
+                                ? '源码目录'
+                                : '日志文件'}
                       </span>
                     </span>
                   </li>
@@ -996,11 +1011,13 @@ function SessionHeader({
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         {(() => {
           const mcpList = sessionMcpServers(info.settings)
-          const totalSources = info.logs.length + info.code.length + mcpList.length
+          const skillList = sessionLogSkills(info.settings)
+          const totalSources = info.logs.length + info.code.length + mcpList.length + skillList.length
           const summaryParts = [
             info.logs.length ? `${info.logs.length} 份日志` : null,
             info.code.length ? `${info.code.length} 个源码` : null,
             mcpList.length ? `${mcpList.length} 个 MCP` : null,
+            skillList.length ? `${skillList.length} 个 Skill` : null,
           ].filter(Boolean)
           return (
             <>

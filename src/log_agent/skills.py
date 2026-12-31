@@ -14,12 +14,15 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 SKILL_FILE = "SKILL.md"
 SKILLS_ROUTE = "/skills/"
+_FRONTMATTER = re.compile(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", re.DOTALL)
 
 SKILLS_PROMPT = """## Skills（排查手册）
 
@@ -36,7 +39,7 @@ SKILLS_PROMPT = """## Skills（排查手册）
 1. 用户问题与某个 skill 的描述相符时，先用 `read_file` 读取它的 SKILL.md 全文，传 `limit=1000`（默认 100 行通常不够）。
 2. 按手册里的步骤和要点排查；手册引用的同目录参考文件，也用 `read_file` 按上面列出的路径读取。
 3. 手册只是经验参考：结论必须以日志和源码里查到的证据为准；手册与证据冲突时以证据为准，并在报告里说明。
-4. 手册里提到执行脚本、修改文件的步骤直接跳过——你的工具都是只读的。
+4. 手册里修改文件、执行脚本或命令的步骤直接跳过。唯一例外：「用户选定的日志查询 skill」一节列出的脚本可以用 `run_skill_script` 运行；没有这一节就一律不执行。
 
 没有相符的 skill 时照常排查，不要为了用 skill 而用。"""
 
@@ -52,6 +55,33 @@ class SkillSource:
             return sum(1 for child in self.directory.iterdir() if (child / SKILL_FILE).is_file())
         except OSError:
             return 0
+
+
+def parse_skill(content: str, directory_name: str) -> tuple[dict[str, Any], list[str]]:
+    """返回 (frontmatter, 问题列表)。问题非空时 SkillsMiddleware 会跳过这个 skill。"""
+    import yaml
+
+    match = _FRONTMATTER.match(content)
+    if not match:
+        return {}, ["缺少 YAML frontmatter：文件开头需要 --- 包围的 name / description"]
+    try:
+        data = yaml.safe_load(match.group(1))
+    except yaml.YAMLError as exc:
+        return {}, [f"frontmatter 不是合法的 YAML：{exc}"]
+    if not isinstance(data, dict):
+        return {}, ["frontmatter 需要是 key: value 形式"]
+    problems = []
+    name = str(data.get("name") or "").strip()
+    description = str(data.get("description") or "").strip()
+    if not name:
+        problems.append("缺少 name")
+    elif name != directory_name:
+        problems.append(f"name「{name}」必须与目录名「{directory_name}」一致")
+    if not description:
+        problems.append("缺少 description：模型靠它判断什么时候用这本手册")
+    elif len(description) > 1024:
+        problems.append("description 超过 1024 个字符")
+    return data, problems
 
 
 def user_skills_dir() -> Path:

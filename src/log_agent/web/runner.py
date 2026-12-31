@@ -25,7 +25,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import asdict
 from pathlib import Path
@@ -463,6 +463,7 @@ def run_turn(
     attachments: list[Any] | None = None,
     mcp_cwd: Path | None = None,
     uploads_dir: Path | None = None,
+    skill_sources: Sequence[Any] = (),
 ) -> dict[str, Any] | None:
     """执行一轮续问并存进会话；返回本轮报告快照。调用方负责持有该会话的 session_lock。"""
     from langgraph.checkpoint.sqlite import SqliteSaver
@@ -544,6 +545,20 @@ def run_turn(
                 current = store.get(info.name)
                 experience.turn = (current.turns if current else info.turns) + 1
 
+            safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", info.name).strip("_") or "session"
+            staging_root = (uploads_dir or (db_path.parent / "uploads")).expanduser().resolve()
+            skill_session = None
+            requested_skills = settings.get("log_skills")
+            if isinstance(requested_skills, list) and requested_skills:
+                from ..log_skills import LogSkillSession, discover, select
+
+                skill_session = LogSkillSession(
+                    select(discover(skill_sources), requested_skills),
+                    staging_dir=staging_root / "skills" / safe_name,
+                    cancelled=cancelled,
+                )
+            can_run_skill = skill_session is not None and skill_session.runnable
+
             mcp_session = None
             requested_mcp = settings.get("mcp")
             if isinstance(requested_mcp, list) and requested_mcp:
@@ -557,8 +572,6 @@ def run_turn(
                 except ConfigError as exc:
                     raise RuntimeError(f"MCP 配置无效：{exc}") from exc
                 if selected_mcp:
-                    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", info.name).strip("_") or "session"
-                    staging_root = (uploads_dir or (db_path.parent / "uploads")).expanduser().resolve()
                     mcp_session = stack.enter_context(
                         McpSession.open(
                             selected_mcp,
@@ -566,10 +579,10 @@ def run_turn(
                             staging_dir=staging_root / "mcp" / safe_name,
                         )
                     )
-                    if not info.logs and (not mcp_session.connected_servers or not mcp_session.tools):
+                    if not info.logs and not can_run_skill and (not mcp_session.connected_servers or not mcp_session.tools):
                         reasons = "；".join(f"{f.name}: {f.error}" for f in mcp_session.failed_servers)
                         raise RuntimeError(
-                            "未提供本地日志文件，且所有 MCP 服务均未能提供可用工具"
+                            "没有本地日志文件，也没有能直接查询的 skill，且所有 MCP 服务均未能提供可用工具"
                             + (f"（{reasons}）" if reasons else "")
                         )
 
@@ -586,6 +599,8 @@ def run_turn(
             }
             if mcp_session is not None:
                 factory_kwargs["mcp"] = mcp_session
+            if skill_session is not None:
+                factory_kwargs["log_skills"] = skill_session
             agent = agent_factory(**factory_kwargs)
             try:
                 first_turn = checkpointer.get(config) is None
@@ -631,14 +646,17 @@ def run_turn(
                 emit(custom("log_agent.memory", {"immediate": len(immediate), "pending": pending}))
 
             effective_logs = list(info.logs)
-            if mcp_session is not None and mcp_session.staged_logs:
-                added_staged = [p for p in mcp_session.staged_logs if p not in effective_logs]
-                if added_staged:
-                    effective_logs.extend(added_staged)
-                    latest_for_logs = store.get(info.name)
-                    if latest_for_logs is not None:
-                        merged_logs = list(dict.fromkeys([*latest_for_logs.logs, *added_staged]))
-                        store.touch(info.name, merged_logs, latest_for_logs.code, latest_for_logs.model, latest_for_logs.settings)
+            added_staged = [
+                path
+                for source in (mcp_session, skill_session) if source is not None
+                for path in source.staged_logs if path not in effective_logs
+            ]
+            if added_staged:
+                effective_logs.extend(added_staged)
+                latest_for_logs = store.get(info.name)
+                if latest_for_logs is not None:
+                    merged_logs = list(dict.fromkeys([*latest_for_logs.logs, *added_staged]))
+                    store.touch(info.name, merged_logs, latest_for_logs.code, latest_for_logs.model, latest_for_logs.settings)
 
             return save(result, effective_logs)
     finally:

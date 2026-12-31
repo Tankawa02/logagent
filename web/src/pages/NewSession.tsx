@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { isUnknownModel, ModelCombobox } from '../components/ModelCombobox'
-import { McpPicker } from '../components/McpPicker'
+import { LogSourcePicker, logSourceTabId } from '../components/LogSourcePicker'
 import { SignalBand } from '../components/SignalBand'
 import { SourcePicker, type SourceValidity } from '../components/SourcePicker'
 import { StatusDot } from '../components/StatusDot'
@@ -22,7 +22,8 @@ import { TopBar } from '../components/TopBar'
 import { buttonClass, Collapse, ErrorBox, Spinner } from '../components/ui'
 import { api } from '../lib/api'
 import { clearDraft, EMPTY_DRAFT, readDraft, writeDraft } from '../lib/draft'
-import { sessionMcpServers } from '../lib/format'
+import { sessionLogSkills, sessionMcpServers } from '../lib/format'
+import { defaultLogSourceTab, isQueriedLog, logSourceProblem, type LogSourceTab } from '../lib/log-source'
 import { setPendingQuestion } from '../lib/pending'
 import { PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
 import { trackSpotlight } from '../lib/spotlight'
@@ -46,7 +47,7 @@ export function recentSources(sessions: SessionSummary[]): { logs: string[]; cod
     const seen = new Set<string>()
     for (const s of sorted) {
       for (const ref of refs(s)) {
-        if (ref.exists === false || seen.has(ref.path)) continue
+        if (ref.exists === false || isQueriedLog(ref.path) || seen.has(ref.path)) continue
         seen.add(ref.path)
         if (seen.size >= RECENT_LIMIT) return [...seen]
       }
@@ -64,6 +65,8 @@ export function NewSession({ from }: { from?: string }) {
   const [logs, setLogs] = useState<string[]>(initial.logs)
   const [code, setCode] = useState<string[]>(initial.code)
   const [mcpChoice, setMcpChoice] = useState<string[] | null>(initial.mcp)
+  const [skills, setSkills] = useState<string[]>(initial.skills)
+  const [chosenTab, setChosenTab] = useState<LogSourceTab | null>(null)
   const [question, setQuestion] = useState(initial.question)
   const [model, setModel] = useState(initial.model)
   const [since, setSince] = useState(initial.since)
@@ -77,6 +80,7 @@ export function NewSession({ from }: { from?: string }) {
 
   const meta = useQuery({ queryKey: ['meta'], queryFn: api.meta })
   const mcpConfig = useQuery({ queryKey: ['mcp'], queryFn: api.mcp, staleTime: 30_000 })
+  const logSkills = useQuery({ queryKey: ['log-skills'], queryFn: api.logSkills, staleTime: 30_000 })
   const models = useQuery({ queryKey: ['models'], queryFn: api.models, staleTime: 300_000, enabled: !!meta.data?.can_chat })
   // 和侧边栏同一个查询（搜索词为空），共用缓存
   const history = useQuery({ queryKey: ['sessions', ''], queryFn: () => api.sessions('') })
@@ -98,7 +102,8 @@ export function NewSession({ from }: { from?: string }) {
 
   useEffect(() => {
     if (!source.data) return
-    setLogs(source.data.logs.filter((l) => l.exists !== false).map((l) => l.path))
+    setLogs(source.data.logs.filter((l) => l.exists !== false && !isQueriedLog(l.path)).map((l) => l.path))
+    setSkills(sessionLogSkills(source.data.settings))
     setCode(source.data.code.map((c) => c.path))
     setMcpChoice(sessionMcpServers(source.data.settings))
     setModel(source.data.model)
@@ -111,8 +116,8 @@ export function NewSession({ from }: { from?: string }) {
   }, [source.data])
 
   useEffect(() => {
-    writeDraft({ question, logs, code, mcp: mcpChoice, model, since, until, timezone, baseline, encoding })
-  }, [question, logs, code, mcpChoice, model, since, until, timezone, baseline, encoding])
+    writeDraft({ question, logs, code, mcp: mcpChoice, skills, model, since, until, timezone, baseline, encoding })
+  }, [question, logs, code, mcpChoice, skills, model, since, until, timezone, baseline, encoding])
 
   const create = useMutation({
     mutationFn: () =>
@@ -120,6 +125,7 @@ export function NewSession({ from }: { from?: string }) {
         logs,
         code,
         mcp: selectedMcp,
+        log_skills: skills,
         model: model || undefined,
         since: since || undefined,
         until: until || undefined,
@@ -147,6 +153,10 @@ export function NewSession({ from }: { from?: string }) {
 
   const modelUnknown = !models.isFetching && isUnknownModel(model, models.data?.models ?? [])
 
+  const logSource = { logs, mcp: selectedMcp, skills }
+  const logTab = chosenTab ?? defaultLogSourceTab(logSource)
+  const sourceProblem = logSourceProblem(logSource, logSkills.data?.skills)
+
   const canChat = !!meta.data?.can_chat
   const firstBadTime = [
     ['since', sinceCheck],
@@ -159,8 +169,8 @@ export function NewSession({ from }: { from?: string }) {
     ? { text: '还没有配置 API Key，暂时不能提问' }
     : !question.trim()
       ? { text: '先写下要排查的问题', field: 'question' }
-      : logs.length === 0 && selectedMcp.length === 0
-        ? { text: '先添加日志文件，或勾选至少一个 MCP 服务', field: 'log-path-input' }
+      : sourceProblem
+        ? { text: sourceProblem, field: logTab === 'file' ? 'log-path-input' : logSourceTabId(logTab) }
         : logValidity.invalid > 0
           ? { text: '有日志路径不存在或类型不对，先修正标红的路径', field: 'log-path-input' }
           : codeValidity.invalid > 0
@@ -179,6 +189,7 @@ export function NewSession({ from }: { from?: string }) {
     if (!block?.field) return
     const id = block.field
     if (block.advanced) setAdvanced(true)
+    if (id === 'log-path-input') setChosenTab('file')
     requestAnimationFrame(() => {
       const el = document.getElementById(id)
       el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
@@ -206,7 +217,8 @@ export function NewSession({ from }: { from?: string }) {
     encoding.trim() ? encoding.trim().toUpperCase() : null,
   ].filter(Boolean)
   // 用户已经开始填了才提示原因；自动预选的默认 MCP 不算用户已操作，空白页首屏保持干净
-  const showBlocker = !!blocker && canChat && (question.trim() !== '' || logs.length > 0 || code.length > 0 || mcpChoice !== null)
+  const showBlocker =
+    !!blocker && canChat && (question.trim() !== '' || logs.length > 0 || code.length > 0 || skills.length > 0 || mcpChoice !== null)
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -278,19 +290,22 @@ export function NewSession({ from }: { from?: string }) {
               className="block w-full resize-none rounded-t-2xl bg-transparent px-5 pb-2 pt-5 text-base leading-7 text-foreground outline-none placeholder:text-muted-foreground"
             />
 
-            <div className="grid gap-5 border-t border-border px-5 py-4 md:grid-cols-2">
-              <SourcePicker
-                kind="log"
-                values={logs}
-                onChange={setLogs}
-                onValidity={setLogValidity}
+            <div className="border-t border-border px-5 py-4">
+              <LogSourcePicker
+                value={logSource}
+                onLogs={setLogs}
+                onMcp={setMcpChoice}
+                onSkills={setSkills}
+                onLogValidity={setLogValidity}
                 recent={recent.logs}
-                optional={selectedMcp.length > 0}
+                tab={logTab}
+                onTab={setChosenTab}
+                ready={!sourceProblem}
               />
+            </div>
+            <div className="border-t border-border px-5 py-4">
               <SourcePicker kind="code" values={code} onChange={setCode} onValidity={setCodeValidity} recent={recent.code} />
             </div>
-
-            <McpPicker selected={selectedMcp} onChange={setMcpChoice} />
 
             <Collapse open={advanced} id="advanced-settings">
               <div className="grid gap-3 border-t border-border px-4 py-4 sm:grid-cols-2">

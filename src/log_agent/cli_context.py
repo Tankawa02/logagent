@@ -13,7 +13,7 @@ def _build_context_message(log_paths: list[str], code_paths: list[str], question
     """把日志/源码路径和问题拼成给 agent 的首条消息。baseline 是 --baseline 解析出的 TimeWindow。"""
     lines: list[str] = []
     if not log_paths:
-        lines.append("（本次未提供本地日志文件，请直接通过已连接的 MCP 工具查询远程日志与排查信息。）")
+        lines.append("（本次未提供本地日志文件，请直接通过用户选定的日志查询 skill 或已连接的 MCP 工具查询远程日志与排查信息。）")
     elif len(log_paths) == 1:
         lines.append(f"日志文件路径：{log_paths[0]}")
     else:
@@ -89,6 +89,7 @@ def _base_rows(
     base_url: str | None,
     skill_sources=(),
     mcp=None,
+    log_skills=None,
 ) -> list[tuple[str, Text | str]]:
     from . import redact
     from .logfile import open_log
@@ -109,7 +110,8 @@ def _base_rows(
             except OSError:
                 pass
     else:
-        log_value = Text("（无本地日志，使用 MCP 数据源）" if mcp is not None else "（无）", style="muted")
+        remote = " / ".join(label for label, used in (("skill", log_skills), ("MCP", mcp)) if used is not None)
+        log_value = Text(f"（无本地日志，使用 {remote} 数据源）" if remote else "（无）", style="muted")
 
     code_value = (
         Text("\n".join(display_path(p, width) for p in code_paths)) if code_paths else Text("（无）", style="muted")
@@ -123,6 +125,8 @@ def _base_rows(
         rows.append(("接口", base_url))
     if mcp is not None:
         rows.append(("MCP", mcp.panel_summary()))
+    if log_skills is not None:
+        rows.append(("查日志", Text("、".join(log_skills.names), style="accent")))
     if skill_sources:
         rows.append(("Skills", _skills_value(skill_sources)))
 

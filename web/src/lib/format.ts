@@ -235,6 +235,14 @@ export function parseMcpToolName(name: string): { server: string; tool: string }
 
 /** 从会话 settings 读取已挂载的 MCP 服务列表 */
 export function sessionMcpServers(settings: Record<string, unknown> | undefined): string[] {
-  const raw = settings?.mcp
+  return stringList(settings?.mcp)
+}
+
+/** 从会话 settings 读取用来查日志的 skill */
+export function sessionLogSkills(settings: Record<string, unknown> | undefined): string[] {
+  return stringList(settings?.log_skills)
+}
+
+function stringList(raw: unknown): string[] {
   return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string' && v.trim() !== '') : []
 }

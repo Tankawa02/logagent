@@ -16,6 +16,7 @@ import {
   PlugZap,
   Route,
   ScanSearch,
+  Sparkles,
   Search,
   Wrench,
   X,
@@ -66,6 +67,7 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   blame_lines: History,
   task: Bot,
   suggest_memory: Lightbulb,
+  run_skill_script: Sparkles,
 }
 
 /** 长路径只留最后两段，完整路径放在 title 里 */

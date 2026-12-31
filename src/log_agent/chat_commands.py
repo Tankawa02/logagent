@@ -181,9 +181,11 @@ def set_window(state: ChatSession, command: str, arg: str) -> None:
 
 @register("/remove-log", "移除会话中的日志，/remove-log <完整路径或唯一文件名>（不删除文件）")
 def remove_source(state: ChatSession, command: str, arg: str) -> None:
-    has_mcp = bool(state.mcp and getattr(state.mcp, "connected_servers", None))
+    has_remote = bool(state.mcp and getattr(state.mcp, "connected_servers", None)) or bool(
+        state.log_skills and state.log_skills.runnable
+    )
     try:
-        state.log_paths = remove_log(state.log_paths, arg, allow_empty=has_mcp)
+        state.log_paths = remove_log(state.log_paths, arg, allow_empty=has_remote)
     except ValueError as exc:
         console.print(Text(str(exc), style="warn"))
         return
@@ -194,9 +196,10 @@ def remove_source(state: ChatSession, command: str, arg: str) -> None:
     console.print(Text(f"{glyphs.ok} 已从会话移除日志，原文件未删除。", style="ok"))
 
 
-@register("/sources", "查看当前会话使用的日志、源码与 MCP 数据源")
+@register("/sources", "查看当前会话使用的日志、源码、MCP 与日志查询 skill")
 def show_sources(state: ChatSession, command: str, arg: str) -> None:
-    rows = _base_rows(state.log_paths, state.code_paths, state.model, state.base_url, state.skill_sources, mcp=state.mcp)
+    rows = _base_rows(state.log_paths, state.code_paths, state.model, state.base_url, state.skill_sources, mcp=state.mcp,
+                      log_skills=state.log_skills)
     console.print(info_panel(rows, "当前会话", state.session))
 
 
