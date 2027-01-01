@@ -50,7 +50,7 @@ function statusOf(isLog: boolean, data: FsGlob | undefined, error: unknown, pend
 }
 
 const INPUT_ICON_BUTTON =
-  'flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40'
+  'flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
 
 export function SourcePicker({
   kind,

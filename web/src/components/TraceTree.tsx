@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { formatDuration, formatTokens, parseMcpToolName } from '../lib/format'
 import { spanMeta, type Span } from './TraceSpanDetail'
 import { SegmentThumb } from './SegmentThumb'
+import { Badge, Kbd } from './ui'
 
 export interface SpanGroup {
   span: Span
@@ -140,14 +141,14 @@ function TreeRow({ span, grid, depth, total, selected, focusable, animate, expan
               )}
             </span>
             {incomplete && (
-              <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+              <Badge tone="amber" size="xs" className="shrink-0">
                 未完成
-              </span>
+              </Badge>
             )}
             {failed && (
-              <span className="shrink-0 rounded border border-rose-500/30 bg-rose-500/10 px-1.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+              <Badge tone="red" size="xs" className="shrink-0">
                 失败
-              </span>
+              </Badge>
             )}
             {tokens != null && (
               <span className="num hidden shrink-0 text-[11px] text-muted-foreground sm:inline">{formatTokens(tokens)} tok</span>
@@ -368,7 +369,7 @@ export function TraceTree({
                     const btn = e.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-segment="${next.key}"]`)
                     btn?.focus()
                   }}
-                  className={`relative inline-flex h-7 items-center gap-1 rounded-md px-2 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40 ${
+                  className={`relative inline-flex h-7 items-center gap-1 rounded-md px-2 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${
                     filter === f.key
                       ? 'font-medium text-foreground'
                       : f.key === 'failed' && f.count
@@ -430,9 +431,9 @@ export function TraceTree({
             </li>
           ))}
           <li className="ml-auto hidden items-center gap-1 text-xs text-muted-foreground sm:flex">
-            <kbd className="rounded border border-border px-1 font-mono text-[10px]">↑↓</kbd>
+            <Kbd>↑↓</Kbd>
             切换
-            <kbd className="ml-1.5 rounded border border-border px-1 font-mono text-[10px]">←→</kbd>
+            <Kbd className="ml-1.5">←→</Kbd>
             收起/展开
           </li>
         </ul>

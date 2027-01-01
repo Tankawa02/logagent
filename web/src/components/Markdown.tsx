@@ -55,7 +55,7 @@ const REMARK_PLUGINS: Options['remarkPlugins'] = [remarkGfm]
 const TIME_PLUGINS: Options['remarkPlugins'] = [remarkGfm, remarkTimePoints]
 
 const TIME_CLASS =
-  'cursor-pointer rounded-sm text-inherit underline decoration-dotted decoration-brand-400 underline-offset-[3px] hover:bg-brand-50 hover:text-brand-700 focus-visible:outline-2 focus-visible:outline-brand-500 dark:hover:bg-brand-950/50 dark:hover:text-brand-300'
+  'cursor-pointer rounded-sm text-inherit underline decoration-dotted decoration-brand-400 underline-offset-[3px] outline-none hover:bg-brand-soft hover:text-brand-strong focus-visible:ring-2 focus-visible:ring-ring'
 
 function TimeLink({ at, onTime, children, mono }: { at: string; onTime: (at: string) => void; children: ReactNode; mono?: boolean }) {
   return (
@@ -116,7 +116,7 @@ function buildComponents(onOpen?: (target: SourceTarget) => void, onTime?: ((at:
                 open()
               }
             }}
-            className="cursor-pointer rounded bg-brand-50 px-1 py-0.5 font-mono text-[0.85em] [overflow-wrap:anywhere] text-brand-700 underline decoration-brand-300 underline-offset-2 [box-decoration-break:clone] hover:bg-brand-100 focus-visible:outline-2 focus-visible:outline-brand-500 dark:bg-brand-950/50 dark:text-brand-300 dark:hover:bg-brand-900/60"
+            className="cursor-pointer rounded bg-brand-soft px-1 py-0.5 font-mono text-[0.85em] text-brand-strong underline decoration-brand-300 underline-offset-2 outline-none [box-decoration-break:clone] [overflow-wrap:anywhere] hover:bg-brand-100 focus-visible:ring-2 focus-visible:ring-ring dark:decoration-brand-700 dark:hover:bg-brand-900/60"
             title={`在右侧查看原文：${value.trim()}`}
           >
             {shortCitation(match[1], value.trim())}

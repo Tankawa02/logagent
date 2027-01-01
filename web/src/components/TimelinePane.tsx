@@ -8,7 +8,7 @@ import type { Bucket, SourceTarget, Timeline } from '../lib/types'
 import { Select } from './Select'
 import { SegmentThumb } from './SegmentThumb'
 import { spansDays, TimelineChart, type TimelineMode } from './Timeline'
-import { Badge, Button, Empty, ErrorBox, Spinner } from './ui'
+import { Badge, Button, Empty, EmptyState, ErrorBox, Spinner } from './ui'
 
 const BUCKET_CHOICES = [60, 120, 240]
 const SPIKE_CHIPS = 8
@@ -147,14 +147,11 @@ export function TimelinePane({
         )}
         {timeline.isLoading && <Empty>正在扫描日志…（大文件首次扫描需要一点时间，之后会缓存）</Empty>}
         {data && noFiles && (
-          <div className="mx-auto flex max-w-sm flex-col items-center px-6 py-12 text-center">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-brand-soft text-brand-strong">
-              {remoteSource ? <PlugZap className="size-5" aria-hidden /> : <BarChart3 className="size-5" aria-hidden />}
-            </span>
-            <p className="mt-3 text-sm font-medium text-foreground">
-              {remoteSource ? `日志通过 ${remoteSource} 查询，暂无本地时间线` : '当前会话尚未关联日志文件'}
-            </p>
-            <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
+          <EmptyState
+            icon={remoteSource ? PlugZap : BarChart3}
+            title={remoteSource ? `日志通过 ${remoteSource} 查询，暂无本地时间线` : '当前会话尚未关联日志文件'}
+          >
+            <p>
               {remoteSource
                 ? '查询结果自动保存到本地后，这里会绘制错误时间线与尖峰分布；也可以直接添加日志文件。'
                 : '添加或上传日志文件后，这里会自动识别时间戳并绘制错误时间线。'}
@@ -165,7 +162,7 @@ export function TimelinePane({
                 调整来源
               </Button>
             )}
-          </div>
+          </EmptyState>
         )}
         {data && !noFiles && (
           <>
@@ -241,8 +238,8 @@ function TimelineInteractiveSection({
                 onMouseLeave={() => setHover(null)}
                 className={`num inline-flex h-6 items-center gap-1.5 rounded-md border px-1.5 text-[11px] transition-[background-color,box-shadow,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   selected === i
-                    ? 'border-rose-500/40 bg-rose-500/20 text-rose-800 ring-1 ring-rose-400/60 dark:bg-rose-500/25 dark:text-rose-200'
-                    : 'border-rose-500/25 bg-rose-500/8 text-rose-700 hover:bg-rose-500/15 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/20'
+                    ? 'border-red-500/40 bg-red-500/20 text-red-800 ring-1 ring-red-400/60 dark:bg-red-500/25 dark:text-red-200'
+                    : 'border-red-500/25 bg-red-500/8 text-red-700 hover:bg-red-500/15 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-500/20'
                 }`}
               >
                 {shortStamp(b.start, data.bucket_seconds, multiDay)}

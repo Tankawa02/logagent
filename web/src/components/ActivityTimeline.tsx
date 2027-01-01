@@ -217,28 +217,25 @@ const Step = memo(function Step({ tool, last, running }: { tool: ToolActivity; l
 
         <div className={`min-w-0 flex-1 ${last ? '' : 'pb-3'}`}>
           {tool.note && (
-            <p className="line-clamp-2 text-[13px] leading-5 text-zinc-700 dark:text-zinc-200" title={tool.note}>
+            <p className="line-clamp-2 text-[13px] leading-5 text-foreground/85" title={tool.note}>
               {tool.note}
             </p>
           )}
           <div className={`flex min-w-0 items-center gap-1.5 text-xs leading-5 text-muted-foreground ${tool.note ? 'mt-0.5' : ''}`}>
             {mcp ? (
               <span className="inline-flex shrink-0 items-center gap-1">
-                <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-brand-strong">MCP</span>
-                <span className="font-mono font-medium text-zinc-700 dark:text-zinc-200">
+                <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[11px] font-semibold leading-none text-brand-strong">MCP</span>
+                <span className="font-mono font-medium text-foreground/85">
                   {mcp.server}/{mcp.tool}
                 </span>
               </span>
             ) : (
-              <span className={`shrink-0 font-medium ${state === 'running' ? 'text-shimmer' : 'text-zinc-700 dark:text-zinc-200'}`}>
+              <span className={`shrink-0 font-medium ${state === 'running' ? 'text-shimmer' : 'text-foreground/85'}`}>
                 {tool.label || tool.name}
               </span>
             )}
             {tool.detail && (
-              <code
-                className="min-w-0 truncate rounded bg-zinc-100 px-1.5 font-mono text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
-                title={tool.detail}
-              >
+              <code className="min-w-0 truncate rounded bg-muted px-1.5 font-mono text-xs text-muted-foreground" title={tool.detail}>
                 {shortTarget(tool.detail)}
               </code>
             )}
@@ -251,7 +248,7 @@ const Step = memo(function Step({ tool, last, running }: { tool: ToolActivity; l
           {result && (
             <div className="grid animate-step-in grid-rows-[1fr]">
               <div className="flex min-h-0 min-w-0 items-start gap-1.5 overflow-hidden text-xs leading-5">
-                <span className="ml-1 h-3 w-2 shrink-0 rounded-bl border-b border-l border-zinc-300 dark:border-zinc-600" aria-hidden />
+                <span className="ml-1 h-3 w-2 shrink-0 rounded-bl border-b border-l border-border" aria-hidden />
                 <span
                   className={`min-w-0 truncate ${tool.failed ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'}`}
                   title={result}

@@ -10,19 +10,19 @@ export function AttachmentTray({ items, onRemove }: { items: PendingAttachment[]
       {items.map((item) => (
         <li key={item.id} className="group relative animate-pop">
           {item.kind === 'image' && item.preview ? (
-            <div className="h-16 w-16 overflow-hidden rounded-xl bg-zinc-100 ring-1 ring-inset ring-zinc-200 dark:bg-zinc-800 dark:ring-zinc-700">
-              <img src={item.preview} alt={item.name} className="h-full w-full object-cover" />
+            <div className="size-16 overflow-hidden rounded-xl bg-muted ring-1 ring-inset ring-border">
+              <img src={item.preview} alt={item.name} className="size-full object-cover" />
             </div>
           ) : (
-            <div className="flex h-16 max-w-56 items-center gap-2.5 rounded-xl bg-zinc-50 pl-2.5 pr-8 ring-1 ring-inset ring-zinc-200 dark:bg-zinc-800/60 dark:ring-zinc-700">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-700 dark:bg-brand-950/50 dark:text-brand-300">
-                <FileText className="h-4 w-4" aria-hidden />
+            <div className="flex h-16 max-w-56 items-center gap-2.5 rounded-xl bg-muted/60 pl-2.5 pr-8 ring-1 ring-inset ring-border">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand-strong">
+                <FileText className="size-4" aria-hidden />
               </span>
               <span className="min-w-0">
-                <span className="block truncate text-xs font-medium text-zinc-800 dark:text-zinc-100" title={item.name}>
+                <span className="block truncate text-xs font-medium text-foreground" title={item.name}>
                   {item.name}
                 </span>
-                <span className="block text-xs text-zinc-500 dark:text-zinc-400">{formatSize(item.size)}</span>
+                <span className="block text-xs tabular-nums text-muted-foreground">{formatSize(item.size)}</span>
               </span>
             </div>
           )}
@@ -31,9 +31,9 @@ export function AttachmentTray({ items, onRemove }: { items: PendingAttachment[]
             onClick={() => onRemove(item.id)}
             aria-label={`移除附件 ${item.name}`}
             title="移除"
-            className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-zinc-900 text-white shadow-sm ring-2 ring-white transition-opacity hover:bg-zinc-700 focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 [@media(hover:none)]:opacity-100 dark:bg-zinc-100 dark:text-zinc-900 dark:ring-zinc-900"
+            className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-foreground text-background shadow-sm ring-2 ring-card outline-none transition-opacity hover:opacity-85 focus-visible:opacity-100 focus-visible:ring-ring sm:opacity-0 sm:group-hover:opacity-100 [@media(hover:none)]:opacity-100"
           >
-            <X className="h-3 w-3" aria-hidden />
+            <X className="size-3" aria-hidden />
           </button>
         </li>
       ))}
@@ -55,7 +55,7 @@ export function AttachmentList({ items }: { items: DisplayAttachment[] }) {
               onClick={() => setExpanded(expanded === index ? null : index)}
               aria-expanded={expanded === index}
               title={expanded === index ? '收起' : '点击放大'}
-              className="block overflow-hidden rounded-xl ring-1 ring-inset ring-zinc-200 transition-shadow hover:ring-brand-300 dark:ring-zinc-700"
+              className="block overflow-hidden rounded-xl ring-1 ring-inset ring-border outline-none transition-shadow hover:ring-primary/50 focus-visible:ring-2 focus-visible:ring-ring"
             >
               <img
                 src={item.preview}
@@ -67,17 +67,17 @@ export function AttachmentList({ items }: { items: DisplayAttachment[] }) {
         ) : (
           <li
             key={`${item.name}-${index}`}
-            className="flex max-w-64 items-center gap-2 rounded-xl bg-white py-1.5 pl-2 pr-3 ring-1 ring-inset ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700"
+            className="flex max-w-64 items-center gap-2 rounded-xl bg-card py-1.5 pl-2 pr-3 ring-1 ring-inset ring-border"
           >
             {item.kind === 'image' ? (
-              <ImageIcon className="h-4 w-4 shrink-0 text-brand-600" aria-hidden />
+              <ImageIcon className="size-4 shrink-0 text-brand-strong" aria-hidden />
             ) : (
-              <FileText className="h-4 w-4 shrink-0 text-brand-600" aria-hidden />
+              <FileText className="size-4 shrink-0 text-brand-strong" aria-hidden />
             )}
-            <span className="min-w-0 truncate text-xs font-medium text-zinc-800 dark:text-zinc-100" title={item.name}>
+            <span className="min-w-0 truncate text-xs font-medium text-foreground" title={item.name}>
               {item.name}
             </span>
-            <span className="shrink-0 text-xs text-zinc-500 dark:text-zinc-400">
+            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
               {formatSize(item.size)}
               {item.truncated ? ' · 已截断' : ''}
             </span>

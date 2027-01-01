@@ -4,7 +4,7 @@ import { Check, CircleAlert, Eye, EyeOff, Lock, PlugZap } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { isUnknownModel, ModelCombobox } from '../components/ModelCombobox'
 import { McpSettingsSection } from '../components/McpSettingsSection'
-import { Badge, Button, ErrorBox, FormSkeleton, Spinner, Switch } from '../components/ui'
+import { Badge, Button, ErrorBox, FormSkeleton, inputClass, Spinner, Switch } from '../components/ui'
 import { SegmentThumb } from '../components/SegmentThumb'
 import { PageScaffold } from '../components/TopBar'
 import { api } from '../lib/api'
@@ -12,8 +12,7 @@ import { scrollBehavior } from '../lib/motion'
 import { invalidateSettings } from '../lib/query-keys'
 import type { ConnectionTestResult, SettingField, SettingKey, Settings, SettingsUpdate, SettingValue } from '../lib/types'
 
-const FIELD =
-  'h-9 w-full rounded-lg border border-input bg-background px-3 text-[13px] text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground aria-[invalid=true]:border-red-400'
+const FIELD = inputClass('md')
 
 const SECTIONS = [
   { id: 'connection', label: '模型连接' },

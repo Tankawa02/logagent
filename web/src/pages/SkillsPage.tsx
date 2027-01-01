@@ -9,7 +9,7 @@ import { SegmentThumb } from '../components/SegmentThumb'
 import { Select } from '../components/Select'
 import { SkillSetup } from '../components/SkillSetup'
 import { TopBar, TopBarTitle } from '../components/TopBar'
-import { Badge, Button, Card, CardHeader, Empty, EmptyState, ErrorBox, ListSkeleton, Spinner } from '../components/ui'
+import { Badge, Button, Card, CardHeader, Empty, EmptyState, ErrorBox, inputClass, ListSkeleton, Notice, Spinner } from '../components/ui'
 import { api } from '../lib/api'
 import { invalidateSkills } from '../lib/query-keys'
 import { MOD } from '../lib/shortcuts'
@@ -17,8 +17,7 @@ import type { SkillSource, SkillSummary } from '../lib/types'
 
 type Selection = { kind: 'skill'; source: string; name: string } | { kind: 'new' } | { kind: 'import' } | null
 
-const FIELD =
-  'w-full rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-zinc-800 dark:bg-zinc-950'
+const FIELD = inputClass('md')
 const NAME_RULE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const FRONTMATTER = /^---\s*\n[\s\S]*?\n---\s*(?:\n|$)/
 
@@ -371,27 +370,27 @@ function SkillEditor({
         </div>
 
         {(data.readonly || save.error || remove.error || data.problems.length > 0) && (
-          <div className="space-y-2 border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">
+          <div className="space-y-2 border-b border-border px-4 py-3">
             {data.readonly && (
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Link2 className="h-4 w-4 shrink-0" aria-hidden />
+                <Link2 className="size-4 shrink-0" aria-hidden />
                 这是符号链接的技能，只能查看；如需修改，请到链接目标处在本地编辑。
               </p>
             )}
             {save.error && <ErrorBox error={save.error} />}
             {remove.error && <ErrorBox error={`删除失败：${errorText(remove.error)}`} />}
             {data.problems.length > 0 && !save.error && (
-              <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <Notice tone="amber" className="flex gap-2">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
                 <div>
                   <p className="font-medium">这本手册目前不会被加载</p>
-                  <ul className="mt-0.5 list-disc pl-4 text-xs">
+                  <ul className="mt-0.5 list-disc pl-4 text-xs leading-5">
                     {data.problems.map((p) => (
                       <li key={p}>{p}</li>
                     ))}
                   </ul>
                 </div>
-              </div>
+              </Notice>
             )}
           </div>
         )}
@@ -431,9 +430,9 @@ function SkillEditor({
           </div>
         )}
 
-        <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-zinc-100 px-4 py-2 text-xs text-zinc-400 dark:border-zinc-800">
+        <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4 py-2 text-xs tabular-nums text-muted-foreground">
           <span className="flex min-w-0 items-center gap-1">
-            <FolderOpen className="h-3 w-3 shrink-0" aria-hidden />
+            <FolderOpen className="size-3 shrink-0" aria-hidden />
             <span className="truncate font-mono" title={data.path}>
               {data.path}
             </span>

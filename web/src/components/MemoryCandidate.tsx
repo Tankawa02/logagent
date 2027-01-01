@@ -7,10 +7,9 @@ import type { MemoryCandidate, MemoryItem, MemoryKind } from '../lib/types'
 import { useToast } from './Feedback'
 import { ListMotion } from './ListMotion'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './Menu'
-import { Button, ErrorBox, Spinner } from './ui'
+import { Badge, Button, ErrorBox, Spinner, textareaClass } from './ui'
 
-export const MEMORY_FIELD =
-  'w-full rounded-lg border border-input bg-background px-3 py-2 text-sm leading-6 outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40'
+export const MEMORY_FIELD = textareaClass()
 export const KIND_TONE: Record<MemoryKind, Tone> = { preference: 'blue', term: 'green', fact: 'amber' }
 
 export const KIND_SHORT: Record<MemoryKind, string> = { preference: '偏好', term: '术语', fact: '事实' }
@@ -20,19 +19,11 @@ export const KIND_HINT: Record<MemoryKind, string> = {
   fact: '项目和环境的固定信息',
 }
 
-const KIND_BADGE: Record<MemoryKind, string> = {
-  preference: 'bg-brand-soft text-brand-strong',
-  term: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
-  fact: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
-}
-
 export function KindBadge({ kind }: { kind: MemoryKind }) {
   return (
-    <span
-      className={`mt-0.5 inline-flex h-5 shrink-0 items-center self-start whitespace-nowrap rounded px-1.5 text-xs font-medium leading-none ${KIND_BADGE[kind]}`}
-    >
+    <Badge tone={KIND_TONE[kind]} size="xs" className="mt-0.5 shrink-0 self-start">
       {KIND_SHORT[kind]}
-    </span>
+    </Badge>
   )
 }
 

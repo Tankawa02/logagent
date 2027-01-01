@@ -32,7 +32,7 @@ import { useCopy } from '../lib/hooks'
 import { findTimes, useTimeJump } from '../lib/time-jump'
 import type { Evidence, EvidenceCheck, EvidenceItem, EvidenceRepair, Issue, SimilarCase, SourceTarget, TurnPayload } from '../lib/types'
 import { Markdown } from './Markdown'
-import { Badge, Collapse } from './ui'
+import { Badge, Collapse, Notice } from './ui'
 
 function itemFor(check: EvidenceCheck | null, issue: number, index: number): EvidenceItem | undefined {
   return check?.items.find((it) => it.issue === issue && it.index === index)
@@ -123,10 +123,10 @@ export const ReportView = memo(function ReportView({
       {payload.similar_cases && payload.similar_cases.length > 0 && <SimilarCases cases={payload.similar_cases} />}
 
       {!analysis && (
-        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
+        <Notice tone="amber">
           结构化数据不可用（{payload.structured_status === 'invalid' ? '附录格式不合法' : '模型没有输出附录'}），
           以下为原始回答，异常状态无法自动判定。
-        </div>
+        </Notice>
       )}
 
       {analysis && (
@@ -145,7 +145,7 @@ export const ReportView = memo(function ReportView({
             </p>
             {analysis.impact && (
               <p className={`mt-3 border-t border-primary/15 pt-3 text-sm leading-relaxed text-foreground/80 ${PROSE}`}>
-                <span className="mr-1.5 font-medium text-zinc-900 dark:text-zinc-100">影响范围</span>
+                <span className="mr-1.5 font-medium text-foreground">影响范围</span>
                 <RichText text={analysis.impact} onOpen={onOpen} />
               </p>
             )}
@@ -429,7 +429,7 @@ function renderToken(raw: string, key: string, onOpen?: (target: SourceTarget) =
             }
           }}
           title={`在时间线中定位 ${times[0].value.replace('T', ' ')}`}
-          className="mx-0.5 cursor-pointer rounded-sm font-mono text-[0.85em] text-inherit underline decoration-dotted decoration-brand-400 underline-offset-[3px] hover:bg-brand-50 hover:text-brand-700 focus-visible:outline-2 focus-visible:outline-brand-500 dark:hover:bg-brand-950/50 dark:hover:text-brand-300"
+          className="mx-0.5 cursor-pointer rounded-sm font-mono text-[0.85em] text-inherit underline decoration-dotted decoration-brand-400 underline-offset-[3px] outline-none hover:bg-brand-soft hover:text-brand-strong focus-visible:ring-2 focus-visible:ring-ring"
         >
           {trimmed}
         </span>
@@ -438,7 +438,7 @@ function renderToken(raw: string, key: string, onOpen?: (target: SourceTarget) =
     return (
       <code
         key={key}
-        className="mx-0.5 rounded bg-zinc-100 px-1 py-px font-mono text-[0.85em] text-zinc-800 [box-decoration-break:clone] [overflow-wrap:anywhere] dark:bg-zinc-800 dark:text-zinc-200"
+        className="mx-0.5 rounded bg-muted px-1 py-px font-mono text-[0.85em] text-foreground [box-decoration-break:clone] [overflow-wrap:anywhere]"
       >
         {raw}
       </code>
@@ -463,7 +463,7 @@ function renderToken(raw: string, key: string, onOpen?: (target: SourceTarget) =
             }
           }}
           title={`在右侧查看原文：${trimmed}`}
-          className="mx-0.5 cursor-pointer rounded bg-brand-soft px-1 py-px font-mono text-[0.85em] text-brand-strong underline decoration-brand-300 underline-offset-2 [box-decoration-break:clone] [overflow-wrap:anywhere] hover:bg-brand-100 focus-visible:outline-2 focus-visible:outline-brand-500 dark:decoration-brand-700 dark:hover:bg-brand-900/60"
+          className="mx-0.5 cursor-pointer rounded bg-brand-soft px-1 py-px font-mono text-[0.85em] text-brand-strong underline decoration-brand-300 underline-offset-2 outline-none [box-decoration-break:clone] [overflow-wrap:anywhere] hover:bg-brand-100 focus-visible:ring-2 focus-visible:ring-ring dark:decoration-brand-700 dark:hover:bg-brand-900/60"
         >
           {trimmed}
         </span>
@@ -484,7 +484,7 @@ function renderToken(raw: string, key: string, onOpen?: (target: SourceTarget) =
             }
           }}
           title={`在右侧查看 MCP 调用原文：${trimmed}`}
-          className="mx-0.5 cursor-pointer rounded bg-brand-soft px-1 py-px font-mono text-[0.85em] text-brand-strong underline decoration-brand-300 underline-offset-2 [box-decoration-break:clone] [overflow-wrap:anywhere] hover:bg-brand-100 focus-visible:outline-2 focus-visible:outline-brand-500 dark:decoration-brand-700 dark:hover:bg-brand-900/60"
+          className="mx-0.5 cursor-pointer rounded bg-brand-soft px-1 py-px font-mono text-[0.85em] text-brand-strong underline decoration-brand-300 underline-offset-2 outline-none [box-decoration-break:clone] [overflow-wrap:anywhere] hover:bg-brand-100 focus-visible:ring-2 focus-visible:ring-ring dark:decoration-brand-700 dark:hover:bg-brand-900/60"
         >
           {trimmed}
         </span>
@@ -596,9 +596,9 @@ function EvidenceCard({
           type="button"
           onClick={() => void copy(evidence.excerpt)}
           aria-label="复制摘录"
-          className="absolute right-1.5 top-1.5 flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[11px] text-muted-foreground opacity-0 shadow-xs ring-1 ring-inset ring-zinc-200 transition-opacity hover:text-zinc-900 focus-visible:opacity-100 group-hover/excerpt:opacity-100 dark:bg-zinc-900/90 dark:ring-zinc-700 dark:hover:text-zinc-100 [@media(hover:none)]:opacity-100"
+          className="absolute right-1.5 top-1.5 flex items-center gap-1 rounded-md bg-card/90 px-1.5 py-0.5 text-[11px] text-muted-foreground opacity-0 shadow-xs ring-1 ring-inset ring-border outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover/excerpt:opacity-100 [@media(hover:none)]:opacity-100"
         >
-          {state === 'copied' ? <Check className="h-3 w-3 animate-pop" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}
+          {state === 'copied' ? <Check className="size-3 animate-pop" aria-hidden /> : <Copy className="size-3" aria-hidden />}
           {state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : '复制'}
         </button>
       </div>
@@ -614,7 +614,7 @@ function RepairNote({ repair }: { repair: EvidenceRepair }) {
   if (repair.dropped) parts.push(`移除无法对应原文的证据 ${repair.dropped} 条`)
   if (parts.length === 0) return null
   return (
-    <p className="rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+    <p className="rounded-xl border border-border bg-muted/50 px-3.5 py-2 text-xs leading-5 text-muted-foreground">
       证据已自动修正：{parts.join('，')}。下方核对结果是修正后的状态。
     </p>
   )
@@ -622,8 +622,8 @@ function RepairNote({ repair }: { repair: EvidenceRepair }) {
 
 function SimilarCases({ cases }: { cases: SimilarCase[] }) {
   return (
-    <details className="rounded-md border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800">
-      <summary className="cursor-pointer text-xs font-medium text-zinc-600 dark:text-zinc-400">
+    <details className="rounded-xl border border-border bg-card/60 px-3.5 py-2 text-sm">
+      <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground">
         参考了 {cases.length} 个历史相似案例
       </summary>
       <ul className="mt-2 space-y-2">
@@ -634,7 +634,7 @@ function SimilarCases({ cases }: { cases: SimilarCase[] }) {
                 to="/sessions/$name"
                 params={{ name: c.session }}
                 search={{ turn: c.turn, panel: 'report' }}
-                className="font-medium text-zinc-900 underline-offset-2 hover:underline dark:text-zinc-100"
+                className="font-medium text-foreground underline-offset-2 hover:underline"
               >
                 {c.title || c.session}
               </Link>
@@ -642,7 +642,7 @@ function SimilarCases({ cases }: { cases: SimilarCase[] }) {
               {c.correction && <Badge tone="amber">有纠正</Badge>}
               <span className="text-xs text-muted-foreground">{c.matched.slice(0, 2).join(' · ')}</span>
             </div>
-            <p className={`text-xs text-zinc-600 dark:text-zinc-400 ${PROSE}`}>{c.correction ? `纠正：${c.correction}` : c.conclusion}</p>
+            <p className={`text-xs leading-5 text-muted-foreground ${PROSE}`}>{c.correction ? `纠正：${c.correction}` : c.conclusion}</p>
           </li>
         ))}
       </ul>
@@ -653,8 +653,8 @@ function SimilarCases({ cases }: { cases: SimilarCase[] }) {
 function Section({ title, icon: Icon, children }: { title: string; icon?: LucideIcon; children: ReactNode }) {
   return (
     <section className="space-y-2.5">
-      <h4 className="flex items-center gap-1.5 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-        {Icon && <Icon className="h-4 w-4 text-zinc-400" aria-hidden />}
+      <h4 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+        {Icon && <Icon className="size-4 text-muted-foreground" aria-hidden />}
         {title}
       </h4>
       {children}

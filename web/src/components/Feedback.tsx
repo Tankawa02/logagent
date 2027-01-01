@@ -153,16 +153,16 @@ function ConfirmDialog({ options, onSettle }: { options: ConfirmOptions; onSettl
         tabIndex={-1}
         onKeyDown={onKeyDown}
         onMouseDown={(e) => e.stopPropagation()}
-        className="w-full max-w-sm animate-dialog-in rounded-xl border border-border bg-card p-5 text-card-foreground shadow-xl motion-reduce:animate-none"
+        className="w-full max-w-sm animate-dialog-in rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-xl outline-none motion-reduce:animate-none"
       >
         <div className="flex gap-3">
           {danger && (
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-400">
-              <AlertTriangle className="h-4 w-4" aria-hidden />
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400">
+              <AlertTriangle className="size-4" aria-hidden />
             </span>
           )}
           <div className="min-w-0 space-y-1.5">
-            <h2 id="confirm-title" className="text-sm font-semibold text-foreground">
+            <h2 id="confirm-title" className="font-heading text-base font-semibold text-foreground">
               {title}
             </h2>
             {description && (
@@ -197,7 +197,7 @@ const TOAST_CARD =
 
 function ToastIcon({ tone }: { tone: ToastTone }) {
   const { icon: Icon, className } = TOAST_STYLE[tone]
-  return <Icon className={`h-4 w-4 shrink-0 ${className}`} aria-hidden />
+  return <Icon className={`size-4 shrink-0 ${className}`} aria-hidden />
 }
 
 function ToastActionButton({ label, onClick }: ToastAction) {
@@ -274,7 +274,7 @@ function Toast({ item, onDismiss }: { item: ToastItem; onDismiss: (id: number) =
         aria-label="关闭提示"
         className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <X className="h-3.5 w-3.5" aria-hidden />
+        <X className="size-3.5" aria-hidden />
       </button>
     </div>
   )

@@ -158,7 +158,7 @@ export function TimelineChart({
               <Bars buckets={buckets} mode={mode} max={max} slot={slot} />
               {mode === 'errors' && data.threshold > 0 && (
                 <span
-                  className="absolute inset-x-0 border-t border-dashed border-rose-500/40"
+                  className="absolute inset-x-0 border-t border-dashed border-red-500/40"
                   style={{ bottom: `${(data.threshold / max) * 100}%` }}
                 />
               )}
@@ -250,7 +250,7 @@ function Readout({ data, bucket, mode, spanDays }: { data: TimelineData; bucket?
           <span className={`num truncate transition-colors ${bucket ? 'text-foreground' : 'text-muted-foreground'}`}>{range}</span>
           {bucket?.spike && <StatusDot tone="red" />}
         </span>
-        <Count swatch="bg-rose-500" label="ERROR" value={counts.error} active={!!bucket} />
+        <Count swatch="bg-red-500" label="ERROR" value={counts.error} active={!!bucket} />
         <Count swatch="bg-amber-500" label="WARN" value={counts.warn} active={!!bucket} />
         {mode === 'all' ? (
           <Count
@@ -263,7 +263,7 @@ function Readout({ data, bucket, mode, spanDays }: { data: TimelineData; bucket?
         ) : (
           data.threshold > 0 && (
             <Count
-              swatch="h-0 rounded-none border-t border-dashed border-rose-500/70"
+              swatch="h-0 rounded-none border-t border-dashed border-red-500/70"
               label="阈值"
               value={Math.ceil(data.threshold)}
               active={false}

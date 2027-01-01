@@ -36,36 +36,36 @@ export function FinishingStatus({ phase }: { phase: FinishPhase }) {
   const seconds = useElapsed(phase)
 
   return (
-    <div className="animate-menu-in rounded-2xl border border-brand-200/70 bg-brand-50/60 px-4 py-3 dark:border-brand-900/60 dark:bg-brand-950/30">
-      <div className="flex items-center gap-2.5">
+    <div className="animate-menu-in rounded-2xl border border-primary/25 bg-brand-soft/50 px-4 py-3">
+      <div className="flex items-center gap-2.5 text-brand-strong">
         <Spinner />
-        <p className="min-w-0 flex-1 text-sm font-medium text-zinc-900 dark:text-zinc-100">
+        <p className="min-w-0 flex-1 text-sm font-medium text-foreground">
           <span role="status" aria-live="polite">
             还没结束 · 正在{step.label}
           </span>
-          <span aria-hidden className="ml-1.5 font-normal tabular-nums text-zinc-500 dark:text-zinc-400">
+          <span aria-hidden className="ml-1.5 font-normal tabular-nums text-muted-foreground">
             {seconds} 秒
           </span>
         </p>
       </div>
-      <p className="mt-1 pl-[26px] text-xs text-zinc-600 dark:text-zinc-400">{step.hint}</p>
+      <p className="mt-1 pl-[26px] text-xs leading-5 text-muted-foreground">{step.hint}</p>
       <ol aria-label="收尾步骤" className="mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-1 pl-[26px] text-xs">
         {steps.map((s, i) => {
           const done = i < current
           const active = i === current
           return (
             <li key={s.phase} className="flex items-center gap-1.5">
-              {i > 0 && <span className="h-px w-4 bg-zinc-300 dark:bg-zinc-700" aria-hidden />}
+              {i > 0 && <span className="h-px w-4 bg-border" aria-hidden />}
               <span
                 className={`flex items-center gap-1 rounded-full px-2 py-0.5 ${
                   active
-                    ? 'bg-white font-medium text-brand-700 ring-1 ring-inset ring-brand-200 dark:bg-zinc-900 dark:text-brand-300 dark:ring-brand-800'
+                    ? 'bg-card font-medium text-brand-strong ring-1 ring-inset ring-primary/25'
                     : done
-                      ? 'text-zinc-600 dark:text-zinc-300'
-                      : 'text-zinc-400 dark:text-zinc-500'
+                      ? 'text-foreground/80'
+                      : 'text-muted-foreground/70'
                 }`}
               >
-                {done && <Check className="h-3 w-3 text-emerald-600" aria-hidden />}
+                {done && <Check className="size-3 text-emerald-600 dark:text-emerald-400" aria-hidden />}
                 {s.label}
                 <span className="sr-only">{done ? '（已完成）' : active ? '（进行中）' : '（未开始）'}</span>
               </span>

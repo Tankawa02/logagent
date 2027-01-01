@@ -9,10 +9,9 @@ import { hasEmbeddedCredentials, refLabel } from '../lib/repositories'
 import { isComposingEvent } from '../lib/shortcuts'
 import type { RepositorySnapshot } from '../lib/types'
 import { useConfirm, useToast } from './Feedback'
-import { Button, Collapse, EmptyState, ErrorBox, Spinner } from './ui'
+import { Button, Collapse, EmptyState, ErrorBox, inputClass, Spinner } from './ui'
 
-const FIELD =
-  'h-9 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40'
+const FIELD = inputClass('md', 'min-w-0 flex-1')
 
 function enter(event: KeyboardEvent<HTMLInputElement>, submit: () => void) {
   if (event.key !== 'Enter' || isComposingEvent(event)) return

@@ -271,7 +271,7 @@ function Highlighted({ text, needle }: { text: string; needle: string }) {
   while (at !== -1) {
     if (at > from) parts.push(text.slice(from, at))
     parts.push(
-      <mark key={at} className="rounded-sm bg-yellow-300/80 text-inherit dark:bg-yellow-500/40">
+      <mark key={at} className="rounded-sm bg-highlight text-inherit">
         {text.slice(at, at + q.length)}
       </mark>,
     )
@@ -400,9 +400,9 @@ function McpSourceView({
               aria-pressed={search.finding}
               aria-label="在原文中查找"
               title="在 MCP 返回原文中查找"
-              className={`rounded-lg p-1.5 transition-colors ${search.finding ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50' : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'}`}
+              className={`inline-flex size-8 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${search.finding ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}
             >
-              <Search className="h-3.5 w-3.5" aria-hidden />
+              <Search className="size-3.5" aria-hidden />
             </button>
             <button
               type="button"
@@ -410,9 +410,9 @@ function McpSourceView({
               aria-pressed={wrap}
               aria-label="自动换行"
               title={wrap ? '自动换行：开' : '自动换行：关'}
-              className={`rounded-lg p-1.5 transition-colors ${wrap ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50' : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'}`}
+              className={`inline-flex size-8 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${wrap ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}
             >
-              <WrapText className="h-3.5 w-3.5" aria-hidden />
+              <WrapText className="size-3.5" aria-hidden />
             </button>
           </>
         )}

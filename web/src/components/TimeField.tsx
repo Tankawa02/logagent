@@ -3,9 +3,9 @@ import type { ReactNode } from 'react'
 import type { BoundCheck } from '../lib/time-input'
 
 export const FIELD =
-  'w-full rounded-lg border bg-card px-3 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:ring-4'
-export const FIELD_OK = 'border-border focus:border-ring focus:ring-ring/20'
-export const FIELD_BAD = 'border-red-300 focus:border-red-400 focus:ring-red-500/10 dark:border-red-800'
+  'h-9 w-full rounded-lg border bg-background px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:ring-[3px]'
+export const FIELD_OK = 'border-input focus-visible:border-ring focus-visible:ring-ring/30'
+export const FIELD_BAD = 'border-red-400 focus-visible:border-red-500 focus-visible:ring-red-500/20 dark:border-red-700'
 
 export function TimeField({
   id,
@@ -48,7 +48,7 @@ export function TimeField({
           id={noteId}
           className={`flex items-start gap-1 text-xs ${bad ? 'text-red-700 dark:text-red-300' : 'text-emerald-700 dark:text-emerald-400'}`}
         >
-          {!bad && <Check className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />}
+          {!bad && <Check className="mt-0.5 size-3 shrink-0" aria-hidden />}
           {check.ok ? check.text : check.error}
         </p>
       ) : (
@@ -136,13 +136,17 @@ export function TimePresets({
             const [since, until] = preset.range(timezone)
             onPick(since, until)
           }}
-          className="rounded-full border border-border bg-card px-2.5 py-0.5 text-xs text-muted-foreground transition-colors hover:border-brand-300 hover:text-brand-700 dark:hover:text-brand-300"
+          className="rounded-full border border-border bg-card px-2.5 py-0.5 text-xs text-muted-foreground outline-none transition-colors hover:border-primary/40 hover:text-brand-strong focus-visible:ring-2 focus-visible:ring-ring"
         >
           {preset.label}
         </button>
       ))}
       {active && onClear && (
-        <button type="button" onClick={onClear} className="rounded-full px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground">
+        <button
+          type="button"
+          onClick={onClear}
+          className="rounded-full px-2 py-0.5 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        >
           清除范围
         </button>
       )}

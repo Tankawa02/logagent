@@ -36,7 +36,7 @@ import { SegmentThumb } from './SegmentThumb'
 import { openShortcuts } from './ShortcutsDialog'
 import { StatusDot } from './StatusDot'
 import { ThemeCycleButton } from './ThemeToggle'
-import { buttonClass, ErrorBox, Skeleton } from './ui'
+import { buttonClass, ErrorBox, Kbd, Skeleton } from './ui'
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -346,9 +346,9 @@ export function Sidebar({
         >
           <Search className="size-4" aria-hidden />
           搜索或跳转
-          <kbd className="ml-auto rounded border border-border bg-muted px-1.5 font-mono text-[11px]" aria-hidden>
+          <Kbd className="ml-auto" aria-hidden>
             {MOD}K
-          </kbd>
+          </Kbd>
         </button>
       </div>
 
@@ -380,7 +380,7 @@ export function Sidebar({
               type="button"
               onClick={() => void sessions.refetch()}
               disabled={sessions.isFetching}
-              className="px-1 text-xs text-brand-strong hover:underline disabled:opacity-60"
+              className="px-1 text-xs text-brand-strong hover:underline disabled:opacity-50"
             >
               {sessions.isFetching ? '重试中…' : '重试'}
             </button>

@@ -26,7 +26,7 @@ import { toggleResolvedTheme, useResolvedDark } from '../lib/theme'
 import type { SessionSummary } from '../lib/types'
 import { openShortcuts } from './ShortcutsDialog'
 import { StatusDot } from './StatusDot'
-import { ErrorBox, Spinner } from './ui'
+import { ErrorBox, Kbd, Spinner } from './ui'
 
 const OPEN_EVENT = 'log-agent:palette'
 
@@ -120,7 +120,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         group: '操作',
         label: '新建分析',
         keywords: 'new analysis',
-        hint: <kbd className="num">{MOD} Shift O</kbd>,
+        hint: <Kbd>{MOD} Shift O</Kbd>,
         icon: <Plus className="size-4" aria-hidden />,
         run: go(() => void navigate({ to: '/' })),
       },
@@ -137,7 +137,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         group: '操作',
         label: '键盘快捷键',
         keywords: 'keyboard shortcuts help 帮助',
-        hint: <kbd className="num">?</kbd>,
+        hint: <Kbd>?</Kbd>,
         icon: <Keyboard className="size-4" aria-hidden />,
         run: go(openShortcuts),
       },
@@ -178,7 +178,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex animate-backdrop-in items-start justify-center bg-black/40 p-3 pt-[12vh] backdrop-blur-[3px] motion-reduce:animate-none"
+      className="fixed inset-0 z-50 flex animate-backdrop-in items-start justify-center bg-black/40 p-3 pt-[12vh] backdrop-blur-[2px] motion-reduce:animate-none"
       onMouseDown={onClose}
     >
       <div
@@ -210,7 +210,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             spellCheck={false}
             className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
           />
-          <kbd className="rounded border border-border bg-muted px-1.5 font-mono text-[11px] text-muted-foreground">Esc</kbd>
+          <Kbd>Esc</Kbd>
         </div>
 
         <div ref={list} id="palette-list" role="listbox" aria-label="结果" className="min-h-0 flex-1 overflow-y-auto p-2">

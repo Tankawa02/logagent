@@ -134,10 +134,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <ShellContext.Provider value={shell}>
       <div className="flex h-dvh w-full overflow-hidden bg-sidebar">
-        <aside
-          className={`hidden shrink-0 overflow-hidden md:block ${collapsed ? 'w-16' : 'w-64'}`}
-          aria-label="侧边栏"
-        >
+        <aside className={`hidden shrink-0 overflow-hidden md:block ${collapsed ? 'w-16' : 'w-64'}`} aria-label="侧边栏">
           {/* 里层宽度固定，直接到位并用淡入过渡，主区同步用合成层滑移补间 */}
           <div key={collapsed ? 'rail' : 'full'} className={`h-full ${collapsed ? 'w-16' : 'w-64'} ${toggled ? 'animate-fade-in' : ''}`}>
             {collapsed ? <SidebarRail onExpand={() => toggleCollapsed(false)} /> : <Sidebar onCollapse={() => toggleCollapsed(true)} />}

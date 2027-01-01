@@ -19,7 +19,7 @@ import { SourcePicker, type SourceValidity } from '../components/SourcePicker'
 import { StatusDot } from '../components/StatusDot'
 import { browserTimezone, FIELD, FIELD_OK, TimeField, TimePresets } from '../components/TimeField'
 import { TopBar, TopBarTitle } from '../components/TopBar'
-import { buttonClass, Collapse, ErrorBox, Spinner } from '../components/ui'
+import { buttonClass, Collapse, ErrorBox, Notice, Spinner } from '../components/ui'
 import { api } from '../lib/api'
 import { clearDraft, EMPTY_DRAFT, readDraft, writeDraft } from '../lib/draft'
 import { sessionLogSkills, sessionMcpServers } from '../lib/format'
@@ -269,16 +269,13 @@ export function NewSession({ from }: { from?: string }) {
           </div>
 
           {meta.data && !canChat && (
-            <div
-              role="status"
-              className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
-            >
-              <span>还不能提问：没有配置 API Key（或服务以 --read-only 启动）。</span>
+            <Notice tone="amber" className="mt-6 flex flex-wrap items-center justify-between gap-3">
+              <span role="status">还不能提问：没有配置 API Key（或服务以 --read-only 启动）。</span>
               <Link to="/settings" className={buttonClass('secondary', 'xs', 'border-amber-200 dark:border-amber-500/30')}>
                 去设置
                 <ArrowRight className="size-3.5" aria-hidden />
               </Link>
-            </div>
+            </Notice>
           )}
 
           {from && source.isLoading && (
@@ -424,7 +421,10 @@ export function NewSession({ from }: { from?: string }) {
                 <span className="max-w-40 truncate">{model || defaultModel || '模型与时间范围'}</span>
                 {extras.length > 0 && <span className="hidden min-w-0 truncate sm:inline">· {extras.join(' · ')}</span>}
                 {timeInvalid ? <span className="shrink-0">· 时间有误</span> : modelUnknown && <span className="shrink-0">· 模型无效</span>}
-                <ChevronDown className={`size-3.5 shrink-0 transition-transform duration-200 ${advanced ? 'rotate-180' : ''}`} aria-hidden />
+                <ChevronDown
+                  className={`size-3.5 shrink-0 transition-transform duration-200 ${advanced ? 'rotate-180' : ''}`}
+                  aria-hidden
+                />
               </button>
 
               <div className="ml-auto flex min-w-0 items-center gap-3">

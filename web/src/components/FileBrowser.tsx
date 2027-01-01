@@ -8,7 +8,7 @@ import { useModal } from '../lib/hooks'
 import type { FsEntry, Place } from '../lib/types'
 import { usePresenceProps } from './Presence'
 import { SegmentThumb } from './SegmentThumb'
-import { Button, ErrorBox, Spinner } from './ui'
+import { Button, ErrorBox, inputClass, Spinner } from './ui'
 
 const PLACE_ICON: Record<Place['kind'], typeof Home> = {
   home: Home,
@@ -194,10 +194,7 @@ export function FileBrowser({
         </header>
 
         <div className="flex min-h-0 flex-1">
-          <nav
-            aria-label="快捷位置"
-            className="hidden w-48 shrink-0 space-y-0.5 overflow-auto border-r border-zinc-200 p-2 sm:block dark:border-zinc-800"
-          >
+          <nav aria-label="快捷位置" className="hidden w-48 shrink-0 space-y-0.5 overflow-auto border-r border-border p-2 sm:block">
             {places.data?.map((place, i) => {
               const Icon = PLACE_ICON[place.kind] ?? Folder
               const active = listing.data?.path === place.path
@@ -207,13 +204,11 @@ export function FileBrowser({
                   type="button"
                   onClick={() => open(place.path)}
                   title={place.path}
-                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm ${
-                    active
-                      ? 'bg-zinc-100 font-medium dark:bg-zinc-800'
-                      : 'text-zinc-600 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800/60'
+                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                    active ? 'bg-accent font-medium text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
                   }`}
                 >
-                  <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                   <span className="max-w-full shrink-0 truncate">{place.label}</span>
                   {placeParents[i] && <span className="min-w-0 truncate text-xs text-muted-foreground">{placeParents[i]}</span>}
                 </button>
@@ -222,14 +217,15 @@ export function FileBrowser({
           </nav>
 
           <div className="flex min-w-0 flex-1 flex-col">
-            <form onSubmit={onGo} className="flex items-center gap-2 border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
+            <form onSubmit={onGo} className="flex items-center gap-2 border-b border-border px-3 py-2">
               <Button
                 variant="ghost"
+                size="icon-sm"
                 onClick={() => listing.data?.parent && open(listing.data.parent)}
                 disabled={!listing.data?.parent}
                 aria-label="上一级"
               >
-                <ArrowUp className="h-4 w-4" />
+                <ArrowUp className="size-4" />
               </Button>
               <label className="sr-only" htmlFor="fs-path">
                 路径
@@ -239,7 +235,7 @@ export function FileBrowser({
                 value={typed}
                 onChange={(e) => setTyped(e.target.value)}
                 spellCheck={false}
-                className="min-w-0 flex-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 font-mono text-xs outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-zinc-700 dark:bg-zinc-950"
+                className={inputClass('sm', 'min-w-0 flex-1 font-mono text-xs')}
               />
               <Button type="submit" disabled={expand.isPending}>
                 {expand.isPending ? <Spinner /> : mode === 'file' && GLOB_CHARS.test(typed) ? '匹配' : '前往'}
@@ -258,11 +254,11 @@ export function FileBrowser({
                     <button
                       type="button"
                       onClick={() => open(c.path)}
-                      className="rounded px-1 py-0.5 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                      className="rounded px-1 py-0.5 outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {c.label}
                     </button>
-                    {i < list.length - 1 && <ChevronRight className="h-3 w-3" aria-hidden />}
+                    {i < list.length - 1 && <ChevronRight className="size-3" aria-hidden />}
                   </span>
                 ))}
               </div>
@@ -271,7 +267,7 @@ export function FileBrowser({
             <div className="flex items-center gap-2 px-3 pb-2">
               <div className="relative min-w-0 flex-1">
                 <Search
-                  className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+                  className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
                   aria-hidden
                 />
                 <input
@@ -279,7 +275,7 @@ export function FileBrowser({
                   onChange={(e) => setFilter(e.target.value)}
                   placeholder="在当前目录里筛选"
                   aria-label="筛选"
-                  className="w-full rounded-md border border-zinc-200 bg-zinc-50 py-1 pl-7 pr-2 text-xs outline-none focus:border-brand-500 dark:border-zinc-800 dark:bg-zinc-950"
+                  className={inputClass('sm', 'h-7 pl-8 pr-2 text-xs')}
                 />
               </div>
               <div role="group" aria-label="排序" className="relative flex shrink-0 rounded-md bg-muted p-0.5 text-xs">
@@ -320,7 +316,7 @@ export function FileBrowser({
               )}
             </div>
 
-            <div className="min-h-0 flex-1 overflow-auto border-t border-zinc-100 dark:border-zinc-800">
+            <div className="min-h-0 flex-1 overflow-auto border-t border-border">
               {listing.error && (
                 <div className="p-3">
                   <ErrorBox error={listing.error} />
@@ -352,8 +348,8 @@ export function FileBrowser({
                         onClick={() => (isDir ? open(entry.path) : togglePick(entry))}
                         onDoubleClick={() => !isDir && onConfirm([...new Set([...picked, entry.path])])}
                         aria-pressed={isDir ? undefined : selected}
-                        className={`flex w-full items-center gap-3 px-3 py-1.5 text-left text-sm ${
-                          selected ? 'bg-brand-50 dark:bg-brand-950/40' : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
+                        className={`flex w-full items-center gap-3 px-3 py-1.5 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                          selected ? 'bg-brand-soft/70' : 'hover:bg-accent/50'
                         }`}
                       >
                         {!isDir && (
@@ -367,10 +363,10 @@ export function FileBrowser({
                           </span>
                         )}
                         {isDir ? (
-                          <Folder className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden />
+                          <Folder className="size-4 shrink-0 text-brand-strong" aria-hidden />
                         ) : (
                           <FileText
-                            className={`h-4 w-4 shrink-0 ${LOG_HINT.test(entry.name) ? 'text-zinc-600 dark:text-zinc-300' : 'text-muted-foreground'}`}
+                            className={`size-4 shrink-0 ${LOG_HINT.test(entry.name) ? 'text-foreground/80' : 'text-muted-foreground'}`}
                             aria-hidden
                           />
                         )}

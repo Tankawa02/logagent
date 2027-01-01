@@ -560,7 +560,11 @@ export const ChatPanel = memo(function ChatPanel({
             })}
             <Collapse open={Boolean(retrying && !isLoading && lastQuestion)} lazy>
               {lastQuestion && (
-                <RetryForm question={lastQuestion} onCancel={() => setRetrying(false)} onRetry={(extra) => submit(lastQuestion, { extra })} />
+                <RetryForm
+                  question={lastQuestion}
+                  onCancel={() => setRetrying(false)}
+                  onRetry={(extra) => submit(lastQuestion, { extra })}
+                />
               )}
             </Collapse>
             {isLoading && phase && !stopping && (
@@ -572,14 +576,10 @@ export const ChatPanel = memo(function ChatPanel({
               <div className="mt-6 space-y-2">
                 <ErrorBox error={serverError ?? error} />
                 {!isLoading && lastQuestion && (
-                  <button
-                    type="button"
-                    onClick={() => submit(lastQuestion)}
-                    className="flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 shadow-xs transition-colors hover:border-brand-300 hover:text-brand-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:text-brand-300"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+                  <Button variant="secondary" size="sm" className="rounded-full text-xs" onClick={() => submit(lastQuestion)}>
+                    <RotateCcw className="size-3.5" aria-hidden />
                     重新提问
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
@@ -615,7 +615,10 @@ export const ChatPanel = memo(function ChatPanel({
                         title="直接提问"
                         className="group shrink-0 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-primary hover:text-primary-foreground group-hover/ask:text-brand-strong"
                       >
-                        <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5 motion-reduce:group-hover:translate-x-0" aria-hidden />
+                        <ArrowRight
+                          className="size-4 transition-transform group-hover:translate-x-0.5 motion-reduce:group-hover:translate-x-0"
+                          aria-hidden
+                        />
                       </button>
                     </li>
                   ))}
@@ -940,10 +943,7 @@ const ChatComposer = forwardRef<
   }
 
   return (
-    <div
-      style={{ paddingRight: gutter }}
-      className="bg-gradient-to-t from-paper via-paper to-transparent pb-4 pt-2 dark:from-paper-dark dark:via-paper-dark"
-    >
+    <div style={{ paddingRight: gutter }} className="bg-gradient-to-t from-background via-background to-transparent pb-4 pt-2">
       <div className="mx-auto max-w-3xl space-y-2 px-4 sm:px-6">
         {queued !== null && (
           <div
@@ -1070,9 +1070,9 @@ const ChatComposer = forwardRef<
                     ? `一次最多附 ${MAX_ATTACHMENTS} 个文件`
                     : '添加图片、文本附件，或上传 .zip / .tar.gz / .gz 及大日志文件（也可直接粘贴或拖进来）'
                 }
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-40 disabled:hover:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:hover:bg-transparent"
               >
-                {readingFiles > 0 ? <Spinner /> : <Paperclip className="h-4 w-4" aria-hidden />}
+                {readingFiles > 0 ? <Spinner /> : <Paperclip className="size-4" aria-hidden />}
               </button>
               {memory && <MemoryStatus memory={memory} />}
             </div>

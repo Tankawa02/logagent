@@ -9,10 +9,9 @@ import type { McpConfigResponse, McpServer, McpServerPayload, McpTestResult, Mcp
 import { useConfirm, useToast } from './Feedback'
 import { Presence, usePresenceProps } from './Presence'
 import { SegmentThumb } from './SegmentThumb'
-import { Badge, Button, Collapse, ErrorBox, Spinner, Switch } from './ui'
+import { Badge, Button, Collapse, ErrorBox, inputClass, Spinner, Switch } from './ui'
 
-const FIELD =
-  'h-9 w-full rounded-lg border border-input bg-background px-3 text-[13px] text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground'
+const FIELD = inputClass('md')
 
 const TRANSPORT_LABELS: Record<McpTransport, string> = {
   stdio: 'stdio',
@@ -429,9 +428,9 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
         <h3 className="text-[13px] font-medium text-foreground">MCP 密钥（credentials.toml）</h3>
       </div>
       <p className="mt-1 text-xs leading-5 text-muted-foreground">
-        单独保存在 <code className="font-mono [overflow-wrap:anywhere]">{data.credentials_path}</code>（权限 0600），从不回传原文。在服务配置的{' '}
-        <code className="font-mono">env</code> / <code className="font-mono">headers</code> / <code className="font-mono">url</code> 中用{' '}
-        <code className="font-mono">{'${变量名}'}</code> 引用；同名环境变量优先。
+        单独保存在 <code className="font-mono [overflow-wrap:anywhere]">{data.credentials_path}</code>（权限
+        0600），从不回传原文。在服务配置的 <code className="font-mono">env</code> / <code className="font-mono">headers</code> /{' '}
+        <code className="font-mono">url</code> 中用 <code className="font-mono">{'${变量名}'}</code> 引用；同名环境变量优先。
       </p>
 
       {data.secrets.length > 0 && (
@@ -1012,14 +1011,14 @@ function KvEditor({
                 aria-label={`${label}键名`}
                 onChange={(e) => onChange(rows.map((r) => (r.id === row.id ? { ...r, key: e.target.value } : r)))}
                 placeholder="键名"
-                className={`${FIELD} h-8 font-mono text-xs`}
+                className={inputClass('sm', 'font-mono text-xs')}
               />
               <input
                 value={row.value}
                 aria-label={`${label}值`}
                 onChange={(e) => onChange(rows.map((r) => (r.id === row.id ? { ...r, value: e.target.value, masked: undefined } : r)))}
                 placeholder={row.masked ? `已保存（${row.masked}），留空保留原值` : '值或 ${VAR_NAME}'}
-                className={`${FIELD} h-8 font-mono text-xs`}
+                className={inputClass('sm', 'font-mono text-xs')}
               />
               <button
                 type="button"

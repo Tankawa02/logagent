@@ -311,7 +311,7 @@ export function Workspace({
                   ? { width: `clamp(${PANEL_MIN}px, ${panelWidth}px, calc(100% - ${CHAT_MIN}px))` }
                   : undefined
               }
-              className={`fixed inset-0 z-30 flex flex-col bg-background lg:shrink-0 lg:border-l lg:border-border ${
+              className={`fixed inset-0 z-30 flex flex-col bg-background outline-none lg:shrink-0 lg:border-l lg:border-border ${
                 closing
                   ? 'animate-panel-out lg:absolute lg:left-auto lg:z-10'
                   : `${slidesIn.current ? 'animate-panel-in' : ''} lg:relative lg:inset-auto lg:z-auto`
@@ -436,7 +436,7 @@ export function Workspace({
 }
 
 const NAV_BUTTON =
-  'flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground disabled:pointer-events-none disabled:opacity-40'
+  'flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-card hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50'
 
 /** 原文面板顶部：回到报告，或在本轮证据之间逐条翻看（[ / ] 快捷键） */
 function EvidenceNav({
@@ -1151,11 +1151,16 @@ function ReportPane({
     <div>
       {info.turn_list.length > 1 && (
         <div className="border-b border-border">
-          <div role="group" aria-label="切换轮次" className="flex gap-1 overflow-x-auto px-4 py-2.5">
+          <div role="group" aria-label="切换轮次" className="relative flex gap-1 overflow-x-auto px-4 py-2.5">
+            <SegmentThumb
+              active={turnNumber != null ? String(turnNumber) : undefined}
+              className="rounded-full bg-brand-soft shadow-none ring-1 ring-inset ring-primary/25"
+            />
             {ordered.map((t) => (
               <button
                 key={t.turn}
                 type="button"
+                data-segment={String(t.turn)}
                 onClick={() => onPick(t.turn)}
                 aria-pressed={t.turn === turnNumber}
                 title={[
@@ -1166,13 +1171,11 @@ function ReportPane({
                 ]
                   .filter(Boolean)
                   .join('\n')}
-                className={`flex h-7 max-w-56 shrink-0 items-center gap-1.5 rounded-full px-3 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                  t.turn === turnNumber
-                    ? 'bg-brand-soft font-medium text-brand-strong ring-1 ring-inset ring-primary/25'
-                    : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+                className={`relative flex h-7 max-w-56 shrink-0 items-center gap-1.5 rounded-full px-3 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  t.turn === turnNumber ? 'font-medium text-brand-strong' : 'text-muted-foreground hover:bg-accent hover:text-foreground'
                 }`}
               >
-                <span className="shrink-0">第 {t.turn} 轮</span>
+                <span className="shrink-0 tabular-nums">第 {t.turn} 轮</span>
                 {t.assessment && (
                   <span
                     className={`size-1.5 shrink-0 rounded-full ${TURN_DOT[ASSESSMENT[t.assessment].tone]}`}

@@ -293,10 +293,7 @@ function ToolOutput({ call }: { call: ToolCall }) {
         </p>
       </Section>
       {hasRaw ? (
-        <Section
-          title="返回给模型的原文"
-          aside={<span className="tabular-nums">{(call.output_chars ?? 0).toLocaleString()} 字</span>}
-        >
+        <Section title="返回给模型的原文" aside={<span className="tabular-nums">{(call.output_chars ?? 0).toLocaleString()} 字</span>}>
           <TextBlock text={call.output ?? ''} chars={call.output_chars ?? undefined} tone={call.failed ? 'error' : 'normal'} />
         </Section>
       ) : (

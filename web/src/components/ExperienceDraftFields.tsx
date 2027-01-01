@@ -1,4 +1,4 @@
-import { MEMORY_FIELD } from './MemoryCandidate'
+import { inputClass, textareaClass } from './ui'
 
 export type ExperienceDraft = { title: string; trigger: string; strategy: string }
 
@@ -25,7 +25,7 @@ export function ExperienceDraftFields({
           onChange={(e) => onChange({ ...draft, title: e.target.value })}
           maxLength={60}
           placeholder="一句话说清做法，如：502 激增先查连接池"
-          className={`${MEMORY_FIELD} h-9 py-0`}
+          className={inputClass('md')}
         />
       </div>
       <div>
@@ -38,7 +38,7 @@ export function ExperienceDraftFields({
           onChange={(e) => onChange({ ...draft, trigger: e.target.value })}
           maxLength={200}
           placeholder="如：Nginx 502/504 突增；对任何排查都适用时写“通用”"
-          className={`${MEMORY_FIELD} h-9 py-0`}
+          className={inputClass('md')}
         />
       </div>
       <div>
@@ -52,7 +52,7 @@ export function ExperienceDraftFields({
           rows={3}
           maxLength={400}
           placeholder="按顺序写出先查什么、再查什么"
-          className={`${MEMORY_FIELD} resize-none`}
+          className={textareaClass('resize-none')}
         />
       </div>
     </div>
