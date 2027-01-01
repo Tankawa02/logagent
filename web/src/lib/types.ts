@@ -18,6 +18,8 @@ export interface RepositorySnapshot {
   size: number
   sessions: number
   current: boolean
+  active?: boolean
+  session_titles?: string[]
 }
 
 export type RepositoryImport = Pick<RepositorySnapshot, 'path' | 'method'>

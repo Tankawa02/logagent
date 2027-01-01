@@ -12,13 +12,20 @@ import { api } from '../lib/api'
 import { readDraft, writeDraft } from '../lib/draft'
 import { formatBytes, formatDayTime } from '../lib/format'
 import { useModal } from '../lib/hooks'
-import { hasEmbeddedCredentials, refLabel, selectSnapshot } from '../lib/repositories'
+import {
+  formatSessionTitles,
+  hasEmbeddedCredentials,
+  matchesSnapshotPath,
+  refLabel,
+  selectSnapshot,
+  stripSnapshotPaths,
+} from '../lib/repositories'
 import type { RepositorySnapshot } from '../lib/types'
 
 type RepoAction =
   | { kind: 'import'; url: string }
   | { kind: 'sync'; item: RepositorySnapshot; body: { ref?: string; url?: string } }
-  | { kind: 'clean'; items: RepositorySnapshot[]; oldOnly: boolean }
+  | { kind: 'clean'; items: RepositorySnapshot[]; oldOnly: boolean; force?: boolean }
 
 function repoMonogram(project: string): string {
   const leaf = project.split('/').pop() || project
@@ -128,7 +135,7 @@ export function RepositoriesPage() {
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [switching, setSwitching] = useState('')
   const [importOpen, setImportOpen] = useState(false)
-  const [draft] = useState(readDraft)
+  const [draft, setDraft] = useState(readDraft)
 
   const list = useQuery({ queryKey: ['repositories'], queryFn: api.repositories, staleTime: 0 })
   const items = useMemo(() => list.data?.items ?? [], [list.data])
@@ -137,10 +144,8 @@ export function RepositoriesPage() {
   const action = useMutation({
     mutationFn: async (job: RepoAction) => {
       if (job.kind === 'clean') {
-        const result = await api.cleanRepositories(
-          job.items.map((i) => i.id),
-          job.oldOnly,
-        )
+        const ids = job.items.map((i) => i.id)
+        const result = job.force ? await api.cleanRepositories(ids, job.oldOnly, true) : await api.cleanRepositories(ids, job.oldOnly)
         return { message: '已清理 ' + job.items.length + ' 个快照，释放 ' + formatBytes(result.freed), importedPath: null }
       }
       const address = job.kind === 'import' ? job.url : job.body.url
@@ -157,6 +162,15 @@ export function RepositoriesPage() {
       if (job.kind === 'import') {
         setImportOpen(false)
         setSearch('')
+      } else if (job.kind === 'clean') {
+        const currentDraft = readDraft()
+        const nextCode = stripSnapshotPaths(currentDraft.code, job.items)
+        const nextLogs = stripSnapshotPaths(currentDraft.logs, job.items)
+        if (nextCode.length !== currentDraft.code.length || nextLogs.length !== currentDraft.logs.length) {
+          const nextDraft = { ...currentDraft, code: nextCode, logs: nextLogs }
+          writeDraft(nextDraft)
+          setDraft(nextDraft)
+        }
       }
       setSwitching('')
       toast(message)
@@ -177,14 +191,16 @@ export function RepositoriesPage() {
   }, [items])
 
   const protectedPaths = useMemo(() => [...draft.code, ...draft.logs], [draft])
-  const protectedVersion = useCallback(
-    (item: RepositorySnapshot) =>
-      item.sessions > 0 ||
-      protectedPaths.some((path) => path === item.path || path.startsWith(item.path + '/') || path.startsWith(item.path + '\\')),
+  const inDraftPaths = useCallback(
+    (item: RepositorySnapshot) => protectedPaths.some((path) => matchesSnapshotPath(path, item.path)),
     [protectedPaths],
   )
+  const protectedFromBatch = useCallback(
+    (item: RepositorySnapshot) => item.sessions > 0 || Boolean(item.active) || inDraftPaths(item),
+    [inDraftPaths],
+  )
 
-  const old = useMemo(() => items.filter((item) => !item.current && !protectedVersion(item)), [items, protectedVersion])
+  const old = useMemo(() => items.filter((item) => !item.current && !protectedFromBatch(item)), [items, protectedFromBatch])
   const totalBytes = useMemo(() => items.reduce((sum, item) => sum + item.size, 0), [items])
   const oldBytes = useMemo(() => old.reduce((sum, item) => sum + item.size, 0), [old])
   const oldPct = totalBytes > 0 ? Math.min(100, Math.round((oldBytes / totalBytes) * 100)) : 0
@@ -211,23 +227,33 @@ export function RepositoriesPage() {
   const sumSize = (entries: RepositorySnapshot[]) => formatBytes(entries.reduce((sum, item) => sum + item.size, 0))
 
   const requestClean = async (entries: RepositorySnapshot[], oldOnly: boolean) => {
+    const single = !oldOnly && entries.length === 1 ? entries[0] : null
+    const force = Boolean(single && single.sessions > 0)
+    const unbindDraft = Boolean(single && inDraftPaths(single))
     if (
       await confirm({
         danger: true,
-        title: oldOnly ? '清理所有仓库的闲置旧版本？' : '清理这个本地快照？',
+        title: oldOnly ? '清理所有仓库的闲置旧版本？' : force ? '强制清理被历史会话引用的快照？' : '清理这个本地快照？',
         description: (
-          <>
+          <div className="space-y-1.5">
             <span className="block break-all">
               {oldOnly ? entries.length + ' 个历史快照' : entries[0].project + ' · ' + refLabel(entries[0]) + ' · ' + entries[0].version}
               ，共 {sumSize(entries)}。
             </span>
-            本地文件及其中的修改将永久删除。远程仓库不受影响。
-          </>
+            {force && single && (
+              <span className="block text-amber-800 dark:text-amber-200">
+                当前被 {single.sessions} 个历史会话引用{formatSessionTitles(single)}
+                。清理后这些会话的报告文字与结论不受影响，仅无法再在线查看该版本源码原文；如需继续追问，可在会话来源设置中切换至新版快照。
+              </span>
+            )}
+            {unbindDraft && <span className="block">将同时从「新建分析」草稿中移除该源码。</span>}
+            <span className="block">本地文件及其中的修改将永久删除。远程仓库不受影响。</span>
+          </div>
         ),
-        confirmLabel: '确认清理',
+        confirmLabel: force ? '仍要清理' : '确认清理',
       })
     ) {
-      action.mutate({ kind: 'clean', items: entries, oldOnly })
+      action.mutate({ kind: 'clean', items: entries, oldOnly, force })
     }
   }
 
@@ -532,8 +558,8 @@ export function RepositoriesPage() {
                   </div>
                   <ul className="divide-y divide-border">
                     {activeGroup.map((snap) => {
-                      const locked = protectedVersion(snap)
-                      const inDraft = draft.code.includes(snap.path)
+                      const running = Boolean(snap.active)
+                      const inDraft = inDraftPaths(snap)
                       const replaceMode = activeGroup.some((i) => draft.code.includes(i.path) && i.path !== snap.path)
                       return (
                         <li
@@ -572,8 +598,12 @@ export function RepositoriesPage() {
                           </div>
 
                           <div className="flex items-center md:w-24">
-                            {snap.sessions > 0 ? (
-                              <Badge tone="green" size="xs">
+                            {running ? (
+                              <Badge tone="amber" size="xs" dot>
+                                分析运行中
+                              </Badge>
+                            ) : snap.sessions > 0 ? (
+                              <Badge tone="green" size="xs" title={snap.session_titles?.join('、') || undefined}>
                                 {snap.sessions} 会话引用
                               </Badge>
                             ) : inDraft ? (
@@ -597,9 +627,17 @@ export function RepositoriesPage() {
                               <Button
                                 size="icon-xs"
                                 variant="ghost"
-                                title={locked ? '会话、历史报告或草稿仍在使用' : '清理快照'}
+                                title={
+                                  running
+                                    ? '有分析会话正在运行，暂不可清理'
+                                    : snap.sessions > 0
+                                      ? '强制清理快照（被历史会话引用）'
+                                      : inDraft
+                                        ? '清理快照（同时从新建草稿移出）'
+                                        : '清理快照'
+                                }
                                 aria-label={'清理快照 ' + snap.version}
-                                disabled={busy || locked}
+                                disabled={busy || running}
                                 onClick={() => void requestClean([snap], false)}
                               >
                                 <Trash2 className="size-3.5 text-muted-foreground" />

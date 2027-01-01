@@ -213,11 +213,11 @@ export const api = {
       headers: CSRF_HEADERS,
       body: JSON.stringify(body),
     }),
-  cleanRepositories: (ids: string[], oldOnly: boolean) =>
+  cleanRepositories: (ids: string[], oldOnly: boolean, force = false) =>
     request<{ freed: number }>('/api/repositories/clean', {
       method: 'POST',
       headers: CSRF_HEADERS,
-      body: JSON.stringify({ ids, old_only: oldOnly }),
+      body: JSON.stringify(force ? { ids, old_only: oldOnly, force: true } : { ids, old_only: oldOnly }),
     }),
   places: (ctx?: SignalSource) => request<Place[]>('/api/fs/places', { signal: signalOf(ctx) }),
   uploadLog: (file: File) =>
