@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
 import { AlertTriangle, BookOpen, FileText, FolderInput, FolderOpen, Layers, Link2, Plus, Save, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useId, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Markdown } from '../components/Markdown'
 import { useConfirm, useToast } from '../components/Feedback'
 import { ImportSkill } from '../components/ImportSkill'
@@ -11,6 +11,7 @@ import { SkillSetup } from '../components/SkillSetup'
 import { TopBar, TopBarTitle } from '../components/TopBar'
 import { Badge, Button, Card, CardHeader, Empty, EmptyState, ErrorBox, ListSkeleton, Spinner } from '../components/ui'
 import { api } from '../lib/api'
+import { invalidateSkills } from '../lib/query-keys'
 import { MOD } from '../lib/shortcuts'
 import type { SkillSource, SkillSummary } from '../lib/types'
 
@@ -162,7 +163,7 @@ function NewSkillForm({
   const create = useMutation({
     mutationFn: () => api.createSkill(source, name, template(name, description.trim())),
     onSuccess: (detail) => {
-      void client.invalidateQueries({ queryKey: ['skills'] })
+      invalidateSkills(client)
       onCreated(detail.source, detail.name)
       toast(`已创建技能「${detail.name}」`)
     },
@@ -170,7 +171,7 @@ function NewSkillForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (validName) create.mutate()
+    if (validName && !create.isPending) create.mutate()
   }
 
   return (
@@ -249,9 +250,10 @@ function SkillEditor({
   onDeleted: () => void
 }) {
   const client = useQueryClient()
-  const detail = useQuery({ queryKey: ['skill', source, name], queryFn: () => api.skill(source, name) })
+  const detail = useQuery({ queryKey: ['skill', source, name], queryFn: ({ signal }) => api.skill(source, name, signal) })
   const [draft, setDraft] = useState<string | null>(null)
   const [tab, setTab] = useState<'edit' | 'preview'>('edit')
+  const tabBaseId = useId()
   const content = draft ?? detail.data?.content ?? ''
   const dirty = draft !== null && draft !== detail.data?.content
 
@@ -264,15 +266,25 @@ function SkillEditor({
     onSuccess: (data) => {
       client.setQueryData(['skill', source, name], data)
       setDraft(null)
-      void client.invalidateQueries({ queryKey: ['skills'] })
+      invalidateSkills(client)
       toast(`已保存「${name}」，下一轮对话起生效`)
     },
   })
   const remove = useMutation({
     mutationFn: () => api.deleteSkill(source, name),
     onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ['skills'] })
+      // 同步从缓存列表剔除刚删掉的 skill，避免删除首个技能时 effect 用旧缓存再次选中它触发 404
+      client.setQueryData<{ sources: SkillSource[] }>(['skills'], (prev) =>
+        prev
+          ? {
+              ...prev,
+              sources: prev.sources.map((s) => (s.key === source ? { ...s, skills: s.skills.filter((k) => k.name !== name) } : s)),
+            }
+          : prev,
+      )
+      invalidateSkills(client)
       client.removeQueries({ queryKey: ['skill', source, name] })
+      client.removeQueries({ queryKey: ['skill-setup', source, name] })
       onDeleted()
       toast(`已删除技能「${name}」`)
     },
@@ -285,122 +297,146 @@ function SkillEditor({
   const data = detail.data!
   const body = content.replace(FRONTMATTER, '')
 
+  const onEditorKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault()
+      if (dirty && !save.isPending && !data.readonly) save.mutate()
+    }
+  }
+
   return (
-    <Card className="flex min-h-0 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b border-zinc-100 px-4 py-2.5 dark:border-zinc-800">
-        <h2 className="font-mono text-sm font-semibold text-zinc-800 dark:text-zinc-100">{data.name}</h2>
-        <Badge>{data.source_label}</Badge>
-        {dirty && <Badge tone="amber">未保存</Badge>}
-        <div className="ml-auto flex items-center gap-2">
-          <div role="tablist" aria-label="视图" className="relative flex rounded-md bg-muted p-0.5 text-xs">
-            <SegmentThumb active={tab} className="rounded" />
-            {(['edit', 'preview'] as const).map((key) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                data-segment={key}
-                aria-selected={tab === key}
-                onClick={() => setTab(key)}
-                className={`relative rounded px-2 py-1 transition-colors ${tab === key ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-              >
-                {key === 'edit' ? '编辑' : '预览'}
-              </button>
-            ))}
-          </div>
-          {!data.readonly && (
-            <>
-              <Button
-                variant="danger"
-                disabled={remove.isPending}
-                onClick={async () => {
-                  const extra = data.files.length > 1 ? `目录里的 ${data.files.length} 个文件会一并删除，` : ''
-                  const ok = await confirm({
-                    title: `删除技能「${data.name}」？`,
-                    description: `${extra}此操作不可撤销。`,
-                    confirmLabel: '删除',
-                    danger: true,
-                  })
-                  if (ok) remove.mutate()
-                }}
-              >
-                <Trash2 className="h-4 w-4" aria-hidden />
-                删除
-              </Button>
-              <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()} title={`${MOD} + S`}>
-                {save.isPending ? <Spinner className="h-3 w-3" /> : <Save className="h-4 w-4" aria-hidden />}
-                保存
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {(data.readonly || save.error || remove.error || data.problems.length > 0) && (
-        <div className="space-y-2 border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">
-          {data.readonly && (
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Link2 className="h-4 w-4 shrink-0" aria-hidden />
-              这是符号链接的技能，只能查看；如需修改，请到链接目标处在本地编辑。
-            </p>
-          )}
-          {save.error && <ErrorBox error={save.error} />}
-          {remove.error && <ErrorBox error={`删除失败：${errorText(remove.error)}`} />}
-          {data.problems.length > 0 && !save.error && (
-            <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-              <div>
-                <p className="font-medium">这本手册目前不会被加载</p>
-                <ul className="mt-0.5 list-disc pl-4 text-xs">
-                  {data.problems.map((p) => (
-                    <li key={p}>{p}</li>
-                  ))}
-                </ul>
-              </div>
+    <div onKeyDown={onEditorKeyDown}>
+      <Card className="flex min-h-0 flex-col">
+        <div className="flex flex-wrap items-center gap-2 border-b border-zinc-100 px-4 py-2.5 dark:border-zinc-800">
+          <h2 className="font-mono text-sm font-semibold text-zinc-800 dark:text-zinc-100">{data.name}</h2>
+          <Badge>{data.source_label}</Badge>
+          {dirty && <Badge tone="amber">未保存</Badge>}
+          <div className="ml-auto flex items-center gap-2">
+            <div role="tablist" aria-label="视图" className="relative flex rounded-md bg-muted p-0.5 text-xs">
+              <SegmentThumb active={tab} className="rounded" />
+              {(['edit', 'preview'] as const).map((key) => {
+                const selected = tab === key
+                return (
+                  <button
+                    key={key}
+                    id={`${tabBaseId}-tab-${key}`}
+                    type="button"
+                    role="tab"
+                    data-segment={key}
+                    tabIndex={selected ? 0 : -1}
+                    aria-selected={selected}
+                    aria-controls={`${tabBaseId}-panel-${key}`}
+                    onClick={() => setTab(key)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                        e.preventDefault()
+                        const next = key === 'edit' ? 'preview' : 'edit'
+                        setTab(next)
+                        document.getElementById(`${tabBaseId}-tab-${next}`)?.focus()
+                      }
+                    }}
+                    className={`relative rounded px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                  >
+                    {key === 'edit' ? '编辑' : '预览'}
+                  </button>
+                )
+              })}
             </div>
-          )}
+            {!data.readonly && (
+              <>
+                <Button
+                  variant="danger"
+                  disabled={remove.isPending}
+                  onClick={async () => {
+                    const extra = data.files.length > 1 ? `目录里的 ${data.files.length} 个文件会一并删除，` : ''
+                    const ok = await confirm({
+                      title: `删除技能「${data.name}」？`,
+                      description: `${extra}此操作不可撤销。`,
+                      confirmLabel: '删除',
+                      danger: true,
+                    })
+                    if (ok) remove.mutate()
+                  }}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden />
+                  删除
+                </Button>
+                <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()} title={`${MOD} + S`}>
+                  {save.isPending ? <Spinner className="h-3 w-3" /> : <Save className="h-4 w-4" aria-hidden />}
+                  保存
+                </Button>
+              </>
+            )}
+          </div>
         </div>
-      )}
 
-      {data.files.length > 1 && <SkillSetup source={source} name={name} readonly={data.readonly} />}
-
-      {tab === 'edit' ? (
-        <textarea
-          value={content}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-              e.preventDefault()
-              if (dirty && !save.isPending && !data.readonly) save.mutate()
-            }
-          }}
-          spellCheck={false}
-          readOnly={data.readonly}
-          aria-label={`${data.name} 的 SKILL.md`}
-          className="min-h-[28rem] flex-1 resize-y bg-transparent px-4 py-3 font-mono text-[13px] leading-relaxed text-zinc-800 outline-none dark:text-zinc-200"
-        />
-      ) : (
-        <div className="min-h-[28rem] flex-1 overflow-auto px-5 py-4">
-          {body.trim() ? <Markdown text={body} /> : <Empty>正文为空</Empty>}
-        </div>
-      )}
-
-      <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-zinc-100 px-4 py-2 text-xs text-zinc-400 dark:border-zinc-800">
-        <span className="flex min-w-0 items-center gap-1">
-          <FolderOpen className="h-3 w-3 shrink-0" aria-hidden />
-          <span className="truncate font-mono" title={data.path}>
-            {data.path}
-          </span>
-        </span>
-        {data.files.length > 1 && (
-          <span className="flex items-center gap-1" title={data.files.join('\n')}>
-            <FileText className="h-3 w-3" aria-hidden />
-            {data.files.length} 个文件
-          </span>
+        {(data.readonly || save.error || remove.error || data.problems.length > 0) && (
+          <div className="space-y-2 border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">
+            {data.readonly && (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Link2 className="h-4 w-4 shrink-0" aria-hidden />
+                这是符号链接的技能，只能查看；如需修改，请到链接目标处在本地编辑。
+              </p>
+            )}
+            {save.error && <ErrorBox error={save.error} />}
+            {remove.error && <ErrorBox error={`删除失败：${errorText(remove.error)}`} />}
+            {data.problems.length > 0 && !save.error && (
+              <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                <div>
+                  <p className="font-medium">这本手册目前不会被加载</p>
+                  <ul className="mt-0.5 list-disc pl-4 text-xs">
+                    {data.problems.map((p) => (
+                      <li key={p}>{p}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+          </div>
         )}
-        {data.updated_at && <span className="ml-auto">更新于 {data.updated_at}</span>}
-      </footer>
-    </Card>
+
+        {data.files.length > 1 && <SkillSetup source={source} name={name} readonly={data.readonly} />}
+
+        {tab === 'edit' ? (
+          <div id={`${tabBaseId}-panel-edit`} role="tabpanel" aria-labelledby={`${tabBaseId}-tab-edit`} className="flex flex-1 flex-col">
+            <textarea
+              value={content}
+              onChange={(e) => setDraft(e.target.value)}
+              spellCheck={false}
+              readOnly={data.readonly}
+              aria-label={`${data.name} 的 SKILL.md`}
+              className="min-h-[28rem] flex-1 resize-y bg-transparent px-4 py-3 font-mono text-[13px] leading-relaxed text-zinc-800 outline-none dark:text-zinc-200"
+            />
+          </div>
+        ) : (
+          <div
+            id={`${tabBaseId}-panel-preview`}
+            role="tabpanel"
+            aria-labelledby={`${tabBaseId}-tab-preview`}
+            className="min-h-[28rem] flex-1 overflow-auto px-5 py-4"
+          >
+            {body.trim() ? <Markdown text={body} /> : <Empty>正文为空</Empty>}
+          </div>
+        )}
+
+        <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-zinc-100 px-4 py-2 text-xs text-zinc-400 dark:border-zinc-800">
+          <span className="flex min-w-0 items-center gap-1">
+            <FolderOpen className="h-3 w-3 shrink-0" aria-hidden />
+            <span className="truncate font-mono" title={data.path}>
+              {data.path}
+            </span>
+          </span>
+          {data.files.length > 1 && (
+            <span className="flex items-center gap-1" title={data.files.join('\n')}>
+              <FileText className="h-3 w-3" aria-hidden />
+              {data.files.length} 个文件
+            </span>
+          )}
+          {data.updated_at && <span className="ml-auto">更新于 {data.updated_at}</span>}
+        </footer>
+      </Card>
+    </div>
   )
 }
 
@@ -414,9 +450,17 @@ export function SkillsPage() {
   const active = sources.reduce((sum, s) => sum + s.skills.filter((k) => !k.problems.length && !k.shadowed_by).length, 0)
 
   useEffect(() => {
-    if (selection || !sources.length) return
+    if (hash === 'import') setSelection({ kind: 'import' })
+  }, [hash])
+
+  useEffect(() => {
+    if (!sources.length) return
+    if (selection?.kind === 'new' || selection?.kind === 'import') return
+    const exists =
+      selection?.kind === 'skill' && sources.some((s) => s.key === selection.source && s.skills.some((k) => k.name === selection.name))
+    if (exists) return
     const first = byPriority(sources).find((s) => s.skills.length)
-    if (first) setSelection({ kind: 'skill', source: first.key, name: first.skills[0].name })
+    setSelection(first ? { kind: 'skill', source: first.key, name: first.skills[0].name } : null)
   }, [sources, selection])
 
   useEffect(() => {

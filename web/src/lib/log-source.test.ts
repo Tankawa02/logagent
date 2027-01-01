@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaultLogSourceTab, isQueriedLog, logSourceProblem, mcpWithSkill, NO_LOG_SOURCE } from './log-source'
+import { defaultLogSourceTab, isQueriedLog, logSourceProblem, logSourceProblemTab, mcpWithSkill, NO_LOG_SOURCE } from './log-source'
 import type { LogSkill } from './types'
 
 const skill = (name: string, patch: Partial<LogSkill> = {}): LogSkill => ({
@@ -28,6 +28,12 @@ describe('日志来源', () => {
     expect(logSourceProblem({ ...none, skills: ['guide'] }, catalog)).toMatch('需要再选一个 MCP')
     expect(logSourceProblem({ ...none, skills: ['guide'], mcp: ['logs'] }, catalog)).toBeNull()
     expect(logSourceProblem({ ...none, skills: ['guide'] }, undefined)).toBeNull()
+  })
+
+  it('即使已有本地日志或 MCP，已删除的 skill 也会被拦截并指向 skill 标签', () => {
+    const picked = { logs: ['/a.log'], mcp: ['logs'], skills: ['deleted-skill'] }
+    expect(logSourceProblem(picked, catalog)).toMatch('已不可用')
+    expect(logSourceProblemTab(picked, catalog, 'file')).toBe('skill')
   })
 
   it('勾选 skill 时带上它用到的 MCP，不重复', () => {

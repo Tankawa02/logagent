@@ -47,7 +47,7 @@ export async function filesFromDrop(data: DataTransfer): Promise<PickedFile[]> {
   return (await Promise.all(entries.map(readEntry))).flat()
 }
 
-/** 单个压缩包原样上传；文件夹打包成 zip，保留目录结构 */
+/** 单个压缩包原样上传；文件夹分片流式打包成 zip，避免大文件夹卡死主线程且兼容严格 CSP */
 export async function packSkill(picked: PickedFile[]): Promise<File> {
   if (picked.length === 0) throw new Error('没有可导入的文件')
   const tooLarge = `内容超过 ${LOG_UPLOAD_MAX_BYTES / (1024 * 1024)} MB 上限，请先移除数据文件或 node_modules`
@@ -56,7 +56,35 @@ export async function packSkill(picked: PickedFile[]): Promise<File> {
   if (!picked.some(({ path }) => path === 'SKILL.md' || path.endsWith('/SKILL.md'))) {
     throw new Error('没有找到 SKILL.md：请选择包含 SKILL.md 的 skill 文件夹')
   }
-  const { zipSync } = await import('fflate')
-  const contents = await Promise.all(picked.map(async ({ path, file }) => [path, new Uint8Array(await file.arrayBuffer())] as const))
-  return new File([zipSync(Object.fromEntries(contents), { level: 1 })], 'skill.zip', { type: 'application/zip' })
+  const { Zip, ZipDeflate } = await import('fflate')
+  const chunks: BlobPart[] = []
+  let streamError: Error | null = null
+  const zip = new Zip((err, data) => {
+    if (err) streamError = err
+    else chunks.push(new Uint8Array(data))
+  })
+  const CHUNK_BYTES = 256 * 1024
+  let processedSinceYield = 0
+  for (const { path, file } of picked) {
+    const entry = new ZipDeflate(path, { level: 1 })
+    zip.add(entry)
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    if (bytes.length === 0) {
+      entry.push(bytes, true)
+    } else {
+      for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
+        const end = Math.min(bytes.length, offset + CHUNK_BYTES)
+        entry.push(bytes.subarray(offset, end), end >= bytes.length)
+        processedSinceYield += end - offset
+        if (processedSinceYield >= CHUNK_BYTES) {
+          processedSinceYield = 0
+          await new Promise((resolve) => setTimeout(resolve, 0))
+        }
+      }
+    }
+    if (streamError) throw streamError
+  }
+  zip.end()
+  if (streamError) throw streamError
+  return new File(chunks, 'skill.zip', { type: 'application/zip' })
 }

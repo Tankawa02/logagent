@@ -17,7 +17,7 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react'
-import { useId, useState, type KeyboardEvent } from 'react'
+import { useId, useState } from 'react'
 import { ExperienceConsolidate } from '../components/ExperienceConsolidate'
 import { ExperienceDraftFields as DraftFields, type ExperienceDraft as Draft } from '../components/ExperienceDraftFields'
 import { ExperienceHistory } from '../components/ExperienceHistory'
@@ -29,14 +29,11 @@ import { Button, Collapse, EmptyState, ErrorBox, ListSkeleton, Spinner } from '.
 import { PageScaffold } from '../components/TopBar'
 import { api } from '../lib/api'
 import { formatDay } from '../lib/day'
+import { isComposingEvent } from '../lib/shortcuts'
 import type { ExperienceIndex, ExperienceItem } from '../lib/types'
 
 const GLOBAL = '__global__'
 const ORIGIN_LABEL: Record<string, string> = { eval: '离线评测', online: '在线复盘', manual: '手动添加' }
-
-function isComposing(event: KeyboardEvent): boolean {
-  return event.nativeEvent.isComposing || event.keyCode === 229
-}
 
 function useRefresh() {
   const client = useQueryClient()
@@ -79,7 +76,7 @@ function AddExperience({ index, onClose }: { index: ExperienceIndex; onClose: ()
           submit()
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !isComposing(e)) {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !isComposingEvent(e)) {
             e.preventDefault()
             submit()
           }
@@ -161,7 +158,7 @@ function ExperienceCard({ entry }: { entry: ExperienceItem }) {
     },
   })
   const busy = status.isPending || update.isPending || remove.isPending
-  const error = status.error ?? update.error ?? remove.error
+  const viewError = status.error ?? remove.error
 
   const askDelete = async () => {
     const ok = await confirm({
@@ -176,7 +173,11 @@ function ExperienceCard({ entry }: { entry: ExperienceItem }) {
   if (editing) {
     const cancel = () => {
       setDraft({ title: entry.title, trigger: entry.trigger, strategy: entry.strategy })
+      update.reset()
       setEditing(false)
+    }
+    const submitEdit = () => {
+      if (!busy && draft.title.trim() && draft.strategy.trim()) update.mutate()
     }
     return (
       <li data-motion-key={entry.id} className="rounded-xl border border-border bg-card p-4">
@@ -184,15 +185,24 @@ function ExperienceCard({ entry }: { entry: ExperienceItem }) {
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault()
-            if (draft.title.trim() && draft.strategy.trim()) update.mutate()
+            submitEdit()
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !isComposingEvent(e)) {
+              e.preventDefault()
+              submitEdit()
+            } else if (e.key === 'Escape') {
+              cancel()
+            }
           }}
         >
           <DraftFields draft={draft} onChange={setDraft} idPrefix={`experience-${entry.id}`} />
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={cancel}>
+            <Button variant="ghost" onClick={cancel} disabled={busy}>
               取消
             </Button>
             <Button type="submit" variant="primary" disabled={busy || !draft.title.trim() || !draft.strategy.trim()}>
+              {update.isPending && <Spinner className="size-3 border-current/30 border-t-current" />}
               保存
             </Button>
           </div>
@@ -249,7 +259,13 @@ function ExperienceCard({ entry }: { entry: ExperienceItem }) {
                 <MoreHorizontal className="size-4" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuItem onSelect={() => setEditing(true)}>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    setDraft({ title: entry.title, trigger: entry.trigger, strategy: entry.strategy })
+                    update.reset()
+                    setEditing(true)
+                  }}
+                >
                   <Pencil />
                   编辑
                 </DropdownMenuItem>
@@ -313,9 +329,9 @@ function ExperienceCard({ entry }: { entry: ExperienceItem }) {
           <ExperienceHistory entry={entry} />
         </div>
       </Collapse>
-      {error && !update.error && (
+      {viewError && (
         <div className="mt-3">
-          <ErrorBox error={error} />
+          <ErrorBox error={viewError} />
         </div>
       )}
     </li>
@@ -343,6 +359,7 @@ function ReflectionStatus({ index }: { index: ExperienceIndex }) {
         </div>
         <Link
           to="/settings"
+          hash="experience"
           className="shrink-0 rounded-sm text-[13px] text-brand-strong underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/40"
         >
           去设置
@@ -405,7 +422,7 @@ export function ExperiencePage() {
                 </h2>
                 <ul className="space-y-3">
                   {candidates.map((entry) => (
-                    <ExperienceCard key={`${entry.id}-${entry.updated_at}`} entry={entry} />
+                    <ExperienceCard key={entry.id} entry={entry} />
                   ))}
                 </ul>
               </section>
@@ -423,7 +440,7 @@ export function ExperiencePage() {
               ) : (
                 <ul className="space-y-3">
                   {active.map((entry) => (
-                    <ExperienceCard key={`${entry.id}-${entry.updated_at}`} entry={entry} />
+                    <ExperienceCard key={entry.id} entry={entry} />
                   ))}
                 </ul>
               )}
@@ -449,7 +466,7 @@ export function ExperiencePage() {
                 <Collapse open={archivedOpen} lazy>
                   <ul className="space-y-3 pt-3">
                     {archived.map((entry) => (
-                      <ExperienceCard key={`${entry.id}-${entry.updated_at}`} entry={entry} />
+                      <ExperienceCard key={entry.id} entry={entry} />
                     ))}
                   </ul>
                 </Collapse>

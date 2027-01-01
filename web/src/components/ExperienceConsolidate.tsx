@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Combine, GitMerge, X } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { shortModel } from '../lib/format'
 import type { ConsolidationProposal, ConsolidationResult, ExperienceIndex } from '../lib/types'
@@ -115,18 +115,30 @@ function ProposalCard({
 export function ExperienceConsolidate({ index }: { index: ExperienceIndex }) {
   const options = scopeOptions(index)
   const [scope, setScope] = useState(options[0]?.value ?? GLOBAL)
-  const [result, setResult] = useState<ConsolidationResult | null>(null)
+  const [resultState, setResultState] = useState<{ runId: number; scope: string; data: ConsolidationResult } | null>(null)
   const [dismissed, setDismissed] = useState<Set<number>>(new Set())
+  const runIdRef = useRef(0)
+  const selected = options.some((o) => o.value === scope) ? scope : (options[0]?.value ?? GLOBAL)
+  const selectedRef = useRef(selected)
+  selectedRef.current = selected
+
   const analyze = useMutation({
-    mutationFn: (target: string) => api.consolidateExperience(target === GLOBAL ? null : target),
-    onSuccess: (data) => {
-      setResult(data)
+    mutationFn: async (target: string) => {
+      const runId = ++runIdRef.current
+      const data = await api.consolidateExperience(target === GLOBAL ? null : target)
+      return { runId, target, data }
+    },
+    onSuccess: ({ runId, target, data }) => {
+      // 仅接收与当前请求序号和范围匹配的结果，避免切换范围后的慢请求错写到新范围下
+      if (runId !== runIdRef.current || target !== selectedRef.current) return
+      setResultState({ runId, scope: target, data })
       setDismissed(new Set())
     },
   })
 
   if (options.length === 0) return null
-  const selected = options.some((o) => o.value === scope) ? scope : options[0].value
+  const result = resultState && resultState.scope === selected ? resultState.data : null
+  const resultRunId = resultState && resultState.scope === selected ? resultState.runId : 0
   const pending = result?.proposals.filter((p) => !dismissed.has(p.keep)) ?? []
 
   return (
@@ -151,9 +163,10 @@ export function ExperienceConsolidate({ index }: { index: ExperienceIndex }) {
             <Select
               id="consolidate-scope"
               value={selected}
+              disabled={analyze.isPending}
               onChange={(value) => {
                 setScope(value)
-                setResult(null)
+                setResultState(null)
               }}
               options={options.map((o) => ({ value: o.value, label: o.label, hint: `${o.count} 条候选 / 生效`, title: o.value }))}
             />
@@ -177,7 +190,7 @@ export function ExperienceConsolidate({ index }: { index: ExperienceIndex }) {
             <ul className="divide-y divide-border">
               {pending.map((proposal) => (
                 <ProposalCard
-                  key={proposal.keep}
+                  key={`${resultRunId}-${proposal.keep}`}
                   proposal={proposal}
                   model={result.model}
                   position={result.proposals.indexOf(proposal) + 1}

@@ -8,6 +8,7 @@ import { Badge, Button, ErrorBox, FormSkeleton, Spinner, Switch } from '../compo
 import { SegmentThumb } from '../components/SegmentThumb'
 import { PageScaffold } from '../components/TopBar'
 import { api } from '../lib/api'
+import { invalidateSettings } from '../lib/query-keys'
 import type { ConnectionTestResult, SettingField, SettingKey, Settings, SettingsUpdate, SettingValue } from '../lib/types'
 
 const FIELD =
@@ -174,36 +175,37 @@ export function SettingsPage() {
       )}
       <div className="grid gap-8 lg:grid-cols-[160px_minmax(0,1fr)]">
         <nav ref={navRef} aria-label="设置分区" className="hidden lg:block">
-          <ul className="sticky top-0 space-y-0.5">
+          <div className="sticky top-0 relative">
             <SegmentThumb active={activeSection} className="rounded-md bg-brand-soft shadow-none" />
-            {SECTIONS.map((sec) => {
-              const active = activeSection === sec.id
-              return (
-                <li key={sec.id}>
-                  <button
-                    type="button"
-                    data-segment={sec.id}
-                    aria-current={active ? 'location' : undefined}
-                    onClick={() => {
-                      setActiveSection(sec.id)
-                      document.getElementById(sec.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                    }}
-                    className={`relative w-full rounded-md px-2.5 py-1.5 text-left text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
-                      active ? 'font-medium text-brand-strong' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                    }`}
-                  >
-                    {sec.label}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+            <ul className="space-y-0.5">
+              {SECTIONS.map((sec) => {
+                const active = activeSection === sec.id
+                return (
+                  <li key={sec.id}>
+                    <button
+                      type="button"
+                      data-segment={sec.id}
+                      aria-current={active ? 'location' : undefined}
+                      onClick={() => {
+                        setActiveSection(sec.id)
+                        document.getElementById(sec.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                      }}
+                      className={`relative w-full rounded-md px-2.5 py-1.5 text-left text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
+                        active ? 'font-medium text-brand-strong' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                      }`}
+                    >
+                      {sec.label}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
         </nav>
         <div className="min-w-0 space-y-6">
           {settings.isLoading && <FormSkeleton fields={8} label="加载设置" />}
           {settings.error && <ErrorBox error={settings.error} />}
-          {/* 保存后用新数据重建表单，草稿自然回到「已保存」状态 */}
-          {settings.data && <SettingsForm key={settings.dataUpdatedAt} settings={settings.data} savedAt={savedAt} onSaved={setSavedAt} />}
+          {settings.data && <SettingsForm settings={settings.data} savedAt={savedAt} onSaved={setSavedAt} />}
           {settings.data && <McpSettingsSection />}
         </div>
       </div>
@@ -269,9 +271,11 @@ function SettingsForm({
     },
     onSuccess: (next) => {
       setSavedAt(Date.now())
+      setDraft(initialDraft(next))
+      setApiKey('')
+      setClearKey(false)
       client.setQueryData(['settings'], next)
-      void client.invalidateQueries({ queryKey: ['meta'] })
-      void client.invalidateQueries({ queryKey: ['models'] })
+      invalidateSettings(client)
     },
   })
 
@@ -358,7 +362,7 @@ function SettingsForm({
             )
           }
         </Row>
-        <ConnectionTest draft={draft} apiKey={clearKey ? '' : apiKey} fields={fields} />
+        <ConnectionTest draft={draft} apiKey={clearKey ? '' : apiKey} fields={fields} baseUrlChanged={changed.includes('base_url')} />
       </Section>
 
       <Section id="tiering" title="模型分层" description="把子任务交给更快、更便宜的模型">
@@ -444,6 +448,7 @@ function SettingsForm({
               type="number"
               min={1}
               max={3600}
+              step="any"
               value={draft.timeout}
               onChange={(e) => set('timeout')(e.target.value)}
               disabled={fields.timeout.locked}
@@ -534,7 +539,9 @@ function SettingsForm({
                 checked={checked}
                 disabled={field.locked}
                 onChange={(next) =>
-                  set('experience_reflection')(next ? 'true' : initial.experience_reflection === '' && !isOn(field.default) ? '' : 'false')
+                  set('experience_reflection')(
+                    next ? 'true' : initial.experience_reflection === '' && !isOn(field.effective ?? field.default) ? '' : 'false',
+                  )
                 }
                 label={checked ? '已开启' : '已关闭'}
               />
@@ -771,12 +778,23 @@ function ApiKeyField({
   )
 }
 
-function ConnectionTest({ draft, apiKey, fields }: { draft: Draft; apiKey: string; fields: Settings['fields'] }) {
+function ConnectionTest({
+  draft,
+  apiKey,
+  fields,
+  baseUrlChanged,
+}: {
+  draft: Draft
+  apiKey: string
+  fields: Settings['fields']
+  baseUrlChanged: boolean
+}) {
   const test = useMutation<ConnectionTestResult>({
     mutationFn: () =>
       api.testConnection({
         model: draft.model.trim() || undefined,
-        base_url: fields.base_url.locked ? undefined : draft.base_url.trim(),
+        // 未改动 base_url 时传 undefined，由服务端直接使用当前生效配置（避免覆盖项目配置或回传脱敏占位文案）
+        base_url: fields.base_url.locked || !baseUrlChanged ? undefined : draft.base_url.trim(),
         api_key: apiKey.trim() || undefined,
       }),
   })

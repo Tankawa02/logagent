@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown, Copy, Download, FolderGit2, GitBranch, History, RefreshCw, Search, Trash2 } from 'lucide-react'
-import { useId, useState, type KeyboardEvent } from 'react'
+import { useCallback, useId, useMemo, useState, type KeyboardEvent } from 'react'
 import { api } from '../lib/api'
 import { readDraft } from '../lib/draft'
-import { formatDayTime } from '../lib/format'
+import { formatBytes, formatDayTime } from '../lib/format'
 import { useCopy } from '../lib/hooks'
 import { hasEmbeddedCredentials, refLabel } from '../lib/repositories'
+import { isComposingEvent } from '../lib/shortcuts'
 import type { RepositorySnapshot } from '../lib/types'
 import { useConfirm, useToast } from './Feedback'
 import { Button, EmptyState, ErrorBox, Spinner } from './ui'
@@ -13,15 +14,8 @@ import { Button, EmptyState, ErrorBox, Spinner } from './ui'
 const FIELD =
   'h-9 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40'
 
-function size(bytes: number) {
-  if (bytes < 1024) return bytes + ' B'
-  if (bytes < 1024 ** 2) return (bytes / 1024).toFixed(1) + ' KB'
-  if (bytes < 1024 ** 3) return (bytes / 1024 ** 2).toFixed(1) + ' MB'
-  return (bytes / 1024 ** 3).toFixed(2) + ' GB'
-}
-
 function enter(event: KeyboardEvent<HTMLInputElement>, submit: () => void) {
-  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+  if (event.key !== 'Enter' || isComposingEvent(event)) return
   event.preventDefault()
   submit()
 }
@@ -133,7 +127,7 @@ export function RepositoryPanel({
           job.items.map((i) => i.id),
           job.oldOnly,
         )
-        return '已清理 ' + job.items.length + ' 个快照，释放 ' + size(result.freed)
+        return '已清理 ' + job.items.length + ' 个快照，释放 ' + formatBytes(result.freed)
       }
       const address = job.kind === 'import' ? job.url : job.body.url
       if (address && hasEmbeddedCredentials(address)) throw new Error('请移除仓库地址中的凭据和查询参数。')
@@ -154,6 +148,35 @@ export function RepositoryPanel({
       await Promise.all(['repositories', 'fs-glob'].map((key) => client.invalidateQueries({ queryKey: [key] })))
     },
   })
+  const items = useMemo(() => list.data?.items ?? [], [list.data])
+  const readOnly = list.data?.read_only ?? false
+  const groups = useMemo(() => {
+    const map = new Map<string, RepositorySnapshot[]>()
+    for (const item of items) {
+      const versions = map.get(item.key)
+      if (versions) versions.push(item)
+      else map.set(item.key, [item])
+    }
+    return map
+  }, [items])
+  const [draft] = useState(readDraft)
+  const protectedPaths = useMemo(() => [...selected, ...draft.code, ...draft.logs], [selected, draft])
+  const protectedVersion = useCallback(
+    (item: RepositorySnapshot) =>
+      item.sessions > 0 ||
+      protectedPaths.some((path) => path === item.path || path.startsWith(item.path + '/') || path.startsWith(item.path + '\\')),
+    [protectedPaths],
+  )
+  const old = useMemo(() => items.filter((item) => !item.current && !protectedVersion(item)), [items, protectedVersion])
+  const needle = search.trim().toLowerCase()
+  const visible = useMemo(
+    () =>
+      [...groups.values()].filter((group) =>
+        group.some((s) => [s.project, s.host, s.version, refLabel(s)].join(' ').toLowerCase().includes(needle)),
+      ),
+    [groups, needle],
+  )
+
   if (list.isPending)
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -162,21 +185,8 @@ export function RepositoryPanel({
       </p>
     )
   if (!list.data) return <ErrorBox error={list.error} />
-  const { items, read_only: readOnly } = list.data
-  const groups = new Map<string, RepositorySnapshot[]>()
-  for (const item of items) {
-    const versions = groups.get(item.key) ?? []
-    versions.push(item)
-    groups.set(item.key, versions)
-  }
   const busy = action.isPending
-  const draft = readDraft()
-  const protectedPaths = [...selected, ...draft.code, ...draft.logs]
-  const protectedVersion = (item: RepositorySnapshot) =>
-    item.sessions > 0 ||
-    protectedPaths.some((path) => path === item.path || path.startsWith(item.path + '/') || path.startsWith(item.path + '\\'))
-  const old = items.filter((item) => !item.current && !protectedVersion(item))
-  const total = (entries: RepositorySnapshot[]) => size(entries.reduce((sum, item) => sum + item.size, 0))
+  const total = (entries: RepositorySnapshot[]) => formatBytes(entries.reduce((sum, item) => sum + item.size, 0))
   const clean = async (entries: RepositorySnapshot[], oldOnly: boolean) => {
     if (
       await confirm({
@@ -199,10 +209,6 @@ export function RepositoryPanel({
   const submit = () => {
     if (!busy && url.trim()) action.mutate({ kind: 'import', url: url.trim() })
   }
-  const needle = search.trim().toLowerCase()
-  const visible = [...groups.values()].filter((group) =>
-    group.some((s) => [s.project, s.host, s.version, refLabel(s)].join(' ').toLowerCase().includes(needle)),
-  )
 
   return (
     <div className="min-w-0 space-y-3">
@@ -213,7 +219,10 @@ export function RepositoryPanel({
             placeholder="GitHub / GitLab 仓库地址，可加 #分支名"
             aria-label="添加仓库地址"
             value={url}
-            onChange={(e) => setUrl(e.target.value)}
+            onChange={(e) => {
+              setUrl(e.target.value)
+              if (action.error) action.reset()
+            }}
             onKeyDown={(e) => enter(e, submit)}
             spellCheck={false}
             disabled={busy}
@@ -230,7 +239,16 @@ export function RepositoryPanel({
           {readOnly && ' · 只读'}
         </span>
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="xs" onClick={() => void list.refetch()} disabled={list.isFetching || busy} title="刷新本地清单">
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => {
+              if (action.error) action.reset()
+              void list.refetch()
+            }}
+            disabled={list.isFetching || busy}
+            title="刷新本地清单"
+          >
             <RefreshCw className={list.isFetching ? 'size-3.5 animate-spin' : 'size-3.5'} />
             刷新
           </Button>
@@ -284,7 +302,7 @@ export function RepositoryPanel({
                 <span className="font-mono" title={item.path}>
                   {item.method === 'zip' ? 'ZIP' : 'Git'} · {item.version.slice(0, 8)}
                 </span>
-                <span>{size(item.size)}</span>
+                <span>{formatBytes(item.size)}</span>
                 <span title={new Date(item.updated_at * 1000).toLocaleString()}>
                   {formatDayTime(new Date(item.updated_at * 1000).toISOString())}
                 </span>

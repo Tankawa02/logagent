@@ -74,6 +74,7 @@ export function ImportSkill({
             id="import-source"
             value={source}
             onChange={setSource}
+            disabled={run.isPending}
             options={sources.map((s) => ({ value: s.key, label: s.label, hint: s.hint }))}
             size="lg"
           />
@@ -82,6 +83,7 @@ export function ImportSkill({
 
         <div
           onDragOver={(event) => {
+            if (run.isPending || !Array.from(event.dataTransfer.types).includes('Files')) return
             event.preventDefault()
             setDragging(true)
           }}

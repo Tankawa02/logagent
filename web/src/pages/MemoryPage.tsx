@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Brain, Pencil, Search, Trash2 } from 'lucide-react'
-import { useMemo, useState, type KeyboardEvent } from 'react'
+import { useMemo, useState } from 'react'
 import {
   CandidateSection,
   KIND_HINT,
@@ -17,7 +17,7 @@ import { ListMotion } from '../components/ListMotion'
 import { Button, EmptyState, ErrorBox, ListSkeleton, Spinner } from '../components/ui'
 import { PageScaffold } from '../components/TopBar'
 import { api } from '../lib/api'
-import { MOD } from '../lib/shortcuts'
+import { isComposingEvent, MOD } from '../lib/shortcuts'
 import type { MemoryIndex, MemoryItem, MemoryKind, MemorySaveResult } from '../lib/types'
 import { SegmentThumb } from '../components/SegmentThumb'
 
@@ -27,10 +27,6 @@ const KINDS: MemoryKind[] = ['preference', 'term', 'fact']
 const ORIGIN_LABEL: Record<string, string> = { explicit: '你手动添加', suggested: '从对话中确认' }
 function scopeValue(project: string | null): string {
   return project ?? GLOBAL
-}
-
-function isComposing(event: KeyboardEvent): boolean {
-  return event.nativeEvent.isComposing || event.keyCode === 229
 }
 
 function MemoryComposer({ index }: { index: MemoryIndex }) {
@@ -62,6 +58,7 @@ function MemoryComposer({ index }: { index: MemoryIndex }) {
 
   const chooseKind = (next: MemoryKind) => {
     setKind(next)
+    setSimilar(null)
     // 表达偏好默认全局；术语、事实挂在项目上，与 CLI 的默认归类一致
     if (next === 'preference') setScope(GLOBAL)
     else if (scope === GLOBAL && index.projects.length === 1) setScope(index.projects[0].key)
@@ -93,7 +90,7 @@ function MemoryComposer({ index }: { index: MemoryIndex }) {
               setSimilar(null)
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !isComposing(e)) {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !isComposingEvent(e)) {
                 e.preventDefault()
                 submit()
               }
@@ -134,7 +131,10 @@ function MemoryComposer({ index }: { index: MemoryIndex }) {
             <ScopeMenu
               label="作用范围"
               value={scope}
-              onChange={setScope}
+              onChange={(next) => {
+                setScope(next)
+                setSimilar(null)
+              }}
               options={[{ value: GLOBAL, label: '全局' }, ...index.projects.map((p) => ({ value: p.key, label: p.label, title: p.key }))]}
             />
           </div>
@@ -202,11 +202,13 @@ function MemoryRow({ memory }: { memory: MemoryItem }) {
   })
 
   const commit = () => {
+    if (update.isPending) return
     if (text.trim() && text.trim() !== memory.text) update.mutate()
     else setEditing(false)
   }
   const cancel = () => {
     setText(memory.text)
+    update.reset()
     setEditing(false)
   }
 
@@ -224,7 +226,7 @@ function MemoryRow({ memory }: { memory: MemoryItem }) {
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !isComposing(e)) commit()
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !isComposingEvent(e)) commit()
                 if (e.key === 'Escape') cancel()
               }}
               rows={2}
@@ -262,7 +264,11 @@ function MemoryRow({ memory }: { memory: MemoryItem }) {
             variant="ghost"
             size="icon-xs"
             className="text-muted-foreground"
-            onClick={() => setEditing(true)}
+            onClick={() => {
+              setText(memory.text)
+              update.reset()
+              setEditing(true)
+            }}
             aria-label="编辑这条记忆"
           >
             <Pencil className="size-3.5" />
@@ -300,15 +306,16 @@ function MemoryList({ index }: { index: MemoryIndex }) {
     for (const m of index.memories) map.set(scopeValue(m.project), m.scope_label)
     return [...map.entries()]
   }, [index.memories])
+  const effectiveScope = scope === 'all' || scopes.some(([value]) => value === scope) ? scope : 'all'
   const items = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return index.memories.filter(
       (m) =>
         (kind === 'all' || m.kind === kind) &&
-        (scope === 'all' || scopeValue(m.project) === scope) &&
+        (effectiveScope === 'all' || scopeValue(m.project) === effectiveScope) &&
         (!needle || m.text.toLowerCase().includes(needle)),
     )
-  }, [index.memories, kind, scope, q])
+  }, [index.memories, kind, effectiveScope, q])
   const counts = useMemo(() => {
     const result: Record<string, number> = { all: index.memories.length }
     for (const m of index.memories) result[m.kind] = (result[m.kind] ?? 0) + 1
@@ -346,7 +353,7 @@ function MemoryList({ index }: { index: MemoryIndex }) {
             label="按范围筛选"
             prefix="范围"
             align="end"
-            value={scope}
+            value={effectiveScope}
             onChange={setScope}
             options={[{ value: 'all', label: '全部' }, ...scopes.map(([value, label]) => ({ value, label }))]}
           />
@@ -387,7 +394,7 @@ function MemoryList({ index }: { index: MemoryIndex }) {
         ) : (
           <ul className="divide-y divide-border">
             {items.map((m) => (
-              <MemoryRow key={`${m.id}-${m.updated_at}`} memory={m} />
+              <MemoryRow key={m.id} memory={m} />
             ))}
           </ul>
         )}
