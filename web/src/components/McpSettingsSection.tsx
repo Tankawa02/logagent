@@ -1,5 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronDown, CircleAlert, Eye, EyeOff, KeyRound, Pencil, PlugZap, Plus, Shield, ShieldOff, Trash2, X } from 'lucide-react'
+import {
+  Check,
+  ChevronDown,
+  CircleAlert,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Pencil,
+  PlugZap,
+  Plus,
+  Shield,
+  ShieldOff,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../lib/api'
@@ -9,7 +24,7 @@ import type { McpConfigResponse, McpServer, McpServerPayload, McpTestResult, Mcp
 import { useConfirm, useToast } from './Feedback'
 import { Presence, usePresenceProps } from './Presence'
 import { SegmentThumb } from './SegmentThumb'
-import { Badge, Button, Collapse, ErrorBox, inputClass, Spinner, Switch } from './ui'
+import { Badge, Button, Collapse, EmptyState, ErrorBox, inputClass, Spinner, Switch } from './ui'
 
 const FIELD = inputClass('md')
 
@@ -33,6 +48,49 @@ function splitPatterns(raw: string): string[] {
     .filter(Boolean)
 }
 
+function serverMonogram(name: string): string {
+  const parts = name.split(/[-_./\s]+/).filter(Boolean)
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase()
+  return name.slice(0, 2).toUpperCase() || 'MC'
+}
+
+/** 构造保留所有脱敏凭据（env / headers / url）的完整保存 payload，用于列表上的快捷启停开关 */
+function payloadWithEnabled(srv: McpServer, enabled: boolean): McpServerPayload {
+  const env: Record<string, string> = { ...(srv.env ?? {}) }
+  const preserveEnv = Object.keys(srv.masked_env ?? {})
+  for (const key of preserveEnv) {
+    if (!(key in env)) env[key] = ''
+  }
+
+  const headers: Record<string, string> = { ...(srv.headers ?? {}) }
+  const preserveHeaders = Object.keys(srv.masked_headers ?? {})
+  for (const key of preserveHeaders) {
+    if (!(key in headers)) headers[key] = ''
+  }
+
+  return {
+    transport: srv.transport,
+    enabled,
+    read_only: srv.read_only,
+    strict_read_only: srv.read_only && srv.strict_read_only,
+    command: srv.transport === 'stdio' ? (srv.command ?? null) : null,
+    args: srv.transport === 'stdio' ? (srv.args ?? []) : [],
+    cwd: srv.transport === 'stdio' ? (srv.cwd ?? null) : null,
+    env: srv.transport === 'stdio' ? env : {},
+    preserve_env: srv.transport === 'stdio' ? preserveEnv : [],
+    url: srv.transport !== 'stdio' ? (srv.url ?? null) : null,
+    preserve_url: srv.transport !== 'stdio' && Boolean(srv.url_redacted),
+    headers: srv.transport !== 'stdio' ? headers : {},
+    preserve_headers: srv.transport !== 'stdio' ? preserveHeaders : [],
+    allow_tools: srv.allow_tools ?? [],
+    deny_tools: srv.deny_tools ?? [],
+    timeout: srv.timeout ?? null,
+    connect_timeout: srv.connect_timeout ?? null,
+    max_output_chars: srv.max_output_chars ?? null,
+    description: srv.description ?? '',
+  }
+}
+
 export function McpSettingsSection() {
   const client = useQueryClient()
   const toast = useToast()
@@ -42,6 +100,7 @@ export function McpSettingsSection() {
   const [testResults, setTestResults] = useState<Record<string, McpTestResult>>({})
   const [testingNames, setTestingNames] = useState<Set<string>>(() => new Set())
   const [testErrors, setTestErrors] = useState<Record<string, string>>({})
+  const [togglingName, setTogglingName] = useState<string | null>(null)
 
   const clearServerTest = (name: string) => {
     setTestResults((prev) => {
@@ -88,6 +147,25 @@ export function McpSettingsSection() {
     },
   })
 
+  const toggleServer = useMutation({
+    mutationFn: ({ srv, nextEnabled }: { srv: McpServer; nextEnabled: boolean }) =>
+      api.saveMcpServer(srv.name, payloadWithEnabled(srv, nextEnabled)),
+    onMutate: ({ srv }) => {
+      setTogglingName(srv.name)
+    },
+    onSuccess: (next, { srv, nextEnabled }) => {
+      client.setQueryData(['mcp'], next)
+      invalidateMcpServers(client)
+      toast(nextEnabled ? `已启用 MCP 服务「${srv.name}」` : `已停用 MCP 服务「${srv.name}」`)
+    },
+    onError: (err: Error) => {
+      toast(err.message, 'error')
+    },
+    onSettled: () => {
+      setTogglingName(null)
+    },
+  })
+
   const deleteServer = useMutation({
     mutationFn: (name: string) => api.deleteMcpServer(name),
     onSuccess: (next, name) => {
@@ -111,168 +189,217 @@ export function McpSettingsSection() {
   const data = mcp.data
 
   return (
-    <section id="mcp" aria-labelledby="mcp-title" className="scroll-mt-14 rounded-xl border border-border bg-card lg:scroll-mt-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
+    <section id="mcp" aria-labelledby="mcp-title" className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 id="mcp-title" className="text-sm font-semibold text-foreground">
+            <h2 id="mcp-title" className="text-[15px] font-semibold tracking-tight text-foreground">
               MCP 数据源
             </h2>
-            <Badge tone="gray">即时生效</Badge>
+            <Badge tone="blue" size="xs">
+              即时生效
+            </Badge>
           </div>
-          <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-            接入通用 MCP 服务（stdio / Streamable HTTP / SSE），免下载直连远程日志、指标、文档或其他数据源
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            接入通用 MCP 服务（stdio / Streamable HTTP / SSE），直连远程日志、指标、文档或其他数据源；修改立即写入配置，无需点底部保存。
           </p>
         </div>
-        <Button type="button" variant="secondary" size="xs" onClick={() => setEditing({ mode: 'create' })} disabled={mcp.isLoading}>
+        <Button type="button" variant="primary" size="sm" onClick={() => setEditing({ mode: 'create' })} disabled={mcp.isLoading}>
           <Plus className="size-3.5" aria-hidden />
           添加 MCP 服务
         </Button>
       </div>
 
-      <div className="divide-y divide-border px-5 py-4">
-        {mcp.isLoading && (
-          <div className="flex items-center gap-2 py-4 text-xs text-muted-foreground">
-            <Spinner />
-            正在读取 MCP 配置…
-          </div>
-        )}
-        {mcp.error && <ErrorBox error={mcp.error} />}
+      {mcp.isLoading && (
+        <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-6 text-xs text-muted-foreground">
+          <Spinner />
+          正在读取 MCP 配置…
+        </div>
+      )}
+      {mcp.error && <ErrorBox error={mcp.error} />}
 
-        {data && (
-          <>
-            {/* 1. 服务列表 */}
-            <div className="pb-5">
-              {data.servers.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-border bg-muted/25 px-4 py-6 text-center">
-                  <PlugZap className="mx-auto size-5 text-muted-foreground" aria-hidden />
-                  <p className="mt-2 text-[13px] font-medium text-foreground">还没有配置 MCP 服务</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    点击右上角「添加 MCP 服务」接入本地命令（stdio）或远程 HTTP / SSE MCP 服务，新建分析时即可直接勾选使用。
-                  </p>
+      {data && (
+        <>
+          {/* 1. 服务卡片列表 */}
+          {data.servers.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-card/60">
+              <EmptyState icon={PlugZap} title="还没有配置 MCP 服务">
+                <p>接入本地命令（stdio）或远程 HTTP / SSE MCP 服务，新建分析时即可直接勾选使用。</p>
+                <div className="mt-4">
+                  <Button type="button" variant="secondary" size="sm" onClick={() => setEditing({ mode: 'create' })}>
+                    <Plus className="size-3.5" aria-hidden />
+                    添加第一个 MCP 服务
+                  </Button>
                 </div>
-              ) : (
-                <div className="space-y-3">
-                  {data.servers.map((srv) => {
-                    const result = testResults[srv.name]
-                    const errText = testErrors[srv.name]
-                    const testing = testingNames.has(srv.name)
-                    return (
-                      <div
-                        key={srv.name}
-                        className="rounded-xl border border-border bg-background/60 p-3.5 transition-colors hover:border-border/80"
-                      >
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-mono text-[13px] font-semibold text-foreground">{srv.name}</span>
-                              <Badge tone="blue">{TRANSPORT_LABELS[srv.transport]}</Badge>
-                              {srv.enabled ? (
-                                srv.default_active ? (
-                                  <Badge tone="green">默认启用</Badge>
-                                ) : (
-                                  <Badge tone="gray">按需勾选</Badge>
-                                )
-                              ) : (
-                                <Badge tone="gray">已停用</Badge>
-                              )}
-                              {srv.read_only ? (
-                                <Badge tone="gray">
-                                  <Shield className="size-3" aria-hidden />
-                                  {srv.strict_read_only ? '严格只读' : '只读'}
+              </EmptyState>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {data.servers.map((srv) => {
+                const result = testResults[srv.name]
+                const errText = testErrors[srv.name]
+                const testing = testingNames.has(srv.name)
+                const canQuickToggle = srv.editable && !srv.overridden_by_project
+                const toggling = togglingName === srv.name
+                return (
+                  <div
+                    key={srv.name}
+                    className="rounded-xl border border-border bg-card p-4 shadow-card transition-colors hover:border-input"
+                  >
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        <span
+                          aria-hidden
+                          className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-bold tracking-tight ${
+                            srv.enabled ? 'bg-brand-soft text-brand-strong' : 'bg-muted text-muted-foreground'
+                          }`}
+                        >
+                          {serverMonogram(srv.name)}
+                        </span>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`font-mono text-[13.5px] font-semibold ${
+                                srv.enabled ? 'text-foreground' : 'text-muted-foreground'
+                              }`}
+                            >
+                              {srv.name}
+                            </span>
+                            <Badge tone="blue" size="xs">
+                              {TRANSPORT_LABELS[srv.transport]}
+                            </Badge>
+                            {srv.enabled ? (
+                              srv.default_active ? (
+                                <Badge tone="green" size="xs" dot>
+                                  默认启用
                                 </Badge>
                               ) : (
-                                <Badge tone="amber">
-                                  <ShieldOff className="size-3" aria-hidden />
-                                  读写
+                                <Badge tone="gray" size="xs">
+                                  按需勾选
                                 </Badge>
-                              )}
-                              {srv.source === 'project' && <Badge tone="amber">项目配置（只读）</Badge>}
-                              {srv.overridden_by_project && <Badge tone="amber">已被项目配置覆盖</Badge>}
-                            </div>
-                            <p className="truncate font-mono text-xs text-muted-foreground" title={srv.target_preview}>
-                              {srv.target_preview || '—'}
-                            </p>
-                            {srv.description && <p className="text-xs leading-5 text-muted-foreground">{srv.description}</p>}
-                            {(srv.allow_tools.length > 0 || srv.deny_tools.length > 0) && (
-                              <p className="font-mono text-[11px] leading-4 text-muted-foreground [overflow-wrap:anywhere]">
-                                {srv.allow_tools.length > 0 && `allow: ${srv.allow_tools.join(', ')}`}
-                                {srv.allow_tools.length > 0 && srv.deny_tools.length > 0 && ' · '}
-                                {srv.deny_tools.length > 0 && `deny: ${srv.deny_tools.join(', ')}`}
-                              </p>
+                              )
+                            ) : (
+                              <Badge tone="gray" size="xs">
+                                已停用
+                              </Badge>
+                            )}
+                            {srv.read_only ? (
+                              <Badge tone="gray" size="xs">
+                                <Shield className="size-3" aria-hidden />
+                                {srv.strict_read_only ? '严格只读' : '只读'}
+                              </Badge>
+                            ) : (
+                              <Badge tone="amber" size="xs">
+                                <ShieldOff className="size-3" aria-hidden />
+                                读写
+                              </Badge>
+                            )}
+                            {srv.source === 'project' && (
+                              <Badge tone="amber" size="xs">
+                                项目配置（只读）
+                              </Badge>
+                            )}
+                            {srv.overridden_by_project && (
+                              <Badge tone="amber" size="xs">
+                                已被项目配置覆盖
+                              </Badge>
                             )}
                           </div>
-                          <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2.5 sm:shrink-0 sm:border-t-0 sm:pt-0">
+                          <p className="truncate font-mono text-xs text-muted-foreground" title={srv.target_preview}>
+                            {srv.target_preview || '—'}
+                          </p>
+                          {srv.description && <p className="text-xs leading-5 text-muted-foreground">{srv.description}</p>}
+                          {(srv.allow_tools.length > 0 || srv.deny_tools.length > 0) && (
+                            <p className="font-mono text-[11px] leading-4 text-muted-foreground [overflow-wrap:anywhere]">
+                              {srv.allow_tools.length > 0 && `allow: ${srv.allow_tools.join(', ')}`}
+                              {srv.allow_tools.length > 0 && srv.deny_tools.length > 0 && ' · '}
+                              {srv.deny_tools.length > 0 && `deny: ${srv.deny_tools.join(', ')}`}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2.5 sm:shrink-0 sm:border-t-0 sm:pt-0">
+                        <Button type="button" variant="secondary" size="xs" disabled={testing} onClick={() => testServer.mutate(srv.name)}>
+                          {testing ? <Spinner className="size-3" /> : <PlugZap className="size-3.5" aria-hidden />}
+                          测试连接
+                        </Button>
+                        {srv.editable && (
+                          <>
                             <Button
                               type="button"
-                              variant="secondary"
+                              variant="ghost"
                               size="xs"
-                              disabled={testing}
-                              onClick={() => testServer.mutate(srv.name)}
+                              onClick={() => setEditing({ mode: 'edit', server: srv })}
+                              aria-label={`编辑 ${srv.name}`}
                             >
-                              {testing ? <Spinner className="size-3" /> : <PlugZap className="size-3.5" aria-hidden />}
-                              测试连接
+                              <Pencil className="size-3.5" aria-hidden />
+                              编辑
                             </Button>
-                            {srv.editable && (
-                              <>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="xs"
-                                  onClick={() => setEditing({ mode: 'edit', server: srv })}
-                                  aria-label={`编辑 ${srv.name}`}
-                                >
-                                  <Pencil className="size-3.5" aria-hidden />
-                                  编辑
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="xs"
-                                  disabled={deleteServer.isPending}
-                                  onClick={() => void requestDeleteServer(srv.name)}
-                                  aria-label={`删除 ${srv.name}`}
-                                >
-                                  <Trash2 className="size-3.5 text-muted-foreground" aria-hidden />
-                                </Button>
-                              </>
-                            )}
-                          </div>
-                        </div>
-
-                        {errText && (
-                          <p className="mt-2.5 flex items-center gap-1.5 text-xs text-red-700 dark:text-red-300">
-                            <CircleAlert className="size-3.5 shrink-0" aria-hidden />
-                            {errText}
-                          </p>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              disabled={deleteServer.isPending}
+                              onClick={() => void requestDeleteServer(srv.name)}
+                              aria-label={`删除 ${srv.name}`}
+                            >
+                              <Trash2 className="size-3.5 text-muted-foreground" aria-hidden />
+                            </Button>
+                          </>
                         )}
-                        {result && <TestResultBanner result={result} />}
+                        {canQuickToggle && (
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={srv.enabled}
+                            aria-label={`${srv.enabled ? '停用' : '启用'} ${srv.name}`}
+                            title={srv.enabled ? '点击停用此服务' : '点击启用此服务'}
+                            disabled={toggling}
+                            onClick={() => toggleServer.mutate({ srv, nextEnabled: !srv.enabled })}
+                            className={`relative ml-1 inline-flex h-5 w-9 shrink-0 items-center rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-50 ${
+                              srv.enabled ? 'bg-primary' : 'bg-input'
+                            }`}
+                          >
+                            <span
+                              aria-hidden
+                              className={`inline-block size-4 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none ${
+                                srv.enabled ? 'translate-x-4.5' : 'translate-x-0.5'
+                              }`}
+                            />
+                          </button>
+                        )}
                       </div>
-                    )
-                  })}
-                </div>
-              )}
-              {deleteServer.error && (
-                <div className="mt-3">
-                  <ErrorBox error={deleteServer.error} />
-                </div>
-              )}
+                    </div>
+
+                    {errText && (
+                      <p className="mt-2.5 flex items-center gap-1.5 text-xs text-red-700 dark:text-red-300">
+                        <CircleAlert className="size-3.5 shrink-0" aria-hidden />
+                        {errText}
+                      </p>
+                    )}
+                    {result && <TestResultBanner result={result} />}
+                  </div>
+                )
+              })}
             </div>
+          )}
 
-            {/* 2. MCP 密钥管理 */}
-            <McpSecretsBlock
-              data={data}
-              onUpdated={(secrets) => {
-                client.setQueryData<McpConfigResponse | undefined>(['mcp'], (prev) => (prev ? { ...prev, secrets } : prev))
-                invalidateMcpSecrets(client)
-              }}
-            />
+          {deleteServer.error && <ErrorBox error={deleteServer.error} />}
 
-            {/* 3. 全局默认参数 */}
-            <McpDefaultsBlock data={data} onUpdated={(next) => client.setQueryData(['mcp'], next)} />
-          </>
-        )}
-      </div>
+          {/* 2. MCP 密钥管理 */}
+          <McpSecretsBlock
+            data={data}
+            onUpdated={(secrets) => {
+              client.setQueryData<McpConfigResponse | undefined>(['mcp'], (prev) => (prev ? { ...prev, secrets } : prev))
+              invalidateMcpSecrets(client)
+            }}
+          />
+
+          {/* 3. 全局默认参数 */}
+          <McpDefaultsBlock data={data} onUpdated={(next) => client.setQueryData(['mcp'], next)} />
+        </>
+      )}
 
       <Presence>
         {editing && (
@@ -300,8 +427,8 @@ function TestResultBanner({ result }: { result: McpTestResult }) {
 
   if (!result.ok) {
     return (
-      <div className="mt-2.5 animate-tab-in rounded-lg border border-red-200 bg-red-50/70 px-3 py-2 text-xs text-red-700 motion-reduce:animate-none dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
-        <span className="inline-flex items-center gap-1.5 font-medium">
+      <div className="mt-3 animate-tab-in rounded-lg border border-red-200 bg-red-50/70 px-3 py-2 text-xs text-red-700 motion-reduce:animate-none dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+        <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
           <CircleAlert className="size-3.5 shrink-0" aria-hidden />
           连接失败 · {result.latency_s.toFixed(2)}s
         </span>
@@ -311,9 +438,9 @@ function TestResultBanner({ result }: { result: McpTestResult }) {
   }
 
   return (
-    <div className="mt-2.5 animate-tab-in rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs motion-reduce:animate-none dark:border-emerald-500/30 dark:bg-emerald-500/10">
+    <div className="mt-3 animate-tab-in rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs motion-reduce:animate-none dark:border-emerald-500/30 dark:bg-emerald-500/10">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex flex-wrap items-center gap-1.5 text-emerald-700 dark:text-emerald-300">
+        <span className="inline-flex flex-wrap items-center gap-1.5 tabular-nums text-emerald-700 dark:text-emerald-300">
           <Check className="size-3.5 shrink-0" aria-hidden />
           <span className="font-medium">连接成功 · {result.latency_s.toFixed(2)}s</span>
           {result.server_info && <span className="font-mono text-[11px] opacity-80">· {result.server_info}</span>}
@@ -422,88 +549,97 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
   }
 
   return (
-    <div className="py-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <KeyRound className="size-3.5 text-muted-foreground" aria-hidden />
-        <h3 className="text-[13px] font-medium text-foreground">MCP 密钥（credentials.toml）</h3>
+    <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/35 px-4 py-2.5">
+        <div className="flex items-center gap-2">
+          <KeyRound className="size-3.5 text-muted-foreground" aria-hidden />
+          <h3 className="text-xs font-semibold text-foreground">MCP 密钥管理</h3>
+          <Badge tone="gray" size="xs" className="tabular-nums">
+            {data.secrets.length} 项
+          </Badge>
+        </div>
+        <span className="font-mono text-[11px] text-muted-foreground">credentials.toml · 0600</span>
       </div>
-      <p className="mt-1 text-xs leading-5 text-muted-foreground">
-        单独保存在 <code className="font-mono [overflow-wrap:anywhere]">{data.credentials_path}</code>（权限
-        0600），从不回传原文。在服务配置的 <code className="font-mono">env</code> / <code className="font-mono">headers</code> /{' '}
-        <code className="font-mono">url</code> 中用 <code className="font-mono">{'${变量名}'}</code> 引用；同名环境变量优先。
-      </p>
 
-      {data.secrets.length > 0 && (
-        <ul className="mt-3 divide-y divide-border rounded-lg border border-border bg-background/50">
-          {data.secrets.map((sec) => (
-            <li key={sec.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <code className="font-mono font-medium text-foreground [overflow-wrap:anywhere]">{sec.name}</code>
-                <span className="font-mono text-muted-foreground">{sec.masked}</span>
-                {sec.overridden_by_env && <Badge tone="gray">环境变量优先</Badge>}
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                disabled={removeSecret.isPending}
-                onClick={() => void requestDeleteSecret(sec.name)}
-              >
-                删除
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <div className="space-y-3 p-4">
+        <p className="text-xs leading-5 text-muted-foreground">
+          单独保存在 <code className="font-mono [overflow-wrap:anywhere]">{data.credentials_path}</code>，从不回传原文。在服务配置的{' '}
+          <code className="font-mono">env</code> / <code className="font-mono">headers</code> / <code className="font-mono">url</code> 中用{' '}
+          <code className="font-mono">{'${变量名}'}</code> 引用；同名环境变量优先。
+        </p>
 
-      <div className="mt-3 grid gap-2 sm:grid-cols-[220px_minmax(0,1fr)_auto]">
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          disabled={saveSecret.isPending}
-          placeholder="变量名，如 LOG_API_TOKEN"
-          autoComplete="off"
-          spellCheck={false}
-          className={`${FIELD} font-mono`}
-          aria-label="MCP 密钥变量名"
-        />
-        <div className="relative min-w-0">
+        {data.secrets.length > 0 && (
+          <ul className="divide-y divide-border rounded-lg border border-border bg-background/50">
+            {data.secrets.map((sec) => (
+              <li key={sec.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <code className="font-mono font-medium text-foreground [overflow-wrap:anywhere]">{sec.name}</code>
+                  <span className="font-mono text-muted-foreground">{sec.masked}</span>
+                  {sec.overridden_by_env && (
+                    <Badge tone="gray" size="xs">
+                      环境变量优先
+                    </Badge>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  disabled={removeSecret.isPending}
+                  onClick={() => void requestDeleteSecret(sec.name)}
+                >
+                  删除
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <div className="grid gap-2 sm:grid-cols-[220px_minmax(0,1fr)_auto]">
           <input
-            type={visible ? 'text' : 'password'}
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
             disabled={saveSecret.isPending}
-            placeholder="输入密钥值（保存后仅显示掩码）"
-            autoComplete="new-password"
+            placeholder="变量名，如 LOG_API_TOKEN"
+            autoComplete="off"
             spellCheck={false}
-            className={`${FIELD} pr-9 font-mono`}
-            aria-label="MCP 密钥值"
+            className={`${FIELD} font-mono`}
+            aria-label="MCP 密钥变量名"
           />
-          <button
+          <div className="relative min-w-0">
+            <input
+              type={visible ? 'text' : 'password'}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              disabled={saveSecret.isPending}
+              placeholder="输入密钥值（保存后仅显示掩码）"
+              autoComplete="new-password"
+              spellCheck={false}
+              className={`${FIELD} pr-9 font-mono`}
+              aria-label="MCP 密钥值"
+            />
+            <button
+              type="button"
+              onClick={() => setVisible((v) => !v)}
+              aria-label={visible ? '隐藏密钥' : '显示密钥'}
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+            >
+              {visible ? <EyeOff className="size-3.5" aria-hidden /> : <Eye className="size-3.5" aria-hidden />}
+            </button>
+          </div>
+          <Button
             type="button"
-            onClick={() => setVisible((v) => !v)}
-            aria-label={visible ? '隐藏密钥' : '显示密钥'}
-            className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+            variant="secondary"
+            size="md"
+            disabled={!name.trim() || !value.trim() || saveSecret.isPending}
+            onClick={() => saveSecret.mutate({ secretName: name.trim(), secretValue: value })}
           >
-            {visible ? <EyeOff className="size-3.5" aria-hidden /> : <Eye className="size-3.5" aria-hidden />}
-          </button>
+            {saveSecret.isPending && <Spinner className="size-3" />}
+            保存密钥
+          </Button>
         </div>
-        <Button
-          type="button"
-          variant="secondary"
-          size="md"
-          disabled={!name.trim() || !value.trim() || saveSecret.isPending}
-          onClick={() => saveSecret.mutate({ secretName: name.trim(), secretValue: value })}
-        >
-          {saveSecret.isPending && <Spinner className="size-3" />}
-          保存密钥
-        </Button>
+        {(saveSecret.error || removeSecret.error) && <ErrorBox error={(saveSecret.error || removeSecret.error)!} />}
       </div>
-      {(saveSecret.error || removeSecret.error) && (
-        <div className="mt-2">
-          <ErrorBox error={(saveSecret.error || removeSecret.error)!} />
-        </div>
-      )}
     </div>
   )
 }
@@ -543,18 +679,22 @@ function McpDefaultsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpda
   })
 
   return (
-    <div className="pt-4">
+    <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex w-full items-center justify-between text-left text-xs font-medium text-muted-foreground hover:text-foreground"
+        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/35"
       >
-        <span>
-          全局默认超时与输出截断（当前生效：{data.defaults.default_timeout}s / 握手 {data.defaults.connect_timeout}s / 单次上限{' '}
-          {data.defaults.max_output_chars.toLocaleString()} 字）
-        </span>
-        <ChevronDown className={`size-3.5 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <SlidersHorizontal className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="text-xs font-semibold text-foreground">全局默认超时与输出截断</span>
+          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+            调用 {data.defaults.default_timeout}s · 握手 {data.defaults.connect_timeout}s · 上限{' '}
+            {data.defaults.max_output_chars.toLocaleString()} 字
+          </span>
+        </div>
+        <ChevronDown className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
       </button>
       <Collapse open={open}>
         <form
@@ -562,7 +702,7 @@ function McpDefaultsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpda
             e.preventDefault()
             if (!save.isPending) save.mutate()
           }}
-          className="mt-3 space-y-3"
+          className="space-y-3 border-t border-border p-4"
         >
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="space-y-1">
@@ -579,7 +719,7 @@ function McpDefaultsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpda
                   setSavedNotice(false)
                 }}
                 placeholder={`默认 ${data.defaults.default_timeout}`}
-                className={FIELD}
+                className={`${FIELD} font-mono`}
               />
             </label>
             <label className="space-y-1">
@@ -596,7 +736,7 @@ function McpDefaultsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpda
                   setSavedNotice(false)
                 }}
                 placeholder={`默认 ${data.defaults.connect_timeout}`}
-                className={FIELD}
+                className={`${FIELD} font-mono`}
               />
             </label>
             <label className="space-y-1">
@@ -613,7 +753,7 @@ function McpDefaultsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpda
                   setSavedNotice(false)
                 }}
                 placeholder={`默认 ${data.defaults.max_output_chars}`}
-                className={FIELD}
+                className={`${FIELD} font-mono`}
               />
             </label>
           </div>
@@ -857,7 +997,7 @@ function McpServerModal({
               </label>
               <KvEditor
                 label="环境变量（env）"
-                hint="敏感值建议写成 ${VAR_NAME}，保存后可在设置页「MCP 密钥」中单独录入"
+                hint="敏感值建议写成 ${VAR_NAME}，保存后可在设置页「MCP 密钥管理」中单独录入"
                 rows={envRows}
                 onChange={setEnvRows}
                 onAdd={() => {
@@ -888,7 +1028,7 @@ function McpServerModal({
               </label>
               <KvEditor
                 label="请求头（headers）"
-                hint="如 Authorization = Bearer ${METRICS_TOKEN}，密钥可在设置页「MCP 密钥」中单独录入"
+                hint="如 Authorization = Bearer ${METRICS_TOKEN}，密钥可在设置页「MCP 密钥管理」中单独录入"
                 rows={headerRows}
                 onChange={setHeaderRows}
                 onAdd={() => {
