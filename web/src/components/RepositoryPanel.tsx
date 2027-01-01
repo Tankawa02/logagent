@@ -19,7 +19,7 @@ function enter(event: KeyboardEvent<HTMLInputElement>, submit: () => void) {
   submit()
 }
 
-function SwitchBranch({
+export function SwitchBranch({
   item,
   disabled,
   onSwitch,
@@ -87,7 +87,7 @@ type Action =
   | { kind: 'sync'; item: RepositorySnapshot; body: { ref?: string; url?: string } }
   | { kind: 'clean'; items: RepositorySnapshot[]; oldOnly: boolean }
 
-function CopyPath({ path }: { path: string }) {
+export function CopyPath({ path }: { path: string }) {
   const { state, copy } = useCopy()
   return (
     <Button
