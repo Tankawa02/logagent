@@ -166,6 +166,92 @@ def test_cleanup_fails_closed_when_session_references_cannot_be_read(remote, tmp
     assert source.path.is_dir()
 
 
+def test_recursive_delete_releases_writer_and_cannot_remove_republished_version(remote, monkeypatch):
+    source = repos.import_repository(URL)
+    other = repos.import_repository(URL + "#release/v2")
+    root = source.path.parent
+    remove = cache.shutil.rmtree
+    calls = []
+
+    def delete(path, **kwargs):
+        if Path(path).name.startswith(".cleanup-"):
+            calls.append(path)
+            assert not source.path.exists()
+            assert (path / source.path.name / "service.py").is_file()
+            with closing(sqlite3.connect(root / ".index.sqlite3", timeout=0)) as db:
+                db.execute("BEGIN IMMEDIATE")
+                assert db.execute("SELECT name FROM snapshots").fetchall() == [(other.path.name,)]
+            with closing(sqlite3.connect(default_db_path())) as conn:
+                SessionStore(conn).touch("other", [], [str(other.path)], "m")
+            assert repos.import_repository(URL) == source
+        remove(path, **kwargs)
+
+    monkeypatch.setattr(cache.shutil, "rmtree", delete)
+    cache.clean_snapshots([source.path.name], old_only=True)
+    assert len(calls) == 1 and not calls[0].exists()
+    assert (source.path / "service.py").read_text() == "a"
+    assert [item.sessions for item in cache.list_snapshots()] == [0, 1]
+
+
+def test_batch_cleanup_rolls_back_moves_and_index_on_failure(remote, monkeypatch):
+    first = repos.import_repository(URL)
+    second = repos.import_repository(URL + "#release/v2")
+    root = first.path.parent
+    before = cache.list_snapshots()
+    rename = Path.rename
+    moves = []
+
+    def fail_second(path, target):
+        if path.parent == root:
+            moves.append(path)
+            if len(moves) == 2:
+                raise PermissionError("busy")
+        return rename(path, target)
+
+    monkeypatch.setattr(Path, "rename", fail_second)
+    with pytest.raises(PermissionError, match="busy"):
+        cache.clean_snapshots([first.path.name, second.path.name])
+    assert cache.list_snapshots() == before
+    assert not list(root.glob(".cleanup-*"))
+
+
+def test_cleanup_restores_files_on_sqlite_commit_failure(remote, monkeypatch):
+    source = repos.import_repository(URL)
+    root = source.path.parent
+    before = cache.list_snapshots()
+    connect = sqlite3.connect
+    with closing(connect(root / ".index.sqlite3")) as reader:
+        # 读事务允许 BEGIN IMMEDIATE 和 DELETE，但会阻止提交。
+        reader.execute("PRAGMA journal_mode=DELETE")
+        reader.execute("BEGIN")
+        reader.execute("SELECT name FROM snapshots").fetchall()
+        monkeypatch.setattr(sqlite3, "connect", lambda *a, **kw: connect(*a, timeout=0, **kw))
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            cache.clean_snapshots([source.path.name])
+    assert (source.path / "service.py").read_text() == "a"
+    assert cache.list_snapshots() == before
+    assert not list(root.glob(".cleanup-*"))
+
+
+def test_failed_disk_cleanup_is_retried_without_sweeping_unrelated_directories(remote, monkeypatch):
+    first = repos.import_repository(URL)
+    second = repos.import_repository(URL + "#release/v2")
+    root = first.path.parent
+    unrelated = root / (".cleanup-" + "0" * 32)
+    unrelated.mkdir()
+    with monkeypatch.context() as patch:
+        def fail(*args, **kwargs):
+            raise PermissionError("busy")
+
+        patch.setattr(cache.shutil, "rmtree", fail)
+        with pytest.raises(repos.RepositoryError, match="重试"):
+            cache.clean_snapshots([first.path.name])
+    assert [s.id for s in cache.list_snapshots()] == [second.path.name]
+    assert len(list(root.glob(".cleanup-*"))) == 2
+    cache.clean_snapshots([second.path.name])
+    assert list(root.glob(".cleanup-*")) == [unrelated]
+
+
 def test_remote_branch_lookup_is_explicit_and_filtered(monkeypatch):
     def run(cmd, **kwargs):
         assert cmd[-1] == URL + ".git" and "ls-remote" in cmd
