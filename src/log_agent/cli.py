@@ -16,7 +16,7 @@ from rich.text import Text
 from . import __version__
 from .chat_session import ChatSession
 from .chat_session import new_session_name as _new_session_name
-from .cli_context import _base_rows, _build_context_message, _run_config, _skill_sources
+from .cli_context import _base_rows, _build_context_message, _run_config, _skill_sources, resolve_code
 from .render import StreamRenderer, info_panel
 from .report import ReportView
 from .term import console, glyphs, reset_cursor_line
@@ -80,7 +80,7 @@ class MemoryMode(StrEnum):
 LOG_HELP = "日志文件路径，可重复传多个；支持通配符（如 'logs/app*.log'）、.gz 压缩日志，'-' 表示从管道读取"
 CODE_HELP = "源码目录路径（可选，可重复传多个以同时分析多个代码库）"
 
-_opt_code = typer.Option(None, "--code", "-c", help=CODE_HELP, exists=True, file_okay=False)
+_opt_code = typer.Option(None, "--code", "-c", help="源码目录或 GitHub / GitLab.com 仓库地址，可加 #分支或标签，可重复传入")
 _opt_skills = typer.Option(
     None, "--skills",
     help="额外的 skill 目录（每个子目录一份 SKILL.md 排查手册），可重复传；"
@@ -180,7 +180,7 @@ def _fail(message: str) -> None:
 
 def _prepare(
     log: list[str] | None,
-    code: list[Path] | None,
+    code: list[str] | None,
     encoding: str | None,
     no_redact: bool,
     since: str | None = None,
@@ -208,7 +208,11 @@ def _prepare(
             _fail(str(exc))
     else:
         log_paths = []
-    code_paths = [str(c.expanduser().resolve()) for c in (code or [])]
+    try:
+        resolved = [resolve_code(c) for c in dict.fromkeys(code or [])]
+        code_paths = list(dict.fromkeys(resolved))
+    except ValueError as exc:
+        _fail(str(exc))
     from .scope import set_scope
 
     set_scope(log_paths, code_paths)
@@ -333,7 +337,7 @@ def _finding_exit_code(result, fail_on: FailOn) -> int:
 @app.command()
 def analyze(
     log: list[str] = typer.Option(None, "--log", "-l", help=LOG_HELP + "；启用 MCP 或 --log-skill 时可省略"),
-    code: list[Path] = _opt_code,
+    code: list[str] = _opt_code,
     question: str = typer.Option(
         "请分析这份日志，定位异常的根因并给出修复建议。",
         "--question", "-q", help="你想让 agent 回答的具体问题",
@@ -660,7 +664,7 @@ def chat(
         None, "--log", "-l",
         help=LOG_HELP.replace("，'-' 表示从管道读取", "") + "；续上已有会话时可省略，沿用上次的日志",
     ),
-    code: list[Path] = _opt_code,
+    code: list[str] = _opt_code,
     model: str = _opt_model,
     base_url: str = _opt_base_url,
     session: str = typer.Option(
@@ -701,7 +705,7 @@ def chat(
                 if missing:
                     _fail(f"会话 '{stored.name}' 上次使用的日志已不存在：{missing[0]}\n请用 -l 重新指定日志文件。")
                 log, reused_sources = list(stored.logs), True
-                code = code or [Path(p) for p in stored.code]
+                code = code or list(stored.code)
             if not no_mcp and not mcp and stored.settings.get("mcp"):
                 mcp = list(stored.settings["mcp"])
             if not log_skill and stored.settings.get("log_skills"):
@@ -870,7 +874,7 @@ def chat(
 @app.command()
 def watch(
     log: list[str] = typer.Option(..., "--log", "-l", help="要盯着的日志文件，可多次指定（不支持 gzip 和管道）"),
-    code: list[Path] = _opt_code,
+    code: list[str] = _opt_code,
     pattern: str = typer.Option(None, "--pattern", "-p", help="触发分析的正则；默认是 ERROR / FATAL 级别的行"),
     question: str = typer.Option(
         "这批新出现的错误是什么原因？请定位根因并给出修复建议。", "--question", "-q", help="每次触发询问 agent 的问题",

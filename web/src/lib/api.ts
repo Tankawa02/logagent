@@ -147,6 +147,12 @@ export const api = {
       })}`,
     ),
   fsGlob: (pattern: string) => request<FsGlob>(`/api/fs/glob?${query({ pattern })}`),
+  importRepository: (url: string) =>
+    request<{ path: string; method: 'git' | 'zip' }>('/api/repositories', {
+      method: 'POST',
+      headers: CSRF_HEADERS,
+      body: JSON.stringify({ url }),
+    }),
   places: () => request<Place[]>('/api/fs/places'),
   uploadLog: (file: File) =>
     request<UploadResult>(`/api/uploads?${query({ filename: file.name || 'upload.log' })}`, {

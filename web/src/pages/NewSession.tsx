@@ -173,15 +173,17 @@ export function NewSession({ from }: { from?: string }) {
         ? { text: sourceProblem, field: logTab === 'file' ? 'log-path-input' : logSourceTabId(logTab) }
         : logValidity.invalid > 0
           ? { text: '有日志路径不存在或类型不对，先修正标红的路径', field: 'log-path-input' }
-          : codeValidity.invalid > 0
-            ? { text: '有源码目录不存在或类型不对，先修正标红的路径', field: 'code-path-input' }
-            : logValidity.checking + codeValidity.checking > 0
-              ? { text: '正在检查路径…' }
-              : timeInvalid
-                ? { text: '时间设置有误', field: firstBadTime, advanced: true }
-                : modelUnknown
-                  ? { text: '模型不在可用列表里，请重新选择', field: 'model-input', advanced: true }
-                  : null
+          : codeValidity.repositoryIssue
+            ? { text: codeValidity.repositoryIssue, field: 'code-path-input' }
+            : codeValidity.invalid > 0
+              ? { text: '有源码目录不存在或类型不对，先修正标红的路径', field: 'code-path-input' }
+              : logValidity.checking + codeValidity.checking > 0
+                ? { text: '正在检查路径…' }
+                : timeInvalid
+                  ? { text: '时间设置有误', field: firstBadTime, advanced: true }
+                  : modelUnknown
+                    ? { text: '模型不在可用列表里，请重新选择', field: 'model-input', advanced: true }
+                    : null
   const blocker = block?.text ?? null
   const ready = !blocker && !create.isPending
 

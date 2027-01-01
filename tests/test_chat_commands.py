@@ -108,6 +108,31 @@ def test_chat_retry(sample_log: Path, tmp_path: Path, monkeypatch: pytest.Monkey
 # ---------------------------------------------------------------------------
 
 
+def test_chat_remote_code_is_resolved_once_and_resumes_offline(sample_log, code_repo, tmp_path, monkeypatch):
+    from log_agent import repositories
+
+    seen = _patch(monkeypatch, [AIMessage(content="回答")])
+    urls = []
+
+    def fetch(url):
+        urls.append(url)
+        path = tmp_path / f"snapshot-{len(urls)}"
+        path.mkdir()
+        return repositories.ImportedRepository(path, "zip")
+
+    monkeypatch.setattr(repositories, "import_repository", fetch)
+    first, other = "https://github.com/org/app.git#v2", "git@gitlab.com:team/other.git"
+    result = _chat(sample_log, tmp_path, f"/add-code {other}\n问题\nexit\n",
+                   "-c", str(code_repo), "-c", first, "-s", "demo")
+    assert result.exit_code == 0, result.output
+    assert "无提交历史" in result.output and "snapshot-2" in seen[-1]
+    assert first not in seen[-1] and other not in seen[-1]
+    resumed = runner.invoke(cli.app, ["chat", "-s", "demo", "--db", str(tmp_path / "s.db")], input="/sources\nexit\n")
+    assert resumed.exit_code == 0, resumed.output
+    assert "snapshot-1" in resumed.output and "snapshot-2" in resumed.output
+    assert urls == [first, other]
+
+
 def test_chat_add_sources(
     sample_log: Path, code_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

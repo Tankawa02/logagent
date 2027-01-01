@@ -63,7 +63,7 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
       ? { ok: false, error: '结束时间早于开始时间' }
       : untilRaw
   const baselineCheck = checkRange(baseline)
-  const sourceProblem = logSourceProblem(logSource, logSkills.data?.skills)
+  const sourceProblem = logSourceProblem(logSource, logSkills.data?.skills) || codeValidity.repositoryIssue
   const blocker = sourceProblem
     ? sourceProblem
     : logValidity.invalid + codeValidity.invalid > 0

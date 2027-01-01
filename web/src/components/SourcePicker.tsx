@@ -1,5 +1,5 @@
 import { useQueries } from '@tanstack/react-query'
-import { CircleAlert, CircleCheck, FolderGit2, FolderOpen, History, Plus, Upload, X } from 'lucide-react'
+import { CircleAlert, CircleCheck, Download, FolderGit2, FolderOpen, History, Plus, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { api } from '../lib/api'
 import { LOG_UPLOAD_ACCEPT, LOG_UPLOAD_MAX_BYTES } from '../lib/attachments'
@@ -8,7 +8,7 @@ import type { FsGlob } from '../lib/types'
 import { useToast } from './Feedback'
 import { FileBrowser } from './FileBrowser'
 import { Presence } from './Presence'
-import { Spinner } from './ui'
+import { Button, Spinner } from './ui'
 
 function parentOf(path: string): string {
   const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
@@ -26,6 +26,11 @@ export function splitPaths(text: string): string[] {
 export interface SourceValidity {
   invalid: number
   checking: number
+  repositoryIssue?: string
+}
+
+function isRepository(path: string) {
+  return path.includes('://') || /^git@/i.test(path)
 }
 
 type PathStatus = { state: 'checking' } | { state: 'ok'; matched: number } | { state: 'error'; message: string }
@@ -60,7 +65,9 @@ export function SourcePicker({
 }) {
   const [browsing, setBrowsing] = useState(false)
   const [uploading, setUploading] = useState(false)
-  const [uploadError, setUploadError] = useState<string | null>(null)
+  const [importError, setImportError] = useState<string | null>(null)
+  const [fetching, setFetching] = useState(false)
+  const [repositories, setRepositories] = useState(new Map<string, { url: string; method: 'git' | 'zip' }>())
   const [dragging, setDragging] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const toast = useToast()
@@ -68,6 +75,8 @@ export function SourcePicker({
   const suggestionNames = distinctNames(suggestions)
   const [typed, setTyped] = useState('')
   const isLog = kind === 'log'
+  const remote = !isLog && isRepository(typed.trim())
+  const repositoryIssue = fetching ? '正在拉取源码…' : remote ? '请先拉取仓库或清空地址' : undefined
   const label = isLog ? '日志文件' : '源码目录'
   const inputId = `${kind}-path-input`
 
@@ -85,8 +94,8 @@ export function SourcePicker({
   const checking = statuses.filter((s) => s.state === 'checking').length
 
   useEffect(() => {
-    onValidity?.({ invalid, checking })
-  }, [invalid, checking]) // eslint-disable-line react-hooks/exhaustive-deps
+    onValidity?.({ invalid, checking, repositoryIssue })
+  }, [invalid, checking, repositoryIssue]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function add(paths: string[]) {
     onChange([...new Set([...values, ...paths.map((p) => p.trim()).filter(Boolean)])])
@@ -96,7 +105,7 @@ export function SourcePicker({
     if (!isLog) return
     const incoming = Array.from(list)
     if (incoming.length === 0) return
-    setUploadError(null)
+    setImportError(null)
     setUploading(true)
     const added: string[] = []
     const errors: string[] = []
@@ -126,9 +135,32 @@ export function SourcePicker({
         const skipNote = skippedBin > 0 ? `（跳过 ${skippedBin} 个二进制文件）` : ''
         toast(archives > 0 ? `已安全解压并添加 ${added.length} 个日志文件${skipNote}` : `已上传并添加 ${added.length} 个日志文件`)
       }
-      if (errors.length > 0) setUploadError(errors.join('；'))
+      if (errors.length > 0) setImportError(errors.join('；'))
     } finally {
       setUploading(false)
+    }
+  }
+
+  async function fetchRepository() {
+    const url = typed.trim()
+    if (fetching) return
+    if (url.includes('?') || /:\/\/[^/]*@/.test(url.replace(/^ssh:\/\/git@/i, 'ssh://'))) {
+      setImportError('请移除仓库地址中的凭据和查询参数，在运行 log-agent 的机器上配置 Git 凭据。')
+      return
+    }
+    setFetching(true)
+    setImportError(null)
+    try {
+      const { path, method } = await api.importRepository(url)
+      setRepositories((previous) => new Map(previous).set(path, { url, method }))
+      add([path])
+      setTyped('')
+      if (method === 'zip') toast('Git 未能拉取，已添加 ZIP 快照，无提交历史。', 'info')
+      else toast('已用 Git 拉取并添加源码')
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : '拉取仓库失败')
+    } finally {
+      setFetching(false)
     }
   }
 
@@ -155,7 +187,9 @@ export function SourcePicker({
   }
 
   function commitTyped() {
-    if (typed.trim()) {
+    if (remote) {
+      void fetchRepository()
+    } else if (typed.trim()) {
       add([typed])
       setTyped('')
     }
@@ -187,6 +221,7 @@ export function SourcePicker({
           {values.map((value, i) => {
             const status = statuses[i]
             const bad = status.state === 'error'
+            const repo = repositories.get(value)
             return (
               <li key={value}>
                 <div
@@ -203,17 +238,22 @@ export function SourcePicker({
                     <CircleCheck className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
                   )}
                   <span className="min-w-0 flex-1 truncate font-mono text-[13px]">
-                    <span className="text-foreground">{baseName(value) || value}</span>
-                    <span className="ml-1.5 text-muted-foreground">{parentOf(value)}</span>
+                    <span className="text-foreground">{repo ? repo.url : baseName(value) || value}</span>
+                    {!repo && <span className="ml-1.5 text-muted-foreground">{parentOf(value)}</span>}
                   </span>
-                  {status.state === 'ok' && (
-                    <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
-                      {isLog ? (status.matched > 1 ? `匹配 ${status.matched} 个文件` : '1 个文件') : '目录'}
-                    </span>
+                  {repo ? (
+                    <span className="shrink-0 text-xs text-muted-foreground">{repo.method === 'zip' ? 'ZIP · 无历史' : 'Git'}</span>
+                  ) : (
+                    status.state === 'ok' && (
+                      <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
+                        {isLog ? (status.matched > 1 ? `匹配 ${status.matched} 个文件` : '1 个文件') : '目录'}
+                      </span>
+                    )
                   )}
                   <span className="sr-only">{bad ? `，有问题：${status.message}` : status.state === 'checking' ? '，正在检查' : ''}</span>
                   <button
                     type="button"
+                    disabled={fetching}
                     onClick={() => onChange(values.filter((v) => v !== value))}
                     aria-label={`移除 ${value}`}
                     className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -251,21 +291,31 @@ export function SourcePicker({
         <input
           id={inputId}
           value={typed}
-          onChange={(e) => setTyped(e.target.value)}
+          disabled={fetching}
+          onChange={(e) => {
+            setTyped(e.target.value)
+            if (!isLog) setImportError(null)
+          }}
           onKeyDown={onKey}
-          onBlur={commitTyped}
+          onBlur={remote ? undefined : commitTyped}
           onPaste={(e) => {
             // 一次粘贴多行路径（比如从终端 ls 的输出复制）时逐行添加，而不是挤成一个路径
             const lines = splitPaths(e.clipboardData.getData('text'))
+            if (!isLog && lines.some(isRepository)) {
+              if (lines.length === 1) return
+              e.preventDefault()
+              setImportError('远程仓库请逐个粘贴并拉取。')
+              return
+            }
             if (lines.length < 2) return
             e.preventDefault()
             add(lines)
           }}
           spellCheck={false}
-          aria-label={isLog ? '输入日志路径' : '输入源码目录路径'}
-          placeholder={isLog ? '~/logs/app.log、*.log 或拖入 .zip' : '~/work/order-service'}
+          aria-label={isLog ? '输入日志路径' : '输入源码目录路径或仓库地址'}
+          placeholder={isLog ? '~/logs/app.log、*.log 或拖入 .zip' : '本地目录或 GitHub / GitLab 仓库地址'}
           className={`h-9 w-full rounded-lg border bg-background pl-3 font-mono text-[13px] outline-none placeholder:font-sans placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40 ${
-            isLog ? 'pr-[5.5rem]' : 'pr-16'
+            isLog || remote ? 'pr-[5.5rem]' : 'pr-16'
           } ${dragging ? 'border-primary ring-2 ring-ring/30' : 'border-input'}`}
         />
         <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
@@ -281,28 +331,47 @@ export function SourcePicker({
               {uploading ? <Spinner className="size-3.5" /> : <Upload className="size-4" />}
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setBrowsing(true)}
-            aria-label={isLog ? '浏览文件' : '浏览目录'}
-            title={isLog ? '浏览本机文件' : '浏览本机目录'}
-            className={INPUT_ICON_BUTTON}
-          >
-            <FolderOpen className="size-4" />
-          </button>
-          <button type="button" onClick={commitTyped} disabled={!typed.trim()} aria-label={`添加${label}`} className={INPUT_ICON_BUTTON}>
-            <Plus className="size-4" />
-          </button>
+          {remote ? (
+            <Button variant="primary" size="xs" onClick={commitTyped} disabled={fetching}>
+              {fetching ? <Spinner /> : <Download className="size-3.5" aria-hidden />}
+              {fetching ? '拉取中' : '拉取'}
+            </Button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setBrowsing(true)}
+                aria-label={isLog ? '浏览文件' : '浏览目录'}
+                title={isLog ? '浏览本机文件' : '浏览本机目录'}
+                className={INPUT_ICON_BUTTON}
+              >
+                <FolderOpen className="size-4" />
+              </button>
+              <button
+                type="button"
+                onClick={commitTyped}
+                disabled={!typed.trim()}
+                aria-label={`添加${label}`}
+                className={INPUT_ICON_BUTTON}
+              >
+                <Plus className="size-4" />
+              </button>
+            </>
+          )}
         </div>
       </div>
 
-      {uploadError && (
+      {importError && (
         <p role="alert" className="mt-1.5 text-xs text-red-700 dark:text-red-300">
-          {uploadError}
+          {importError}
         </p>
       )}
 
-      {suggestions.length > 0 ? (
+      {remote ? (
+        <p role="status" className="mt-2 text-xs text-muted-foreground">
+          {fetching ? '正在拉取源码，Git 不可用时会尝试下载公开 ZIP…' : '支持 HTTPS / SSH，可在地址末尾加 #分支或标签。请勿粘贴令牌。'}
+        </p>
+      ) : suggestions.length > 0 ? (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
             <History className="size-3" aria-hidden />
