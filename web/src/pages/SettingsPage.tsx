@@ -1,27 +1,58 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useLocation } from '@tanstack/react-router'
-import { Check, CircleAlert, Eye, EyeOff, Lock, PlugZap } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { isUnknownModel, ModelCombobox } from '../components/ModelCombobox'
+import { Link, useLocation } from '@tanstack/react-router'
+import { Check, CircleAlert, Cpu, Eye, EyeOff, FolderCog, Lock, PlugZap, SlidersHorizontal } from 'lucide-react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useToast } from '../components/Feedback'
 import { McpSettingsSection } from '../components/McpSettingsSection'
-import { Badge, Button, ErrorBox, FormSkeleton, inputClass, Spinner, Switch } from '../components/ui'
-import { SegmentThumb } from '../components/SegmentThumb'
-import { PageScaffold } from '../components/TopBar'
+import { isUnknownModel, ModelCombobox } from '../components/ModelCombobox'
+import { Presence, usePresenceProps } from '../components/Presence'
+import { TopBar, TopBarTitle } from '../components/TopBar'
+import { Badge, Button, ErrorBox, FormSkeleton, inputClass, Kbd, Notice, Spinner, Switch } from '../components/ui'
 import { api } from '../lib/api'
-import { scrollBehavior } from '../lib/motion'
 import { invalidateSettings } from '../lib/query-keys'
-import type { ConnectionTestResult, SettingField, SettingKey, Settings, SettingsUpdate, SettingValue } from '../lib/types'
+import { hasActiveModal, hasMod, MOD } from '../lib/shortcuts'
+import type {
+  ConnectionTestResult,
+  McpConfigResponse,
+  SettingField,
+  SettingKey,
+  Settings,
+  SettingsUpdate,
+  SettingValue,
+} from '../lib/types'
 
 const FIELD = inputClass('md')
 
-const SECTIONS = [
-  { id: 'connection', label: '模型连接' },
-  { id: 'tiering', label: '模型分层' },
-  { id: 'request', label: '请求' },
-  { id: 'defaults', label: '分析默认值' },
-  { id: 'experience', label: '排查经验' },
+type TabId = 'model' | 'mcp' | 'behavior'
+
+const TABS: { id: TabId; label: string }[] = [
+  { id: 'model', label: '模型与连接' },
   { id: 'mcp', label: 'MCP 数据源' },
-] as const
+  { id: 'behavior', label: '分析与智能' },
+]
+
+const HASH_TO_TAB: Record<string, TabId> = {
+  connection: 'model',
+  tiering: 'model',
+  request: 'model',
+  model: 'model',
+  mcp: 'mcp',
+  defaults: 'behavior',
+  experience: 'behavior',
+  behavior: 'behavior',
+}
+
+const MODEL_KEYS: ReadonlySet<SettingKey> = new Set([
+  'model',
+  'subagent_model',
+  'post_model',
+  'fallback_models',
+  'base_url',
+  'timeout',
+  'max_retries',
+])
+
+const BEHAVIOR_KEYS: ReadonlySet<SettingKey> = new Set(['timezone', 'memory', 'experience_reflection'])
 
 const KEYS: SettingKey[] = [
   'model',
@@ -53,10 +84,16 @@ function splitModels(value: string) {
 }
 
 const MEMORY_OPTIONS = [
-  { value: 'suggest', label: '主动建议', hint: '从对话里提议值得记住的内容，由你确认' },
+  { value: 'suggest', label: '主动建议', badge: '推荐', hint: '从对话里提议值得记住的内容，由你确认' },
   { value: 'explicit', label: '只记明确要求的', hint: '只有你说“记住…”时才保存' },
   { value: 'off', label: '关闭', hint: '不读取也不保存长期记忆' },
 ]
+
+const MEMORY_LABELS: Record<string, string> = {
+  suggest: '主动建议',
+  explicit: '仅显式记住',
+  off: '关闭记忆',
+}
 
 type Draft = Record<SettingKey, string>
 
@@ -77,167 +114,100 @@ function initialDraft(settings: Settings): Draft {
 
 export function SettingsPage() {
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings, staleTime: 0 })
+  const mcp = useQuery({ queryKey: ['mcp'], queryFn: api.mcp, staleTime: 30_000 })
   const location = useLocation()
   const hashTarget = (location.hash || '').replace(/^#/, '')
-  // 带 #mcp 冷启动进入时等待 MCP 区块数据就绪再定位，避免服务卡片展开前滚不到顶
-  const mcpForHash = useQuery({
-    queryKey: ['mcp'],
-    queryFn: api.mcp,
-    enabled: Boolean(settings.data && hashTarget === 'mcp'),
-  })
-  // 放在外层：保存后表单会按新数据重建，提示不能跟着丢
-  const [savedAt, setSavedAt] = useState<number | null>(null)
-  const [activeSection, setActiveSection] = useState<string>(SECTIONS[0].id)
-  const navRef = useRef<HTMLElement>(null)
-
-  // 带 #hash 跳进设置页（例如新建分析页点「管理 MCP」跳 /settings#mcp）时，等内容挂载后再滚到目标分区
-  useEffect(() => {
-    if (!settings.data) return
-    if (!hashTarget || !SECTIONS.some((s) => s.id === hashTarget)) return
-    if (hashTarget === 'mcp' && mcpForHash.isPending) return
-    const frame = requestAnimationFrame(() => {
-      const el = document.getElementById(hashTarget)
-      if (!el) return
-      el.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
-      setActiveSection(hashTarget)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [settings.data, hashTarget, mcpForHash.isPending])
+  const [activeTab, setActiveTab] = useState<TabId>(() => HASH_TO_TAB[hashTarget] ?? 'model')
+  const scrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!settings.data) return
-    let scroller: HTMLElement | null = navRef.current?.parentElement ?? null
-    while (scroller && scroller !== document.body) {
-      const overflowY = window.getComputedStyle(scroller).overflowY
-      if (overflowY === 'auto' || overflowY === 'scroll') break
-      scroller = scroller.parentElement
-    }
-    const target: HTMLElement | Window = scroller && scroller !== document.body ? scroller : window
+    const mapped = HASH_TO_TAB[hashTarget]
+    if (mapped) setActiveTab(mapped)
+  }, [hashTarget])
 
-    let raf = 0
-    const sync = () => {
-      raf = 0
-      const top = target instanceof HTMLElement ? target.getBoundingClientRect().top : 0
-      if (target instanceof HTMLElement && target.scrollTop + target.clientHeight >= target.scrollHeight - 24) {
-        setActiveSection(SECTIONS[SECTIONS.length - 1].id)
-        return
-      }
-      let current: string = SECTIONS[0].id
-      for (const sec of SECTIONS) {
-        const el = document.getElementById(sec.id)
-        if (!el) continue
-        if (el.getBoundingClientRect().top - top <= 96) current = sec.id
-      }
-      setActiveSection(current)
-    }
-    const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(sync)
-    }
-    sync()
-    target.addEventListener('scroll', onScroll, { passive: true })
-    window.addEventListener('resize', onScroll, { passive: true })
-    return () => {
-      if (raf) cancelAnimationFrame(raf)
-      target.removeEventListener('scroll', onScroll)
-      window.removeEventListener('resize', onScroll)
-    }
-  }, [settings.data])
+  const selectTab = useCallback((next: TabId) => {
+    setActiveTab(next)
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }, [])
 
-  return (
-    <PageScaffold title="设置" width="lg">
-      {settings.data && (
-        <nav
-          aria-label="设置分区"
-          className="sticky top-0 z-20 -mx-4 -mt-6 flex gap-1 overflow-x-auto border-b border-border bg-background/95 px-4 py-2 backdrop-blur [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:-mx-6 sm:px-6 lg:hidden"
-        >
-          <SegmentThumb active={activeSection} className="rounded-full bg-brand-soft shadow-none" />
-          {SECTIONS.map((sec) => {
-            const active = activeSection === sec.id
-            return (
-              <button
-                key={sec.id}
-                type="button"
-                data-segment={sec.id}
-                aria-current={active ? 'location' : undefined}
-                onClick={() => {
-                  setActiveSection(sec.id)
-                  document.getElementById(sec.id)?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
-                }}
-                className={`relative shrink-0 rounded-full px-3 py-1 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
-                  active ? 'font-medium text-brand-strong' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                }`}
-              >
-                {sec.label}
-              </button>
-            )
-          })}
-        </nav>
-      )}
-      <div className="grid gap-8 lg:grid-cols-[160px_minmax(0,1fr)]">
-        <nav ref={navRef} aria-label="设置分区" className="hidden lg:block">
-          <div className="sticky top-6">
-            <SegmentThumb active={activeSection} className="rounded-md bg-brand-soft shadow-none" />
-            <ul className="space-y-0.5">
-              {SECTIONS.map((sec) => {
-                const active = activeSection === sec.id
-                return (
-                  <li key={sec.id}>
-                    <button
-                      type="button"
-                      data-segment={sec.id}
-                      aria-current={active ? 'location' : undefined}
-                      onClick={() => {
-                        setActiveSection(sec.id)
-                        document.getElementById(sec.id)?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
-                      }}
-                      className={`relative w-full rounded-md px-2.5 py-1.5 text-left text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
-                        active ? 'font-medium text-brand-strong' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                      }`}
-                    >
-                      {sec.label}
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
+  if (settings.isLoading) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <TopBar>
+          <TopBarTitle>设置</TopBarTitle>
+        </TopBar>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6">
+            <FormSkeleton fields={8} label="加载设置" />
           </div>
-        </nav>
-        <div className="min-w-0 space-y-6">
-          {settings.isLoading && <FormSkeleton fields={8} label="加载设置" />}
-          {settings.error && <ErrorBox error={settings.error} />}
-          {settings.data && <SettingsForm settings={settings.data} savedAt={savedAt} onSaved={setSavedAt} />}
-          {settings.data && <McpSettingsSection />}
         </div>
       </div>
-    </PageScaffold>
-  )
+    )
+  }
+
+  if (settings.error || !settings.data) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <TopBar>
+          <TopBarTitle>设置</TopBarTitle>
+        </TopBar>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
+            <ErrorBox error={settings.error ?? new Error('无法读取设置')} />
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return <SettingsWorkspace settings={settings.data} mcp={mcp.data} activeTab={activeTab} onSelectTab={selectTab} scrollRef={scrollRef} />
 }
 
-function SettingsForm({
+function SettingsWorkspace({
   settings,
-  savedAt,
-  onSaved,
+  mcp,
+  activeTab,
+  onSelectTab,
+  scrollRef,
 }: {
   settings: Settings
-  savedAt: number | null
-  onSaved: (at: number | null) => void
+  mcp: McpConfigResponse | undefined
+  activeTab: TabId
+  onSelectTab: (tab: TabId) => void
+  scrollRef: React.RefObject<HTMLDivElement | null>
 }) {
   const client = useQueryClient()
+  const toast = useToast()
   const initial = useMemo(() => initialDraft(settings), [settings])
   const [draft, setDraft] = useState<Draft>(initial)
   const [apiKey, setApiKey] = useState('')
   const [clearKey, setClearKey] = useState(false)
-  const setSavedAt = onSaved
+  const prevInitialRef = useRef(initial)
   const { fields } = settings
 
+  useEffect(() => {
+    const prev = prevInitialRef.current
+    if (prev === initial) return
+    prevInitialRef.current = initial
+    setDraft((curr) => {
+      const next = { ...curr }
+      for (const key of KEYS) {
+        if (curr[key].trim() === prev[key].trim()) next[key] = initial[key]
+      }
+      return next
+    })
+  }, [initial])
+
   const set = (key: SettingKey) => (value: string) => {
-    setSavedAt(null)
     setDraft((d) => ({ ...d, [key]: value }))
   }
 
   const changed = KEYS.filter((key) => !fields[key].locked && draft[key].trim() !== initial[key].trim())
   const keyChanged = !settings.api_key.locked && (apiKey.trim() !== '' || clearKey)
-  const dirty = changed.length > 0 || keyChanged
+  const dirtyCount = changed.length + (keyChanged ? 1 : 0)
+  const dirty = dirtyCount > 0
+  const modelDirty = keyChanged || changed.some((k) => MODEL_KEYS.has(k))
+  const behaviorDirty = changed.some((k) => BEHAVIOR_KEYS.has(k))
 
   const models = useQuery({ queryKey: ['models'], queryFn: api.models, staleTime: 300_000, enabled: settings.can_chat })
   // 模型列表是按已保存的接口地址拉的；正在改地址或 Key 时列表可能对不上，先不拦
@@ -252,10 +222,28 @@ function SettingsForm({
       ? splitModels(draft.fallback_models).filter((m) => isUnknownModel(m, modelOptions))
       : []
   const invalidModel = modelUnknown || subagentUnknown || postUnknown || unknownFallbacks.length > 0
-  const invalidModelLabel = modelUnknown ? '默认模型' : subagentUnknown ? '子代理模型' : postUnknown ? '收尾模型' : '备用模型'
-  const mainModel = draft.model.trim() || text(fields.model.effective)
+  const invalidModelLabel = modelUnknown ? '主分析模型' : subagentUnknown ? '子代理模型' : postUnknown ? '收尾模型' : '备用模型'
+
+  const mainModel = draft.model.trim() || text(fields.model.effective) || text(fields.model.default)
   // 收尾模型留空时沿用子代理模型，子代理也没配才用主模型（与 agent._post_models 一致）
   const postDefault = draft.subagent_model.trim() || mainModel
+  const effectiveGateway = draft.base_url.trim() || text(fields.base_url.effective) || 'OpenAI 官方接口'
+  const effectiveMemory = draft.memory || text(fields.memory.effective) || 'suggest'
+  const effectiveReflection =
+    draft.experience_reflection === ''
+      ? isOn(fields.experience_reflection.effective ?? fields.experience_reflection.default)
+      : draft.experience_reflection === 'true'
+  const effectiveTimezone = draft.timezone.trim() || text(fields.timezone.effective) || 'UTC'
+
+  const test = useMutation<ConnectionTestResult>({
+    mutationFn: () =>
+      api.testConnection({
+        model: draft.model.trim() || undefined,
+        // 未改动 base_url 时传 undefined，由服务端直接使用当前生效配置（避免覆盖项目配置或回传脱敏占位文案）
+        base_url: fields.base_url.locked || !changed.includes('base_url') ? undefined : draft.base_url.trim(),
+        api_key: clearKey ? undefined : apiKey.trim() || undefined,
+      }),
+  })
 
   const save = useMutation({
     mutationFn: () => {
@@ -270,18 +258,22 @@ function SettingsForm({
       return api.saveSettings(body)
     },
     onSuccess: (next) => {
-      setSavedAt(Date.now())
       setDraft(initialDraft(next))
       setApiKey('')
       setClearKey(false)
       client.setQueryData(['settings'], next)
       invalidateSettings(client)
+      toast('设置已保存，立即生效')
     },
   })
 
+  const submitSave = useCallback(() => {
+    if (dirty && !invalidModel && !save.isPending) save.mutate()
+  }, [dirty, invalidModel, save])
+
   function onSubmit(event: FormEvent) {
     event.preventDefault()
-    if (dirty && !invalidModel && !save.isPending) save.mutate()
+    submitSave()
   }
 
   function reset() {
@@ -291,318 +283,805 @@ function SettingsForm({
     save.reset()
   }
 
+  // ⌘S / Ctrl+S 快捷保存（不在弹窗内时触发）
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!hasMod(event) || event.key.toLowerCase() !== 's' || hasActiveModal()) return
+      if (!dirty) return
+      event.preventDefault()
+      submitSave()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [dirty, submitSave])
+
+  const mcpServers = mcp?.servers ?? []
+  const mcpDefaultActive = mcpServers.filter((s) => s.enabled && s.default_active).length
+  const mcpSummary =
+    mcp === undefined
+      ? '读取中…'
+      : mcpServers.length === 0
+        ? '暂未配置'
+        : mcpDefaultActive > 0
+          ? `${mcpDefaultActive} 个默认启用 · 共 ${mcpServers.length} 个`
+          : `共 ${mcpServers.length} 个 · 按需勾选`
+
+  const showFloatingBar = dirty || invalidModel || Boolean(save.error)
+
   return (
-    <form onSubmit={onSubmit} className="space-y-6">
-      {!settings.can_chat && !settings.read_only && !keyChanged && (
+    <div className="flex h-full min-h-0 flex-col">
+      <TopBar>
+        <TopBarTitle>设置</TopBarTitle>
+        {test.data?.ok ? (
+          <Badge tone="green" size="xs" dot className="tabular-nums">
+            已连接 · {test.data.latency}s
+          </Badge>
+        ) : !settings.can_chat ? (
+          <Badge tone="amber" size="xs" dot>
+            待配置 API Key
+          </Badge>
+        ) : null}
+      </TopBar>
+
+      {/* Vercel 风格顶部分类标签栏 */}
+      <div className="shrink-0 border-b border-border bg-background/85 px-4 backdrop-blur sm:px-6">
         <div
-          role="status"
-          className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+          role="tablist"
+          aria-label="设置分类"
+          className="mx-auto flex max-w-4xl items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-          <span>还没有可用的 API Key，暂时不能新建分析。填写下面的 Key 并保存后即可使用。</span>
-        </div>
-      )}
-      {settings.read_only && (
-        <div className="rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
-          当前 serve 以 --read-only 启动：可以修改并保存配置，但本次运行不会提供提问功能。
-        </div>
-      )}
-
-      <Section id="connection" title="模型连接" description="log-agent 通过 OpenAI 兼容接口调用模型">
-        <ApiKeyField
-          settings={settings}
-          value={apiKey}
-          onChange={(v) => {
-            setSavedAt(null)
-            setApiKey(v)
-            setClearKey(false)
-          }}
-          clear={clearKey}
-          onClear={() => {
-            setSavedAt(null)
-            setApiKey('')
-            setClearKey((v) => !v)
-          }}
-        />
-        <Row
-          label="接口地址"
-          field={fields.base_url}
-          hint="OpenAI 兼容网关，如 https://llm-gateway.example.com/v1。留空使用 OpenAI 官方接口。"
-        >
-          {(id) => (
-            <input
-              id={id}
-              value={draft.base_url}
-              onChange={(e) => set('base_url')(e.target.value)}
-              disabled={fields.base_url.locked}
-              placeholder="留空使用 OpenAI 官方接口"
-              inputMode="url"
-              autoComplete="off"
-              spellCheck={false}
-              className={`${FIELD} font-mono sm:max-w-md`}
-            />
-          )}
-        </Row>
-        <Row label="默认模型" field={fields.model} hint="新建分析时默认使用；也可以在新建页单独选择。">
-          {(id) =>
-            fields.model.locked ? (
-              <input id={id} value={draft.model} disabled className={`${FIELD} font-mono sm:max-w-md`} />
-            ) : (
-              <ModelCombobox
-                id={id}
-                value={draft.model}
-                onChange={set('model')}
-                options={models.data?.models ?? []}
-                defaultModel={text(fields.model.default)}
-                loading={models.isFetching}
-                validate={validateModel && changed.includes('model')}
-                wrapperClassName="sm:max-w-md"
-                className={`${FIELD} font-mono`}
-              />
-            )
-          }
-        </Row>
-        <ConnectionTest draft={draft} apiKey={clearKey ? '' : apiKey} fields={fields} baseUrlChanged={changed.includes('base_url')} />
-      </Section>
-
-      <Section id="tiering" title="模型分层" description="把子任务交给更快、更便宜的模型">
-        <Row
-          label="子代理模型"
-          field={fields.subagent_model}
-          hint="子代理只做小范围取证（翻日志片段、查源码），可以配更便宜、更快的模型。留空与主模型相同。"
-        >
-          {(id) =>
-            fields.subagent_model.locked ? (
-              <input id={id} value={draft.subagent_model} disabled className={`${FIELD} font-mono sm:max-w-md`} />
-            ) : (
-              <ModelCombobox
-                id={id}
-                value={draft.subagent_model}
-                onChange={set('subagent_model')}
-                options={modelOptions}
-                defaultModel={mainModel}
-                loading={models.isFetching}
-                validate={validateModel && changed.includes('subagent_model')}
-                wrapperClassName="sm:max-w-md"
-                className={`${FIELD} font-mono`}
-              />
-            )
-          }
-        </Row>
-        <Row
-          label="收尾模型"
-          field={fields.post_model}
-          hint="每轮结束后的后处理调用：把报告整理成结构化结果、按证据回查修正结论，以及排查经验的挑选、复盘与合并。只做整理不做取证，适合配便宜、快、结构化输出稳定的模型。留空沿用子代理模型（未配置则用主模型）；它失败时依次退回主模型和备用模型。"
-        >
-          {(id) =>
-            fields.post_model.locked ? (
-              <input id={id} value={draft.post_model} disabled className={`${FIELD} font-mono sm:max-w-md`} />
-            ) : (
-              <ModelCombobox
-                id={id}
-                value={draft.post_model}
-                onChange={set('post_model')}
-                options={modelOptions}
-                defaultModel={postDefault}
-                loading={models.isFetching}
-                validate={validateModel && changed.includes('post_model')}
-                wrapperClassName="sm:max-w-md"
-                className={`${FIELD} font-mono`}
-              />
-            )
-          }
-        </Row>
-        <Row
-          label="备用模型"
-          field={fields.fallback_models}
-          hint="主模型重试后仍失败（限流、5xx、超时）时按顺序切换，主代理和子代理都生效。多个用逗号分隔，最多 5 个。"
-        >
-          {(id) => (
-            <>
-              <input
-                id={id}
-                value={draft.fallback_models}
-                onChange={(e) => set('fallback_models')(e.target.value)}
-                disabled={fields.fallback_models.locked}
-                placeholder="不配置"
-                autoComplete="off"
-                spellCheck={false}
-                aria-invalid={unknownFallbacks.length > 0 || undefined}
-                className={`${FIELD} font-mono ${unknownFallbacks.length ? 'border-red-400! dark:border-red-700!' : ''}`}
-              />
-              {unknownFallbacks.length > 0 && (
-                <p className="text-xs text-red-600 dark:text-red-400">
-                  模型列表里没有：<span className="font-mono">{unknownFallbacks.join(', ')}</span>
-                </p>
-              )}
-            </>
-          )}
-        </Row>
-      </Section>
-
-      <Section id="request" title="请求">
-        <Row label="超时（秒）" field={fields.timeout} hint="单次模型请求的超时，范围 1–3600。">
-          {(id) => (
-            <input
-              id={id}
-              type="number"
-              min={1}
-              max={3600}
-              step="any"
-              value={draft.timeout}
-              onChange={(e) => set('timeout')(e.target.value)}
-              disabled={fields.timeout.locked}
-              placeholder={`默认 ${text(fields.timeout.default)}`}
-              className={`${FIELD} w-32`}
-            />
-          )}
-        </Row>
-        <Row label="重试次数" field={fields.max_retries} hint="请求失败时自动重试，范围 0–10。">
-          {(id) => (
-            <input
-              id={id}
-              type="number"
-              min={0}
-              max={10}
-              step={1}
-              value={draft.max_retries}
-              onChange={(e) => set('max_retries')(e.target.value)}
-              disabled={fields.max_retries.locked}
-              placeholder={`默认 ${text(fields.max_retries.default)}`}
-              className={`${FIELD} w-32`}
-            />
-          )}
-        </Row>
-      </Section>
-
-      <Section id="defaults" title="分析默认值">
-        <Row label="默认时区" field={fields.timezone} hint="日志时间不带时区时按这个时区解释，如 Asia/Shanghai 或 +08:00。">
-          {(id) => (
-            <input
-              id={id}
-              value={draft.timezone}
-              onChange={(e) => set('timezone')(e.target.value)}
-              disabled={fields.timezone.locked}
-              placeholder="默认 UTC"
-              autoComplete="off"
-              spellCheck={false}
-              className={`${FIELD} sm:max-w-xs`}
-            />
-          )}
-        </Row>
-        <Row label="长期记忆" field={fields.memory} hint="影响之后新开始的提问。" group>
-          {(id) => {
-            const current = draft.memory || 'suggest'
+          {TABS.map((tab) => {
+            const active = activeTab === tab.id
+            const tabDirty = (tab.id === 'model' && modelDirty) || (tab.id === 'behavior' && behaviorDirty)
             return (
-              <div role="radiogroup" aria-labelledby={id} className="grid gap-2">
-                {MEMORY_OPTIONS.map((m) => (
-                  <label
-                    key={m.value}
-                    className={`flex items-start gap-3 rounded-lg border px-3 py-2.5 transition-colors focus-within:ring-2 focus-within:ring-ring/40 ${
-                      fields.memory.locked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
-                    } ${current === m.value ? 'border-primary bg-brand-soft/50' : 'border-border hover:bg-muted/50'}`}
-                  >
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onSelectTab(tab.id)}
+                className={`relative inline-flex shrink-0 items-center gap-1.5 px-3.5 py-2.5 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
+                  active
+                    ? 'font-medium text-foreground after:absolute after:inset-x-1.5 after:bottom-0 after:h-[2px] after:rounded-full after:bg-primary'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tab.id === 'mcp' && mcp && (
+                  <span className="rounded-full bg-muted px-1.5 py-px font-mono text-[10px] font-medium tabular-nums text-muted-foreground">
+                    {mcpServers.length}
+                  </span>
+                )}
+                {tabDirty && <span aria-label="有未保存修改" className="size-1.5 rounded-full bg-amber-500" />}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-4xl space-y-5 px-4 py-6 pb-24 sm:px-6">
+          {/* 顶部三联运行态摘要卡 */}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <KpiCard
+              icon={<Cpu className="size-3.5" aria-hidden />}
+              label="主分析模型"
+              active={activeTab === 'model'}
+              onClick={() => onSelectTab('model')}
+              badge={
+                test.data?.ok ? (
+                  <Badge tone="green" size="xs" dot className="tabular-nums">
+                    {test.data.latency}s
+                  </Badge>
+                ) : settings.can_chat ? (
+                  <Badge tone="green" size="xs" dot>
+                    已就绪
+                  </Badge>
+                ) : (
+                  <Badge tone="amber" size="xs" dot>
+                    未设 Key
+                  </Badge>
+                )
+              }
+              value={<span className="font-mono">{mainModel || '未配置'}</span>}
+            />
+            <KpiCard
+              icon={<PlugZap className="size-3.5" aria-hidden />}
+              label="MCP 数据源"
+              active={activeTab === 'mcp'}
+              onClick={() => onSelectTab('mcp')}
+              badge={
+                <Badge tone="blue" size="xs">
+                  即时生效
+                </Badge>
+              }
+              value={mcpSummary}
+            />
+            <KpiCard
+              icon={<SlidersHorizontal className="size-3.5" aria-hidden />}
+              label="记忆与复盘"
+              active={activeTab === 'behavior'}
+              onClick={() => onSelectTab('behavior')}
+              badge={
+                <Badge tone={effectiveReflection ? 'green' : 'gray'} size="xs" dot={effectiveReflection}>
+                  {effectiveReflection ? '复盘开' : '复盘关'}
+                </Badge>
+              }
+              value={`${MEMORY_LABELS[effectiveMemory] ?? effectiveMemory} · ${effectiveTimezone}`}
+            />
+          </div>
+
+          {!settings.can_chat && !settings.read_only && !keyChanged && (
+            <Notice tone="amber" className="flex items-start gap-2.5">
+              <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>还没有可用的 API Key，暂时不能新建分析。在「模型与连接」填写 Key 并保存后即可使用。</span>
+            </Notice>
+          )}
+          {settings.read_only && (
+            <div className="rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
+              当前 serve 以 --read-only 启动：可以修改并保存配置，但本次运行不会提供提问功能。
+            </div>
+          )}
+
+          {/* Tab 1: 模型与连接 */}
+          {activeTab === 'model' && (
+            <form onSubmit={onSubmit} className="animate-tab-in space-y-5 motion-reduce:animate-none">
+              <ConnectionHealthCard settings={settings} mainModel={mainModel} gateway={effectiveGateway} test={test} />
+
+              <Panel id="connection" title="连接凭证" caption="OpenAI 兼容接口">
+                <ApiKeyField
+                  settings={settings}
+                  value={apiKey}
+                  onChange={(v) => {
+                    setApiKey(v)
+                    setClearKey(false)
+                  }}
+                  clear={clearKey}
+                  onClear={() => {
+                    setApiKey('')
+                    setClearKey((v) => !v)
+                  }}
+                />
+                <Row
+                  label="接口地址"
+                  field={fields.base_url}
+                  hint="OpenAI 兼容网关，如 https://llm-gateway.example.com/v1。留空使用 OpenAI 官方接口。"
+                >
+                  {(id) => (
                     <input
-                      type="radio"
-                      name="memory-mode"
-                      value={m.value}
-                      checked={current === m.value}
-                      disabled={fields.memory.locked}
-                      onChange={() => set('memory')(m.value)}
-                      className="mt-1 accent-[var(--primary)]"
+                      id={id}
+                      value={draft.base_url}
+                      onChange={(e) => set('base_url')(e.target.value)}
+                      disabled={fields.base_url.locked}
+                      placeholder="留空使用 OpenAI 官方接口"
+                      inputMode="url"
+                      autoComplete="off"
+                      spellCheck={false}
+                      className={`${FIELD} font-mono sm:max-w-md`}
                     />
-                    <span>
-                      <span className="block text-[13px] font-medium text-foreground">{m.label}</span>
-                      <span className="block text-xs text-muted-foreground">{m.hint}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            )
-          }}
-        </Row>
-      </Section>
+                  )}
+                </Row>
+              </Panel>
 
-      <Section id="experience" title="排查经验">
-        <Row
-          label="在线经验复盘"
-          field={fields.experience_reflection}
-          hint="每轮结束后多一次收尾模型（见「模型分层」）调用，复盘本轮做法：给用到的经验投票，证据回查通过时提炼候选经验（需在「经验」页确认后才生效）。影响之后新开始的提问。"
-        >
-          {(id) => {
-            const field = fields.experience_reflection
-            const checked =
-              draft.experience_reflection === '' ? isOn(field.effective ?? field.default) : draft.experience_reflection === 'true'
-            return (
-              <Switch
-                id={id}
-                checked={checked}
-                disabled={field.locked}
-                onChange={(next) =>
-                  set('experience_reflection')(
-                    next ? 'true' : initial.experience_reflection === '' && !isOn(field.effective ?? field.default) ? '' : 'false',
-                  )
+              <Panel id="tiering" title="三级模型分层与请求策略" caption="按任务复杂度自动分流">
+                <div className="grid gap-3 p-4 md:grid-cols-3">
+                  <TierCard
+                    label="主分析模型"
+                    roleBadge={
+                      <Badge tone="blue" size="xs">
+                        核心
+                      </Badge>
+                    }
+                    field={fields.model}
+                    hint="负责根因推理与结论生成，新建分析默认使用"
+                  >
+                    {(id) =>
+                      fields.model.locked ? (
+                        <input id={id} value={draft.model} disabled className={`${FIELD} font-mono`} />
+                      ) : (
+                        <ModelCombobox
+                          id={id}
+                          value={draft.model}
+                          onChange={set('model')}
+                          options={modelOptions}
+                          defaultModel={text(fields.model.default)}
+                          loading={models.isFetching}
+                          validate={validateModel && changed.includes('model')}
+                          className={`${FIELD} font-mono`}
+                        />
+                      )
+                    }
+                  </TierCard>
+
+                  <TierCard
+                    label="子代理模型"
+                    roleBadge={
+                      <Badge tone="gray" size="xs">
+                        取证
+                      </Badge>
+                    }
+                    field={fields.subagent_model}
+                    hint="翻日志与查源码片段，适合更便宜更快的模型；留空同主模型"
+                  >
+                    {(id) =>
+                      fields.subagent_model.locked ? (
+                        <input id={id} value={draft.subagent_model} disabled className={`${FIELD} font-mono`} />
+                      ) : (
+                        <ModelCombobox
+                          id={id}
+                          value={draft.subagent_model}
+                          onChange={set('subagent_model')}
+                          options={modelOptions}
+                          defaultModel={mainModel}
+                          loading={models.isFetching}
+                          validate={validateModel && changed.includes('subagent_model')}
+                          className={`${FIELD} font-mono`}
+                        />
+                      )
+                    }
+                  </TierCard>
+
+                  <TierCard
+                    label="收尾模型"
+                    roleBadge={
+                      <Badge tone="gray" size="xs">
+                        整理
+                      </Badge>
+                    }
+                    field={fields.post_model}
+                    hint="结构化整理、证据回查与经验复盘；留空沿用子代理模型"
+                  >
+                    {(id) =>
+                      fields.post_model.locked ? (
+                        <input id={id} value={draft.post_model} disabled className={`${FIELD} font-mono`} />
+                      ) : (
+                        <ModelCombobox
+                          id={id}
+                          value={draft.post_model}
+                          onChange={set('post_model')}
+                          options={modelOptions}
+                          defaultModel={postDefault}
+                          loading={models.isFetching}
+                          validate={validateModel && changed.includes('post_model')}
+                          className={`${FIELD} font-mono`}
+                        />
+                      )
+                    }
+                  </TierCard>
+                </div>
+
+                <div className="divide-y divide-border">
+                  <Row
+                    label="备用模型"
+                    field={fields.fallback_models}
+                    hint="主模型重试后仍失败（限流、5xx、超时）时按顺序切换，主/子代理都生效。逗号分隔，最多 5 个。"
+                  >
+                    {(id) => (
+                      <>
+                        <input
+                          id={id}
+                          value={draft.fallback_models}
+                          onChange={(e) => set('fallback_models')(e.target.value)}
+                          disabled={fields.fallback_models.locked}
+                          placeholder="不配置"
+                          autoComplete="off"
+                          spellCheck={false}
+                          aria-invalid={unknownFallbacks.length > 0 || undefined}
+                          className={`${FIELD} font-mono ${unknownFallbacks.length ? 'border-red-400! dark:border-red-700!' : ''}`}
+                        />
+                        {unknownFallbacks.length > 0 && (
+                          <p className="text-xs text-red-600 dark:text-red-400">
+                            模型列表里没有：<span className="font-mono">{unknownFallbacks.join(', ')}</span>
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </Row>
+
+                  {/* 请求超时 & 自动重试合并为紧凑双列 */}
+                  <div id="request" className="grid gap-2 px-4 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:gap-6">
+                    <div className="sm:pt-1">
+                      <span className="text-[13px] font-medium text-foreground">请求策略</span>
+                      <p className="mt-0.5 text-xs leading-5 text-muted-foreground">单次模型请求超时与失败自动重试</p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <CompactNumberField
+                        label="超时（秒）"
+                        field={fields.timeout}
+                        value={draft.timeout}
+                        onChange={set('timeout')}
+                        min={1}
+                        max={3600}
+                        step="any"
+                        hint="范围 1–3600"
+                      />
+                      <CompactNumberField
+                        label="自动重试（次）"
+                        field={fields.max_retries}
+                        value={draft.max_retries}
+                        onChange={set('max_retries')}
+                        min={0}
+                        max={10}
+                        step={1}
+                        hint="范围 0–10"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </Panel>
+
+              <ConfigPathsFooter settings={settings} />
+            </form>
+          )}
+
+          {/* Tab 2: MCP 数据源（独立表单，即时生效） */}
+          {activeTab === 'mcp' && (
+            <div className="animate-tab-in motion-reduce:animate-none">
+              <McpSettingsSection />
+            </div>
+          )}
+
+          {/* Tab 3: 分析与智能 */}
+          {activeTab === 'behavior' && (
+            <form onSubmit={onSubmit} className="animate-tab-in space-y-5 motion-reduce:animate-none">
+              <Panel
+                id="defaults"
+                title="长期记忆策略"
+                caption="影响之后新开始的提问"
+                badge={
+                  fields.memory.source !== 'default' && fields.memory.source !== 'user' ? (
+                    <Badge tone={fields.memory.locked ? 'gray' : 'amber'} size="xs">
+                      {SOURCE_LABEL[fields.memory.source]}
+                    </Badge>
+                  ) : undefined
                 }
-                label={checked ? '已开启' : '已关闭'}
-              />
-            )
-          }}
-        </Row>
-      </Section>
+              >
+                <div className="space-y-3 p-4">
+                  <div role="radiogroup" aria-label="长期记忆策略" className="grid gap-3 sm:grid-cols-3">
+                    {MEMORY_OPTIONS.map((opt) => {
+                      const current = draft.memory || 'suggest'
+                      const selected = current === opt.value
+                      return (
+                        <label
+                          key={opt.value}
+                          className={`relative flex flex-col justify-between gap-2 rounded-xl border p-3.5 transition-colors focus-within:ring-2 focus-within:ring-ring/40 ${
+                            fields.memory.locked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                          } ${
+                            selected
+                              ? 'border-primary bg-brand-soft/45 ring-1 ring-primary/20'
+                              : 'border-border bg-background/60 hover:border-input hover:bg-muted/40'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="memory-mode"
+                            value={opt.value}
+                            checked={selected}
+                            disabled={fields.memory.locked}
+                            onChange={() => set('memory')(opt.value)}
+                            className="sr-only"
+                          />
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
+                              {opt.label}
+                              {opt.badge && (
+                                <Badge tone="blue" size="xs">
+                                  {opt.badge}
+                                </Badge>
+                              )}
+                            </span>
+                            <span
+                              aria-hidden
+                              className={`flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                                selected ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background'
+                              }`}
+                            >
+                              {selected && <Check className="size-2.5 stroke-[3]" />}
+                            </span>
+                          </div>
+                          <p className="text-xs leading-5 text-muted-foreground">{opt.hint}</p>
+                        </label>
+                      )
+                    })}
+                  </div>
+                  {fields.memory.source !== 'default' && fields.memory.source !== 'user' && <SourceNote field={fields.memory} />}
+                </div>
+              </Panel>
 
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        配置写入 <code className="font-mono">{settings.config_path}</code>，API Key 单独保存在{' '}
-        <code className="font-mono">{settings.credentials_path}</code>（仅本人可读写）。
-        {settings.project_config && (
-          <>
-            {' '}
-            当前目录的项目配置 <code className="font-mono">{settings.project_config}</code> 优先级更高。
-          </>
-        )}
-      </p>
+              <Panel id="experience" title="分析默认值与在线复盘" caption="时区与经验自演化">
+                <Row label="默认时区" field={fields.timezone} hint="日志时间不带时区时按这个时区解释，如 Asia/Shanghai 或 +08:00。">
+                  {(id) => (
+                    <input
+                      id={id}
+                      value={draft.timezone}
+                      onChange={(e) => set('timezone')(e.target.value)}
+                      disabled={fields.timezone.locked}
+                      placeholder="默认 UTC"
+                      autoComplete="off"
+                      spellCheck={false}
+                      className={`${FIELD} font-mono sm:max-w-xs`}
+                    />
+                  )}
+                </Row>
+                <Row
+                  label="在线经验复盘"
+                  field={fields.experience_reflection}
+                  hint={
+                    <>
+                      每轮结束后多一次收尾模型调用，给用到的经验投票并在证据回查通过时提炼候选经验（需在
+                      <Link to="/experience" className="mx-0.5 text-brand-strong hover:underline">
+                        排查经验
+                      </Link>
+                      页确认后生效）。影响之后新开始的提问。
+                    </>
+                  }
+                >
+                  {(id) => {
+                    const field = fields.experience_reflection
+                    const checked =
+                      draft.experience_reflection === '' ? isOn(field.effective ?? field.default) : draft.experience_reflection === 'true'
+                    return (
+                      <Switch
+                        id={id}
+                        checked={checked}
+                        disabled={field.locked}
+                        onChange={(next) =>
+                          set('experience_reflection')(
+                            next ? 'true' : initial.experience_reflection === '' && !isOn(field.effective ?? field.default) ? '' : 'false',
+                          )
+                        }
+                        label={checked ? '已开启' : '已关闭'}
+                      />
+                    )
+                  }}
+                </Row>
+              </Panel>
 
-      {/* 有未保存改动或报错时吸底浮起；无改动时静态停在表单底部，不压住下方独立保存的 MCP 区块 */}
+              <ConfigPathsFooter settings={settings} />
+            </form>
+          )}
+        </div>
+
+        {/* 悬浮毛玻璃脏态保存胶囊：仅在有未保存改动 / 校验错误 / 保存报错时浮现 */}
+        <Presence>
+          {showFloatingBar && (
+            <FloatingSavePill
+              dirtyCount={dirtyCount}
+              invalidModel={invalidModel}
+              invalidModelLabel={invalidModelLabel}
+              error={save.error}
+              saving={save.isPending}
+              onReset={reset}
+              onSave={submitSave}
+            />
+          )}
+        </Presence>
+      </div>
+    </div>
+  )
+}
+
+function FloatingSavePill({
+  dirtyCount,
+  invalidModel,
+  invalidModelLabel,
+  error,
+  saving,
+  onReset,
+  onSave,
+}: {
+  dirtyCount: number
+  invalidModel: boolean
+  invalidModelLabel: string
+  error: Error | null
+  saving: boolean
+  onReset: () => void
+  onSave: () => void
+}) {
+  const presence = usePresenceProps()
+  return (
+    <div {...presence} className="pointer-events-none sticky bottom-4 z-20 flex justify-center px-4">
       <div
-        className={`flex flex-wrap items-center gap-3 rounded-xl border border-border px-4 py-3 transition-shadow ${
-          dirty || invalidModel || save.error
-            ? 'sticky bottom-3 z-10 -mx-1 bg-card/95 shadow-lg shadow-foreground/5 backdrop-blur dark:shadow-black/30'
-            : 'bg-card/60'
-        }`}
+        role="status"
+        aria-live="polite"
+        className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2.5 rounded-full border border-input bg-card/92 py-1.5 pl-4 pr-2 shadow-lift backdrop-blur-md animate-toast-in motion-reduce:animate-none"
       >
-        <div className="min-w-0 flex-1 text-[13px]" aria-live="polite">
-          {save.error ? (
+        <div className="flex min-w-0 items-center gap-2 text-xs">
+          {error ? (
             <span className="inline-flex items-center gap-1.5 text-red-700 dark:text-red-300">
-              <CircleAlert className="size-4 shrink-0" aria-hidden />
-              {save.error.message}
+              <CircleAlert className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">{error.message}</span>
             </span>
           ) : invalidModel ? (
             <span className="inline-flex items-center gap-1.5 text-red-700 dark:text-red-300">
-              <CircleAlert className="size-4 shrink-0" aria-hidden />
-              {invalidModelLabel}不在可用列表里，请重新选择
-            </span>
-          ) : dirty ? (
-            <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
-              <span className="size-2 rounded-full bg-amber-500" aria-hidden />
-              有未保存的修改
-            </span>
-          ) : savedAt ? (
-            <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300">
-              <Check className="size-4 animate-pop" aria-hidden />
-              已保存，立即生效
+              <CircleAlert className="size-3.5 shrink-0" aria-hidden />
+              <span>{invalidModelLabel}不在可用列表里，请重新选择</span>
             </span>
           ) : (
-            <span className="text-muted-foreground">没有未保存的修改</span>
+            <span className="inline-flex items-center gap-2 text-foreground">
+              <span className="size-2 rounded-full bg-amber-500" aria-hidden />
+              <span>
+                有 <strong className="font-semibold tabular-nums">{dirtyCount}</strong> 项未保存修改
+              </span>
+            </span>
           )}
         </div>
-        <Button variant="ghost" onClick={reset} disabled={!dirty || save.isPending}>
-          撤销修改
-        </Button>
-        <Button type="submit" variant="primary" disabled={!dirty || invalidModel || save.isPending}>
-          {save.isPending && <Spinner />}
-          保存
+        <div className="flex shrink-0 items-center gap-1">
+          <Button type="button" variant="ghost" size="xs" className="rounded-full" onClick={onReset} disabled={dirtyCount === 0 || saving}>
+            放弃
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            size="xs"
+            className="rounded-full px-3"
+            onClick={onSave}
+            disabled={dirtyCount === 0 || invalidModel || saving}
+          >
+            {saving && <Spinner className="size-3" />}
+            <span>保存</span>
+            <Kbd className="ml-0.5 border-white/25 bg-white/15 px-1 text-[10px] text-primary-foreground">{MOD}S</Kbd>
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function KpiCard({
+  icon,
+  label,
+  badge,
+  value,
+  active,
+  onClick,
+}: {
+  icon: ReactNode
+  label: string
+  badge: ReactNode
+  value: ReactNode
+  active: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`group flex flex-col gap-1.5 rounded-xl border p-3.5 text-left shadow-card outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
+        active ? 'border-primary/50 bg-card' : 'border-border bg-card hover:border-input'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+          {icon}
+          {label}
+        </span>
+        {badge}
+      </div>
+      <div className="truncate text-[13.5px] font-semibold text-foreground">{value}</div>
+    </button>
+  )
+}
+
+function ConnectionHealthCard({
+  settings,
+  mainModel,
+  gateway,
+  test,
+}: {
+  settings: Settings
+  mainModel: string
+  gateway: string
+  test: ReturnType<typeof useMutation<ConnectionTestResult>>
+}) {
+  const result = test.data
+  const failed = Boolean(test.error) || (result != null && !result.ok)
+  const healthy = result?.ok || (!failed && settings.can_chat)
+
+  return (
+    <div
+      className={`rounded-xl border bg-card p-4 shadow-card transition-colors ${
+        failed ? 'border-red-200 dark:border-red-500/35' : result?.ok ? 'border-emerald-200 dark:border-emerald-500/35' : 'border-border'
+      }`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <span
+            aria-hidden
+            className={`mt-1.5 size-2.5 shrink-0 rounded-full ${
+              failed
+                ? 'bg-red-500 ring-4 ring-red-500/15'
+                : healthy
+                  ? 'bg-emerald-500 ring-4 ring-emerald-500/15'
+                  : 'bg-amber-500 ring-4 ring-amber-500/15'
+            }`}
+          />
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[13.5px] font-semibold text-foreground">
+                {test.isPending
+                  ? '正在测试模型连接…'
+                  : failed
+                    ? '接口连接失败'
+                    : result?.ok
+                      ? '接口已连通'
+                      : settings.can_chat
+                        ? '接口配置已就绪'
+                        : '等待配置 API Key'}
+              </span>
+              {mainModel && (
+                <Badge tone="blue" size="xs" className="font-mono">
+                  {mainModel}
+                </Badge>
+              )}
+              {result?.ok && (
+                <Badge tone="green" size="xs" className="font-mono tabular-nums">
+                  {result.latency}s
+                </Badge>
+              )}
+            </div>
+            <p className="truncate font-mono text-xs text-muted-foreground">
+              {gateway} ·{' '}
+              {settings.api_key.set
+                ? `Key ${settings.api_key.masked}${settings.api_key.source === 'env' ? '（环境变量）' : '（本机凭证）'}`
+                : '未设置 API Key'}
+            </p>
+          </div>
+        </div>
+        <Button type="button" variant="secondary" size="sm" onClick={() => test.mutate()} disabled={test.isPending}>
+          {test.isPending ? <Spinner className="size-3.5" /> : <PlugZap className="size-3.5" aria-hidden />}
+          测试连接
         </Button>
       </div>
-    </form>
+
+      {/* 测试结果或失败明细内嵌展开 */}
+      {(test.error || result) && (
+        <div
+          aria-live="polite"
+          className={`mt-3 animate-tab-in rounded-lg border px-3 py-2 text-xs motion-reduce:animate-none ${
+            failed
+              ? 'border-red-200 bg-red-50/70 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300'
+              : 'border-emerald-200 bg-emerald-50/60 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300'
+          }`}
+        >
+          {test.error ? (
+            <span className="inline-flex items-center gap-1.5">
+              <CircleAlert className="size-3.5 shrink-0" aria-hidden />
+              {test.error.message}
+            </span>
+          ) : result ? (
+            <div className="space-y-0.5">
+              <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
+                {result.ok ? (
+                  <Check className="size-3.5 shrink-0" aria-hidden />
+                ) : (
+                  <CircleAlert className="size-3.5 shrink-0" aria-hidden />
+                )}
+                {result.ok ? `连接成功 · ${result.latency}s · ${result.message}` : result.message}
+              </span>
+              <p className="font-mono text-[11px] opacity-80 [overflow-wrap:anywhere]">
+                {result.endpoint} · {result.served_model || result.model}
+              </p>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Panel({
+  id,
+  title,
+  caption,
+  badge,
+  children,
+}: {
+  id: string
+  title: string
+  caption?: string
+  badge?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section id={id} aria-labelledby={`${id}-title`} className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/35 px-4 py-2.5">
+        <div className="flex items-center gap-2">
+          <h2 id={`${id}-title`} className="text-xs font-semibold text-foreground">
+            {title}
+          </h2>
+          {badge}
+        </div>
+        {caption && <span className="text-[11px] text-muted-foreground">{caption}</span>}
+      </div>
+      <div className="divide-y divide-border">{children}</div>
+    </section>
+  )
+}
+
+function TierCard({
+  label,
+  roleBadge,
+  field,
+  hint,
+  children,
+}: {
+  label: string
+  roleBadge: ReactNode
+  field: SettingField
+  hint: string
+  children: (id: string) => ReactNode
+}) {
+  const id = useId()
+  const overridden = field.source !== 'default' && field.source !== 'user'
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-border bg-background/60 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className="text-xs font-semibold text-foreground">
+          {label}
+        </label>
+        <div className="flex items-center gap-1">
+          {overridden && (
+            <Badge tone={field.locked ? 'gray' : 'amber'} size="xs">
+              {SOURCE_LABEL[field.source]}
+            </Badge>
+          )}
+          {roleBadge}
+        </div>
+      </div>
+      {children(id)}
+      {overridden ? <SourceNote field={field} /> : <p className="text-[11px] leading-4 text-muted-foreground">{hint}</p>}
+    </div>
+  )
+}
+
+function CompactNumberField({
+  label,
+  field,
+  value,
+  onChange,
+  min,
+  max,
+  step,
+  hint,
+}: {
+  label: string
+  field: SettingField
+  value: string
+  onChange: (value: string) => void
+  min: number
+  max: number
+  step: number | 'any'
+  hint: string
+}) {
+  const id = useId()
+  const overridden = field.source !== 'default' && field.source !== 'user'
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <label htmlFor={id} className="text-xs font-medium text-muted-foreground">
+          {label}
+        </label>
+        {overridden && (
+          <Badge tone={field.locked ? 'gray' : 'amber'} size="xs">
+            {SOURCE_LABEL[field.source]}
+          </Badge>
+        )}
+      </div>
+      <input
+        id={id}
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={field.locked}
+        placeholder={`默认 ${text(field.default)}`}
+        className={`${FIELD} font-mono`}
+      />
+      {overridden ? <SourceNote field={field} /> : <p className="text-[11px] text-muted-foreground">{hint}</p>}
+    </div>
   )
 }
 
@@ -617,7 +1096,7 @@ function SourceNote({ field }: { field: SettingField }) {
   if (field.source === 'env' || field.source === 'cli') {
     return (
       <p className="flex items-center gap-1 text-xs text-muted-foreground">
-        <Lock className="h-3 w-3" aria-hidden />由{SOURCE_LABEL[field.source]} <code className="font-mono">{field.origin}</code>{' '}
+        <Lock className="size-3 shrink-0" aria-hidden />由{SOURCE_LABEL[field.source]} <code className="font-mono">{field.origin}</code>{' '}
         指定，网页里不能修改。
       </p>
     )
@@ -639,51 +1118,32 @@ function SourceNote({ field }: { field: SettingField }) {
   return null
 }
 
-function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
-  return (
-    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-14 rounded-xl border border-border bg-card lg:scroll-mt-6">
-      <div className="border-b border-border px-5 py-3.5">
-        <h2 id={`${id}-title`} className="text-sm font-semibold text-foreground">
-          {title}
-        </h2>
-        {description && <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{description}</p>}
-      </div>
-      <div className="divide-y divide-border px-5 py-4">{children}</div>
-    </section>
-  )
-}
+const ROW = 'grid gap-2 px-4 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:gap-6'
 
-const ROW = 'grid gap-2 py-4 first:pt-0 last:pb-0 sm:grid-cols-[200px_minmax(0,1fr)] sm:gap-6'
-
-/** 左侧标签、右侧控件 + 说明；group 为 true 时标签只做分组名（单选组等没有单一可聚焦控件） */
 function Row({
   label,
   field,
   hint,
-  group = false,
   children,
 }: {
   label: string
   field: SettingField
-  hint?: string
-  group?: boolean
+  hint?: ReactNode
   children: (id: string) => ReactNode
 }) {
   const id = useId()
   const overridden = field.source !== 'default' && field.source !== 'user'
   return (
     <div className={ROW}>
-      <div className={`flex flex-wrap items-start gap-1.5 ${group ? '' : 'sm:pt-2'}`}>
-        {group ? (
-          <span id={id} className="text-[13px] font-medium text-foreground">
-            {label}
-          </span>
-        ) : (
-          <label htmlFor={id} className="text-[13px] font-medium text-foreground">
-            {label}
-          </label>
+      <div className="flex flex-wrap items-start gap-1.5 sm:pt-2">
+        <label htmlFor={id} className="text-[13px] font-medium text-foreground">
+          {label}
+        </label>
+        {overridden && (
+          <Badge tone={field.locked ? 'gray' : 'amber'} size="xs">
+            {SOURCE_LABEL[field.source]}
+          </Badge>
         )}
-        {overridden && <Badge tone={field.locked ? 'gray' : 'amber'}>{SOURCE_LABEL[field.source]}</Badge>}
       </div>
       <div className="min-w-0 space-y-1.5">
         {children(id)}
@@ -717,13 +1177,19 @@ function ApiKeyField({
           API Key
         </label>
         {key.set ? (
-          <Badge tone="green">
+          <Badge tone="green" size="xs">
             已设置 <span className="font-mono">{key.masked}</span>
           </Badge>
         ) : (
-          <Badge tone="amber">未设置</Badge>
+          <Badge tone="amber" size="xs">
+            未设置
+          </Badge>
         )}
-        {key.source === 'env' && <Badge tone="gray">环境变量</Badge>}
+        {key.source === 'env' && (
+          <Badge tone="gray" size="xs">
+            环境变量
+          </Badge>
+        )}
       </div>
       <div className="min-w-0 space-y-1.5">
         {key.locked ? (
@@ -766,7 +1232,7 @@ function ApiKeyField({
                 '保存后会删除已保存的 Key。'
               ) : (
                 <>
-                  Key 只保存在本机，页面不会回显完整内容。环境变量 <code className="font-mono">OPENAI_API_KEY</code>{' '}
+                  Key 仅保存在本机（权限 0600），页面不回显完整内容。环境变量 <code className="font-mono">OPENAI_API_KEY</code>{' '}
                   存在时优先使用环境变量。
                 </>
               )}
@@ -778,56 +1244,20 @@ function ApiKeyField({
   )
 }
 
-function ConnectionTest({
-  draft,
-  apiKey,
-  fields,
-  baseUrlChanged,
-}: {
-  draft: Draft
-  apiKey: string
-  fields: Settings['fields']
-  baseUrlChanged: boolean
-}) {
-  const test = useMutation<ConnectionTestResult>({
-    mutationFn: () =>
-      api.testConnection({
-        model: draft.model.trim() || undefined,
-        // 未改动 base_url 时传 undefined，由服务端直接使用当前生效配置（避免覆盖项目配置或回传脱敏占位文案）
-        base_url: fields.base_url.locked || !baseUrlChanged ? undefined : draft.base_url.trim(),
-        api_key: apiKey.trim() || undefined,
-      }),
-  })
-  const result = test.data
-
+function ConfigPathsFooter({ settings }: { settings: Settings }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 py-4 last:pb-0 sm:pl-[224px]">
-      <Button onClick={() => test.mutate()} disabled={test.isPending} className="shrink-0">
-        {test.isPending ? <Spinner /> : <PlugZap className="size-3.5" aria-hidden />}
-        测试连接
-      </Button>
-      <div className="min-w-0 text-xs" aria-live="polite">
-        {test.isPending ? (
-          <span className="text-muted-foreground">正在发送一次最小请求…</span>
-        ) : test.error ? (
-          <span className="inline-flex items-center gap-1 text-red-700 dark:text-red-300">
-            <CircleAlert className="size-3.5 shrink-0" aria-hidden />
-            {test.error.message}
-          </span>
-        ) : result ? (
-          <span className={result.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-700 dark:text-red-300'}>
-            <span className="inline-flex items-center gap-1 tabular-nums">
-              {result.ok ? <Check className="size-3.5 shrink-0" aria-hidden /> : <CircleAlert className="size-3.5 shrink-0" aria-hidden />}
-              {result.ok ? `连接成功 · ${result.latency}s · ${result.message}` : result.message}
-            </span>
-            <span className="block text-muted-foreground">
-              {result.endpoint} · <span className="font-mono">{result.served_model || result.model}</span>
-            </span>
-          </span>
-        ) : (
-          <span className="text-muted-foreground">无需先保存，使用当前填写的值测试</span>
+    <div className="flex flex-wrap items-start gap-2 rounded-xl border border-border/70 bg-muted/30 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground">
+      <FolderCog className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+      <p className="min-w-0 flex-1">
+        配置写入 <code className="font-mono [overflow-wrap:anywhere]">{settings.config_path}</code>，API Key 保存在{' '}
+        <code className="font-mono [overflow-wrap:anywhere]">{settings.credentials_path}</code>（仅本人可读写）。
+        {settings.project_config && (
+          <>
+            {' '}
+            项目配置 <code className="font-mono [overflow-wrap:anywhere]">{settings.project_config}</code> 优先级更高。
+          </>
         )}
-      </div>
+      </p>
     </div>
   )
 }
