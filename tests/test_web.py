@@ -712,6 +712,39 @@ def test_fs_glob_is_bounded_and_filesystem_only(tmp_path, monkeypatch, demo) -> 
     assert glob(str(many / "*.log")).status_code == 400
 
 
+def test_repository_import_is_an_explicit_owner_action(demo, monkeypatch) -> None:
+    from log_agent import repositories
+
+    db, log, code = demo
+    client = client_for(db, agent_factory=cli._web_agent_factory)
+    url = "https://github.com/example/checkout#v2"
+    body = {"url": url}
+    endpoint = "/api/repositories"
+    assert client.post(endpoint, json=body).status_code == 401
+    assert client.post(endpoint, json=body, headers=OWNER).status_code == 403
+    assert client_for(db).post(endpoint, json=body, headers=WRITE).status_code == 403
+    bad = client.post(endpoint, json={"url": "https://secret@github.com/org/app"}, headers=WRITE)
+    assert bad.status_code == 400 and "secret" not in bad.text
+
+    def clone(repo, dest):
+        assert repo.ref == "v2"
+        dest.mkdir()
+        (dest / "module.py").write_text("hello")
+        return "a" * 40
+
+    monkeypatch.setattr(repositories, "_clone", clone)
+    imported = client.post(endpoint, json=body, headers=WRITE).json()
+    assert imported["method"] == "git"
+    path = imported["path"]
+    assert (Path(path) / "module.py").read_text() == "hello"
+    monkeypatch.setattr(repositories, "_clone", lambda *_: pytest.fail("unexpected re-fetch"))
+    sources = {"logs": [str(log)], "code": [str(code), path]}
+    created = client.post("/api/sessions", json=sources, headers=WRITE).json()
+    assert [entry["path"] for entry in created["code"]] == sources["code"]
+    changed = client.put(f"/api/sessions/{SESSION}/sources", json=sources, headers=WRITE).json()
+    assert [entry["path"] for entry in changed["code"]] == sources["code"]
+
+
 def test_create_session_from_web_then_first_turn(demo, scripted_agent) -> None:
     db, log, code = demo
     client = client_for(db, agent_factory=cli._web_agent_factory, default_model="openai:gpt-test")

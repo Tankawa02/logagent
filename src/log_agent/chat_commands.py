@@ -13,7 +13,7 @@ from rich.text import Text
 from .chat_session import ChatSession
 from .chat_session import new_session_name as _new_session_name
 from .chat_state import remove_log
-from .cli_context import _base_rows, _build_context_message
+from .cli_context import _base_rows, _build_context_message, resolve_code
 from .render import info_panel
 from .term import console, glyphs
 
@@ -65,7 +65,7 @@ def _add_sources(command: str, arg: str, log_paths: list[str], code_paths: list[
     from .inputs import LogInputError, resolve_log_inputs
 
     target = arg.strip().strip('"').strip("'")
-    usage = "/add-log <日志路径或通配符>" if command == "/add-log" else "/add-code <源码目录>"
+    usage = "/add-log <日志路径或通配符>" if command == "/add-log" else "/add-code <源码目录或仓库地址>"
     if not target:
         console.print(Text(f"用法：{usage}", style="warn"))
         return None
@@ -79,11 +79,12 @@ def _add_sources(command: str, arg: str, log_paths: list[str], code_paths: list[
             console.print(Text(f"{glyphs.fail} {exc}", style="err"))
             return None
         return [p for p in dict.fromkeys(resolved) if p not in log_paths]
-    path = Path(target).expanduser().resolve()
-    if not path.is_dir():
-        console.print(Text(f"{glyphs.fail} 源码目录不存在：{path}", style="err"))
+    try:
+        path = resolve_code(target)
+    except ValueError as exc:
+        console.print(Text(f"{glyphs.fail} {exc}", style="err"))
         return None
-    return [] if str(path) in code_paths else [str(path)]
+    return [] if path in code_paths else [path]
 
 
 def _print_help() -> None:
@@ -254,7 +255,7 @@ def copy_report(state: ChatSession, command: str, arg: str) -> None:
     console.print(Text(f"{glyphs.ok} 已复制上一条回答{note}", style="ok"))
 
 
-@register("/add-code", "给当前会话追加源码目录，/add-code <目录>")
+@register("/add-code", "给当前会话追加源码，/add-code <目录或仓库地址>")
 @register("/add-log", "给当前会话追加日志文件，/add-log <路径或通配符>")
 def add_sources(state: ChatSession, command: str, arg: str) -> None:
     added = _add_sources(command, arg, state.log_paths, state.code_paths)

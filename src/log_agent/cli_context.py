@@ -9,6 +9,27 @@ from rich.text import Text
 from .term import console
 
 
+def resolve_code(value: str) -> str:
+    """-c 和 /add-code 共用入口。只向下游传本地绝对路径。"""
+    from .repositories import GIT_DEPTH, import_repository, is_remote
+
+    if is_remote(value):
+        console.print(Text("正在拉取源码仓库…", style="muted"))
+        imported = import_repository(value)
+        if imported.method == "zip":
+            console.print(Text("Git 未能拉取，已导入 ZIP 快照（无提交历史）。", style="warn"))
+        else:
+            console.print(Text(f"已用 Git 拉取源码（历史深度 {GIT_DEPTH}）。", style="muted"))
+        return str(imported.path)
+    try:
+        path = Path(value).expanduser().resolve()
+        if not value or not path.is_dir():
+            raise ValueError(f"源码目录不存在：{path}")
+    except (RuntimeError, OSError) as exc:
+        raise ValueError(f"无法访问源码目录：{value}") from exc
+    return str(path)
+
+
 def _build_context_message(log_paths: list[str], code_paths: list[str], question: str, baseline=None) -> str:
     """把日志/源码路径和问题拼成给 agent 的首条消息。baseline 是 --baseline 解析出的 TimeWindow。"""
     lines: list[str] = []

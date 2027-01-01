@@ -21,6 +21,7 @@ import stat
 import tarfile
 import uuid
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -220,7 +221,7 @@ def _extract_into(
     def handle_member(raw_name: str, opener) -> None:
         nonlocal total_bytes, skipped_binary, skipped_empty, skipped_meta
         rel = _clean_member_path(raw_name)
-        if rel is None or skip_dirs.intersection(rel.parts):
+        if rel is None or (skip_dirs and any(p.rstrip(" .").casefold() in skip_dirs for p in rel.parts)):
             skipped_meta += 1
             return
         target = (base / rel).resolve()
@@ -265,7 +266,7 @@ def _extract_into(
                         skipped_links += 1
                         continue
                     handle_member(info.filename, lambda i=info: zf.open(i, "r"))
-        except (zipfile.BadZipFile, RuntimeError, OSError) as exc:
+        except (zipfile.BadZipFile, RuntimeError, OSError, zlib.error, EOFError, UnicodeDecodeError) as exc:
             if isinstance(exc, ArchiveError):
                 raise
             raise ArchiveError(f"无法解压 ZIP 文件「{archive_name}」：{exc}") from exc
