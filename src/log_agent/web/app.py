@@ -280,10 +280,6 @@ class SessionPatchRequest(BaseModel):
     pinned: bool | None = None
 
 
-class RepositoryRequest(BaseModel):
-    url: str
-
-
 class SessionSourcesRequest(BaseModel):
     logs: list[str] = Field(default_factory=list)
     code: list[str] = Field(default_factory=list)
@@ -397,17 +393,9 @@ def create_app(config: WebConfig) -> FastAPI:
 
     uploads_root = (config.uploads_dir or (config.db_path.parent / "uploads")).expanduser().resolve()
 
-    @app.post("/api/repositories", dependencies=[Depends(require_owner)])
-    def fetch_repository(body: RepositoryRequest) -> dict[str, str]:
-        from ..repositories import RepositoryError, import_repository
+    from . import repository_api
 
-        if config.agent_factory is None:
-            raise HTTPException(403, "只读模式不能导入远程仓库")
-        try:
-            result = import_repository(body.url)
-        except RepositoryError as exc:
-            raise HTTPException(400, str(exc)) from exc
-        return {"path": str(result.path), "method": result.method}
+    repository_api.register(app, require_owner=require_owner, db_path=config.db_path, read_only=config.agent_factory is None)
 
     async def _receive_upload(request: Request, filename: str) -> dict[str, Any]:
         from ..archives import ArchiveError, ingest_upload

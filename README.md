@@ -93,6 +93,7 @@ log-agent analyze -l app.log                                   # 分析；配置
 | `log-agent analyze -l app.log -c ./src -q "…"` | 单次分析，出一份报告 | 要 |
 | `log-agent chat -l app.log` | 多轮对话，连续追问 | 要 |
 | `log-agent watch -l app.log` | 追踪日志，出现新错误时自动分析 | 要 |
+| `log-agent repo list` | [管理已下载的仓库](docs/usage.md#管理已下载的仓库)，支持切换分支、更新版本和清理快照 | 不要 |
 | `log-agent inspect -l app.log` | 本地检查格式、编码、时间窗口 | 不要 |
 | `log-agent doctor [--ping]` | 检查有效配置和依赖；`--ping` 真正发一次模型服务 | `--ping` 时要 |
 | `log-agent config` | 查看加载了哪些配置文件、各项取值 | 不要 |

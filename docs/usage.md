@@ -47,8 +47,25 @@ log-agent chat -l app.log -c ./gateway -c 'git@gitlab.com:team/orders.git#releas
 
 - **Git 优先**。使用运行 log-agent 的机器上已有的 Git 凭据或 SSH 密钥，无交互浅克隆，深度为 100。公开仓库可直接用 HTTPS。需要更早的历史、子模块或 Git LFS 大文件时，请自行克隆并选择本地目录。
 - **ZIP 回退**。Git 未安装、缺少密钥或拉取失败时，尝试从同一平台匿名下载对应版本并安全解压。ZIP 可用于查源码，没有提交历史。私有仓库需要先配置 Git 访问权限，地址中请勿包含令牌或密码。
-- **本地快照**。源码保存在 `~/.log-agent/repositories/`。续问和「最近使用」沿用已下载的目录。重新输入地址会检查远端版本，版本变化时保留旧目录。移除来源不会清理快照，手动清理前请确认旧会话不再需要回查这些文件。
+- **本地快照**。源码保存在 `~/.log-agent/repositories/`。续问和「最近使用」沿用已下载的目录。重新输入地址会检查远端版本，版本变化时保留旧目录。移除来源不会清理快照。
 - **大小限制**。源码树最多 5 万个文件、单文件 100 MB、总计 200 MB，ZIP 下载上限 64 MB。超出时可先在本地准备需要分析的子目录。
+
+### 管理已下载的仓库
+
+终端和 [Web 仓库页](web.md#仓库管理) 共用同一份缓存。`repo list` 可离线查看分支、版本、大小、会话引用数和本地路径。把输出的完整路径传给 `-c` 就能复用对应版本，无需重新下载。下面的 `<快照ID>` 用列表中的 ID 替换。
+
+```bash
+log-agent repo list
+log-agent repo branches <快照ID>           # 查询远程分支
+log-agent repo switch <快照ID> release/v2  # 指定分支或标签，省略名称则切回默认分支
+log-agent repo update <快照ID>             # 更新该快照对应的分支或标签
+log-agent repo clean --old                 # 批量清理闲置的历史版本
+log-agent repo clean <快照ID>              # 单独清理一个未被引用的快照
+```
+
+每个仓库最近一次获取的快照标为「当前」。切换和更新会输出本地路径，同一版本复用目录，已有会话仍保留原路径。Git 版本号取提交 ID 的前缀，ZIP 版本号取压缩包摘要的前缀。旧版 ZIP 未记录来源，首次更新时可用 `log-agent repo update <快照ID> --url 'https://github.com/example/orders#release/v2'` 补充原仓库地址。
+
+清理前会显示路径并要求确认，`--yes` 可跳过确认。批量清理会保留每个仓库的当前版本。两种清理方式都会检查默认会话库和已登记的自定义会话库，保护会话与历史报告引用的快照。若有升级前使用且尚未登记的自定义会话库，请在 `repo list` 和 `repo clean` 时加 `--db /path/to/sessions.db`。清理会删除快照内的本地修改，请先确认没有未保存的分析在使用它。
 
 ## 单次分析（analyze）
 

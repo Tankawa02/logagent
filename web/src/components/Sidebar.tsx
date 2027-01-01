@@ -3,6 +3,7 @@ import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   Activity,
   Brain,
+  FolderGit2,
   History,
   Keyboard,
   Lightbulb,
@@ -59,8 +60,9 @@ function groupLabel(stamp: string): string {
   return '更早'
 }
 
-const NAV: { to: '/trace' | '/skills' | '/memory' | '/experience'; icon: LucideIcon; label: string; hint: string }[] = [
+const NAV: { to: '/trace' | '/repositories' | '/skills' | '/memory' | '/experience'; icon: LucideIcon; label: string; hint: string }[] = [
   { to: '/trace', icon: Activity, label: '执行记录', hint: 'Trace · 模型、耗时与工具调用' },
+  { to: '/repositories', icon: FolderGit2, label: '仓库', hint: '源码仓库 · 分支、版本与本地缓存' },
   { to: '/skills', icon: Sparkles, label: '技能', hint: 'Skills · 排查手册' },
   { to: '/memory', icon: Brain, label: '记忆', hint: 'Memory · 偏好、术语与事实' },
   { to: '/experience', icon: Lightbulb, label: '经验', hint: 'Experience · 从过往排查提炼的策略' },

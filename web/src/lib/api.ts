@@ -24,6 +24,8 @@ import type {
   Meta,
   ModelList,
   Place,
+  RepositoryImport,
+  RepositorySnapshot,
   SessionDetail,
   SessionSourcesBody,
   SessionSummary,
@@ -147,11 +149,26 @@ export const api = {
       })}`,
     ),
   fsGlob: (pattern: string) => request<FsGlob>(`/api/fs/glob?${query({ pattern })}`),
+  repositories: () => request<{ items: RepositorySnapshot[]; read_only: boolean }>('/api/repositories'),
   importRepository: (url: string) =>
-    request<{ path: string; method: 'git' | 'zip' }>('/api/repositories', {
+    request<RepositoryImport>('/api/repositories', {
       method: 'POST',
       headers: CSRF_HEADERS,
       body: JSON.stringify({ url }),
+    }),
+  repositoryBranches: (id: string) =>
+    request<{ branches: string[] }>(`/api/repositories/${encodeURIComponent(id)}/branches`, { method: 'POST', headers: CSRF_HEADERS }),
+  syncRepository: (id: string, body: { ref?: string; url?: string }) =>
+    request<RepositoryImport>(`/api/repositories/${encodeURIComponent(id)}/sync`, {
+      method: 'POST',
+      headers: CSRF_HEADERS,
+      body: JSON.stringify(body),
+    }),
+  cleanRepositories: (ids: string[], oldOnly: boolean) =>
+    request<{ freed: number }>('/api/repositories/clean', {
+      method: 'POST',
+      headers: CSRF_HEADERS,
+      body: JSON.stringify({ ids, old_only: oldOnly }),
     }),
   places: () => request<Place[]>('/api/fs/places'),
   uploadLog: (file: File) =>

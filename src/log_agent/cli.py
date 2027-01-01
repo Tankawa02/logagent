@@ -43,6 +43,9 @@ def _register_memory_app() -> None:
     from .mcp_cli import mcp_app
 
     app.add_typer(mcp_app, name="mcp")
+    from .repository_cli import repo_app
+
+    app.add_typer(repo_app, name="repo")
 
 
 _register_memory_app()

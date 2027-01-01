@@ -3,6 +3,7 @@ import { ArrowLeft, Compass, Plus } from 'lucide-react'
 
 const SHORTCUTS = [
   { to: '/trace', label: '执行记录' },
+  { to: '/repositories', label: '仓库' },
   { to: '/skills', label: '技能' },
   { to: '/memory', label: '记忆' },
   { to: '/experience', label: '经验' },

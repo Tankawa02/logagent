@@ -4,6 +4,7 @@ import {
   Activity,
   Brain,
   CornerDownLeft,
+  FolderGit2,
   Keyboard,
   Lightbulb,
   Moon,
@@ -50,8 +51,14 @@ interface Command {
   run: () => void
 }
 
-const PAGES: { to: '/trace' | '/skills' | '/memory' | '/experience' | '/settings'; label: string; keywords: string; icon: LucideIcon }[] = [
+const PAGES: {
+  to: '/trace' | '/repositories' | '/skills' | '/memory' | '/experience' | '/settings'
+  label: string
+  keywords: string
+  icon: LucideIcon
+}[] = [
   { to: '/trace', label: '执行记录', keywords: 'trace 耗时 token 工具', icon: Activity },
+  { to: '/repositories', label: '仓库', keywords: 'repository git github gitlab 源码 分支 版本 缓存', icon: FolderGit2 },
   { to: '/skills', label: '技能', keywords: 'skills 排查手册', icon: Sparkles },
   { to: '/memory', label: '记忆', keywords: 'memory 偏好 术语', icon: Brain },
   { to: '/experience', label: '经验', keywords: 'experience 策略', icon: Lightbulb },

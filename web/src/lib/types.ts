@@ -4,6 +4,24 @@ export type Assessment = 'finding' | 'clear' | 'unknown'
 export type Confidence = 'high' | 'medium' | 'low'
 export type EvidenceStatus = 'verified' | 'shifted' | 'mismatch' | 'unresolved'
 
+export interface RepositorySnapshot {
+  id: string
+  key: string
+  path: string
+  project: string
+  host: string
+  method: 'git' | 'zip'
+  version: string
+  ref: string | null
+  branch: string
+  updated_at: number
+  size: number
+  sessions: number
+  current: boolean
+}
+
+export type RepositoryImport = Pick<RepositorySnapshot, 'path' | 'method'>
+
 export interface Evidence {
   source: string
   line_start: number
