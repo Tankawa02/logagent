@@ -1,0 +1,1 @@
+import{It as e,Lt as t,Rt as n,jt as r}from"./index-BlwpkYEL.js";function i(r){let i=n();return t(i.stores.location,e(r,i))}var a={name:`eye`,size:24,node:[[`path`,{d:`M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0`,key:`1nclc0`}],[`circle`,{cx:`12`,cy:`12`,r:`3`,key:`1v7zrd`}]]};a.node;var o=r(a);export{i as n,o as t};
