@@ -222,6 +222,7 @@ function clippedText(value: unknown): ClippedText | undefined {
 
 function LlmOutput({ call, links }: { call: LlmCall; links?: SpanLinks }) {
   const hasText = Boolean(call.output_text?.text)
+  const [reasoningOpen, setReasoningOpen] = useState(false)
   // 旧版本把思考 token 数（数字）写进了同名的 reasoning 字段，覆盖了思考原文
   const reasoning = clippedText(call.reasoning)
   if (!call.output_text && !reasoning && !call.tool_requests) {
@@ -230,16 +231,26 @@ function LlmOutput({ call, links }: { call: LlmCall; links?: SpanLinks }) {
   return (
     <div className="space-y-3">
       {reasoning && (
-        <details className="group">
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 [&::-webkit-details-marker]:hidden">
-            <Brain className="h-3.5 w-3.5 text-violet-500" aria-hidden />
+        <div>
+          <button
+            type="button"
+            onClick={() => setReasoningOpen((v) => !v)}
+            aria-expanded={reasoningOpen}
+            className="flex cursor-pointer items-center gap-1.5 rounded text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ChevronRight className={`size-3.5 transition-transform duration-200 ${reasoningOpen ? 'rotate-90' : ''}`} aria-hidden />
+            <Brain className="size-3.5 text-violet-500" aria-hidden />
             思考过程
-            <span className="font-normal text-zinc-400">{reasoning.chars.toLocaleString()} 字 · 点击展开</span>
-          </summary>
-          <div className="mt-1.5">
-            <TextBlock text={reasoning.text} chars={reasoning.chars} tone="muted" />
-          </div>
-        </details>
+            <span className="font-normal text-muted-foreground/80">
+              <span className="tabular-nums">{reasoning.chars.toLocaleString()}</span> 字 · {reasoningOpen ? '点击收起' : '点击展开'}
+            </span>
+          </button>
+          <Collapse open={reasoningOpen} lazy>
+            <div className="mt-1.5">
+              <TextBlock text={reasoning.text} chars={reasoning.chars} tone="muted" />
+            </div>
+          </Collapse>
+        </div>
       )}
       {(hasText || !call.tool_requests?.length) && (
         <Section title={call.incomplete ? '回复正文（中途断开，仅到断开处）' : '回复正文'}>

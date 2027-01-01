@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../lib/api'
 import type { FeedbackRating, TurnFeedback } from '../lib/types'
 import { useToast } from './Feedback'
+import { Collapse } from './ui'
 
 const OPTIONS: { rating: FeedbackRating; label: string; icon: typeof ThumbsUp }[] = [
   { rating: 'up', label: '有用', icon: ThumbsUp },
@@ -116,8 +117,8 @@ export function TurnFeedbackBar({
           </button>
         </p>
       )}
-      {editing && (
-        <form onSubmit={submit} className="space-y-2">
+      <Collapse open={editing} lazy>
+        <form onSubmit={submit} className="space-y-2 pt-0.5">
           <label htmlFor={`fb-${turn}`} className="sr-only">
             真正的根因是什么
           </label>
@@ -136,7 +137,7 @@ export function TurnFeedbackBar({
                 type="button"
                 disabled={save.isPending}
                 onClick={() => save.mutate({ rating: null, text: '' })}
-                className="mr-auto rounded-md px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 disabled:opacity-60 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                className="mr-auto rounded-md px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
               >
                 撤销标记
               </button>
@@ -151,13 +152,13 @@ export function TurnFeedbackBar({
             <button
               type="submit"
               disabled={save.isPending}
-              className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
+              className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
             >
               保存纠正
             </button>
           </div>
         </form>
-      )}
+      </Collapse>
     </div>
   )
 }

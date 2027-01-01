@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown, CircleAlert, Eye, EyeOff, KeyRound, Pencil, PlugZap, Plus, Shield, ShieldOff, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { api } from '../lib/api'
 import { useModal } from '../lib/hooks'
 import { invalidateMcpSecrets, invalidateMcpServers } from '../lib/query-keys'
 import type { McpConfigResponse, McpServer, McpServerPayload, McpTestResult, McpTransport } from '../lib/types'
 import { useConfirm, useToast } from './Feedback'
-import { Presence } from './Presence'
+import { Presence, usePresenceProps } from './Presence'
+import { SegmentThumb } from './SegmentThumb'
 import { Badge, Button, Collapse, ErrorBox, Spinner, Switch } from './ui'
 
 const FIELD =
@@ -754,12 +756,14 @@ function McpServerModal({
     if (!save.isPending && canSubmit) save.mutate()
   }
 
+  const presence = usePresenceProps()
   const canSubmit =
     name.trim() !== '' &&
     (transport === 'stdio' ? command.trim() !== '' : url.trim() !== '' || Boolean(server?.url_redacted && !urlTouched))
 
-  return (
+  return createPortal(
     <div
+      {...presence}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 backdrop-blur-[2px] animate-backdrop-in motion-reduce:animate-none sm:p-4"
       onMouseDown={onClose}
     >
@@ -772,18 +776,18 @@ function McpServerModal({
         onKeyDown={onKeyDown}
         onSubmit={onSubmit}
         onMouseDown={(e) => e.stopPropagation()}
-        className="flex max-h-[86dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl animate-dialog-in motion-reduce:animate-none"
+        className="flex max-h-[86dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl outline-none animate-dialog-in motion-reduce:animate-none"
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4">
-          <div>
-            <h2 id="mcp-modal-title" className="text-base font-semibold text-foreground">
+          <div className="min-w-0">
+            <h2 id="mcp-modal-title" className="truncate text-base font-semibold text-foreground">
               {mode === 'create' ? '添加 MCP 服务' : `编辑 MCP 服务 · ${server?.name}`}
             </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
+            <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
               保存到用户级 <code className="font-mono">~/.log-agent/config.toml</code>，支持先测试连接再保存。
             </p>
           </div>
-          <Button variant="ghost" size="icon-sm" type="button" onClick={onClose} aria-label="关闭">
+          <Button variant="ghost" size="icon-sm" className="text-muted-foreground" type="button" onClick={onClose} aria-label="关闭">
             <X className="size-4" aria-hidden />
           </Button>
         </div>
@@ -803,14 +807,17 @@ function McpServerModal({
             </label>
             <div className="space-y-1">
               <span className="block text-xs font-medium text-foreground">传输协议</span>
-              <div className="grid grid-cols-3 gap-1 rounded-lg border border-input bg-muted/40 p-0.5">
+              <div className="relative grid grid-cols-3 gap-0.5 rounded-lg bg-muted p-0.5">
+                <SegmentThumb active={transport} className="rounded-md" />
                 {(['stdio', 'http', 'sse'] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
+                    data-segment={t}
+                    aria-pressed={transport === t}
                     onClick={() => setTransport(t)}
-                    className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
-                      transport === t ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
+                    className={`relative rounded-md px-2 py-1.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                      transport === t ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     {t === 'stdio' ? 'stdio' : t.toUpperCase()}
@@ -962,13 +969,14 @@ function McpServerModal({
               取消
             </Button>
             <Button type="submit" variant="primary" disabled={!canSubmit || save.isPending}>
-              {save.isPending && <Spinner className="border-white/40 border-t-white" />}
+              {save.isPending && <Spinner />}
               保存
             </Button>
           </div>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

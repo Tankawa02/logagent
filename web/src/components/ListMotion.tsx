@@ -1,4 +1,5 @@
 import { Component, createRef, type ReactNode } from 'react'
+import { prefersReducedMotion } from '../lib/motion'
 
 const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 const MOVE_MS = 280
@@ -11,6 +12,10 @@ type Snapshot = { boxes: Map<string, Box>; height: number }
 type Props = {
   /** 条目的 key 按显示顺序拼成的字符串；只有它变化时才播放动画，普通重渲染不测量 */
   order: string
+  /** 换组条目浮起时垫上的底色，默认卡片底；侧边栏里传 var(--sidebar) 避免露色块 */
+  liftBg?: string
+  /** 实时搜索输入等高频筛选时可暂时跳过 FLIP 克隆 */
+  disabled?: boolean
   className?: string
   children: ReactNode
 }
@@ -31,9 +36,9 @@ export class ListMotion extends Component<Props> {
 
   getSnapshotBeforeUpdate(prev: Props): Snapshot | null {
     const root = this.root.current
-    // 首次从空列表水合出数据时不做 0 -> 全高回流动画
-    if (!prev.order || prev.order === this.props.order || !root?.animate) return null
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null
+    // 首次从空列表水合出数据或临时禁用时不播放回流动画
+    if (this.props.disabled || !prev.order || prev.order === this.props.order || !root?.animate) return null
+    if (prefersReducedMotion()) return null
     return { boxes: measure(root), height: root.offsetHeight }
   }
 
@@ -44,8 +49,14 @@ export class ListMotion extends Component<Props> {
     this.running.clear()
 
     const after = measure(root)
+    if (after.size === 0) {
+      // 列表被筛选为空时直接显示空状态，不留重叠残影
+      if (this.ghosts.current) this.ghosts.current.innerHTML = ''
+      return
+    }
     const origin = root.getBoundingClientRect()
     const onScreen = (box: Box) => origin.top + box.top < window.innerHeight && origin.top + box.top + box.height > 0
+    const liftBg = this.props.liftBg ?? 'var(--card)'
 
     for (const [key, box] of after) {
       const old = before.boxes.get(key)
@@ -58,7 +69,7 @@ export class ListMotion extends Component<Props> {
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue
       if (!onScreen(box) && !onScreen(old)) continue
       // 换组的条目（元素被重建）要穿过其他条目：途中浮起来并垫上底色，避免文字叠在一起
-      const lift = old.el === box.el ? {} : { zIndex: 1, backgroundColor: 'var(--card)' }
+      const lift = old.el === box.el ? {} : { zIndex: 1, backgroundColor: liftBg }
       this.play(box.el, [{ transform: `translate(${dx}px, ${dy}px)`, ...lift }, { ...lift, offset: 0.85 }, {}], MOVE_MS)
     }
     for (const [key, box] of before.boxes) {
@@ -66,7 +77,18 @@ export class ListMotion extends Component<Props> {
     }
 
     const height = root.offsetHeight
-    if (Math.abs(height - before.height) > 1) this.play(root, [{ height: `${before.height}px` }, { height: `${height}px` }], MOVE_MS)
+    if (Math.abs(height - before.height) > 1) {
+      root.style.overflow = 'hidden'
+      const anim = this.play(root, [{ height: `${before.height}px` }, { height: `${height}px` }], MOVE_MS)
+      const clearOverflow = () => {
+        if (this.running.get(root) === undefined) root.style.overflow = ''
+      }
+      anim.onfinish = () => {
+        if (this.running.get(root) === anim) this.running.delete(root)
+        clearOverflow()
+      }
+      anim.oncancel = clearOverflow
+    }
   }
 
   private play(el: HTMLElement, frames: Keyframe[], duration: number) {
@@ -75,6 +97,7 @@ export class ListMotion extends Component<Props> {
     animation.onfinish = () => {
       if (this.running.get(el) === animation) this.running.delete(el)
     }
+    return animation
   }
 
   private leave({ el, left, top, width, height }: Box) {

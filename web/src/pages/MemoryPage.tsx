@@ -379,7 +379,7 @@ function MemoryList({ index }: { index: MemoryIndex }) {
         ))}
       </div>
 
-      <ListMotion order={items.map((m) => m.id).join()}>
+      <ListMotion order={items.map((m) => m.id).join()} disabled={q.trim() !== ''}>
         {index.memories.length === 0 ? (
           <EmptyState icon={Brain} title="还没有记忆">
             在上方添加，或在对话里说“记住……”。

@@ -2,7 +2,7 @@ import { Check, ChevronDown } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './Menu'
 
 export const MENU_TRIGGER =
-  'inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-[13px] text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/40'
+  'group inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-[13px] text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/40'
 
 export function ScopeMenu({
   value,
@@ -25,7 +25,10 @@ export function ScopeMenu({
       <DropdownMenuTrigger className={MENU_TRIGGER} aria-label={label}>
         {prefix && <span className="text-muted-foreground">{prefix}</span>}
         <span className="max-w-40 truncate">{current?.label ?? value}</span>
-        <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
+        <ChevronDown
+          className="size-3.5 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180"
+          aria-hidden
+        />
       </DropdownMenuTrigger>
       <DropdownMenuContent align={align} className="w-52">
         {options.map((o) => (

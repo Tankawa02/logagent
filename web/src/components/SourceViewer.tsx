@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp, PlugZap, Search, WrapText, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, scopeKey, type Scope } from '../lib/api'
+import { scrollBehavior } from '../lib/motion'
 import { parseMcpSource, parseMcpToolName, splitPath } from '../lib/format'
 import { useCopy } from '../lib/hooks'
 import { isComposingEvent } from '../lib/shortcuts'
@@ -92,9 +93,9 @@ export function SourceViewer({
     if (query.data && !query.isPlaceholderData && scrolledFor.current !== key && line && box) {
       // 宽屏左右对照时原文面板是固定高度的独立滚动区：只滚面板，不带动整页；窄屏上下排列时把面板滚进视野
       if (window.matchMedia('(min-width: 1024px)').matches) {
-        box.scrollTo({ top: line.offsetTop - box.clientHeight / 2 + line.clientHeight / 2, behavior: 'smooth' })
+        box.scrollTo({ top: line.offsetTop - box.clientHeight / 2 + line.clientHeight / 2, behavior: scrollBehavior() })
       } else {
-        line.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        line.scrollIntoView({ block: 'center', behavior: scrollBehavior() })
       }
       scrolledFor.current = key
     }
@@ -121,7 +122,7 @@ export function SourceViewer({
     const line = currentMatch.current
     const box = scroller.current
     if (!matches.length || !line || !box) return
-    box.scrollTo({ top: line.offsetTop - box.clientHeight / 2, behavior: 'smooth' })
+    box.scrollTo({ top: line.offsetTop - box.clientHeight / 2, behavior: scrollBehavior() })
   }, [matches, search.safeCursor])
 
   if (!target) {
@@ -362,7 +363,7 @@ function McpSourceView({
     const node = firstExcerptHit.current
     const box = scroller.current
     if (node && box) {
-      box.scrollTo({ top: Math.max(0, node.offsetTop - box.clientHeight / 3), behavior: 'smooth' })
+      box.scrollTo({ top: Math.max(0, node.offsetTop - box.clientHeight / 3), behavior: scrollBehavior() })
       scrolledFor.current = targetKey
     }
   }, [targetKey, parsedCalls])
@@ -509,10 +510,10 @@ function FindBar({
   onClose: () => void
 }) {
   const iconBtn =
-    'inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35'
+    'inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50'
   return (
     <div
-      className="flex items-center gap-1 border-b border-border px-3 py-1.5"
+      className="flex items-center gap-1 border-b border-border px-3 py-1.5 transition-shadow focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring/40"
       onKeyDown={(e) => {
         if (isComposingEvent(e)) return
         if (e.key === 'Escape') {

@@ -1,6 +1,7 @@
 import { Check, ChevronDown } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { Presence, usePresenceProps } from './Presence'
 
 export type SelectOption = { value: string; label: string; hint?: string; title?: string }
 
@@ -172,6 +173,7 @@ export function Select({
     : undefined
 
   const showMenu = open && pos !== null
+  const dropUp = pos?.bottom !== undefined
 
   return (
     <div ref={rootRef} className={`relative ${className}`}>
@@ -193,52 +195,99 @@ export function Select({
       >
         <span className="truncate">{current?.label ?? '请选择'}</span>
         <ChevronDown
-          className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-muted-foreground/70 transition-transform ${
-            size === 'sm' ? 'right-1.5 h-3 w-3' : 'right-2.5 h-4 w-4'
+          className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-muted-foreground/70 transition-transform duration-200 ${
+            size === 'sm' ? 'right-1.5 size-3' : 'right-2.5 size-4'
           } ${open ? 'rotate-180' : ''}`}
           aria-hidden
         />
       </button>
-      {showMenu &&
-        createPortal(
-          <ul
-            ref={listRef}
-            id={listId}
-            role="listbox"
-            aria-label={ariaLabel}
-            style={menuStyle}
-            onMouseDown={(e) => e.preventDefault()}
-            className="fixed z-[70] max-w-[calc(100vw-16px)] animate-menu-in overflow-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg motion-reduce:animate-none"
-          >
-            {options.map((o, i) => {
-              const selected = o.value === value
-              return (
-                <li
-                  key={o.value}
-                  id={`${listId}-${i}`}
-                  role="option"
-                  aria-selected={selected}
-                  title={o.title}
-                  onMouseDown={(e) => {
-                    e.preventDefault()
-                    choose(o.value)
-                  }}
-                  onMouseEnter={() => setActive(i)}
-                  className={`flex cursor-pointer items-center justify-between gap-3 whitespace-nowrap rounded-lg px-2.5 py-1.5 ${
-                    size === 'sm' ? 'text-xs' : 'text-[13px]'
-                  } ${i === active ? 'bg-muted' : ''} ${selected ? 'text-brand-700 dark:text-brand-300' : 'text-foreground/80'}`}
-                >
-                  <span className="flex min-w-0 items-baseline gap-2">
-                    <span className="truncate">{o.label}</span>
-                    {o.hint && <span className="truncate text-xs text-muted-foreground/70">{o.hint}</span>}
-                  </span>
-                  {selected && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-                </li>
-              )
-            })}
-          </ul>,
-          document.body,
+      <Presence>
+        {showMenu && (
+          <SelectMenu
+            listRef={listRef}
+            listId={listId}
+            ariaLabel={ariaLabel}
+            menuStyle={menuStyle}
+            dropUp={dropUp}
+            options={options}
+            value={value}
+            active={active}
+            size={size}
+            onChoose={choose}
+            onHover={setActive}
+          />
         )}
+      </Presence>
     </div>
+  )
+}
+
+function SelectMenu({
+  listRef,
+  listId,
+  ariaLabel,
+  menuStyle,
+  dropUp,
+  options,
+  value,
+  active,
+  size,
+  onChoose,
+  onHover,
+}: {
+  listRef: RefObject<HTMLUListElement | null>
+  listId: string
+  ariaLabel?: string
+  menuStyle?: CSSProperties
+  dropUp: boolean
+  options: SelectOption[]
+  value: string
+  active: number
+  size: 'sm' | 'md' | 'lg'
+  onChoose: (value: string) => void
+  onHover: (index: number) => void
+}) {
+  const presence = usePresenceProps()
+  return createPortal(
+    <ul
+      {...presence}
+      ref={listRef}
+      id={listId}
+      role="listbox"
+      aria-label={ariaLabel}
+      style={menuStyle}
+      onMouseDown={(e) => e.preventDefault()}
+      className={`fixed z-[70] max-w-[calc(100vw-16px)] overflow-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg motion-reduce:animate-none ${
+        dropUp ? 'origin-bottom animate-menu-in-up' : 'origin-top animate-menu-in'
+      }`}
+    >
+      {options.map((o, i) => {
+        const selected = o.value === value
+        return (
+          <li
+            key={o.value}
+            id={`${listId}-${i}`}
+            role="option"
+            aria-selected={selected}
+            title={o.title}
+            onMouseDown={(e) => {
+              e.preventDefault()
+              onChoose(o.value)
+            }}
+            onMouseEnter={() => onHover(i)}
+            className={`flex cursor-pointer items-center justify-between gap-3 whitespace-nowrap rounded-lg px-2.5 py-1.5 transition-colors ${
+              size === 'sm' ? 'text-xs' : 'text-[13px]'
+            } ${i === active ? 'bg-accent' : ''} ${selected ? 'text-brand-strong' : 'text-foreground/85'}`}
+          >
+            <span className="flex min-w-0 items-baseline gap-2">
+              <span className="truncate">{o.label}</span>
+              {o.hint && <span className="truncate text-xs text-muted-foreground/70">{o.hint}</span>}
+            </span>
+            {selected && <Check className="size-3.5 shrink-0" aria-hidden />}
+          </li>
+        )
+      })}
+    </ul>,
+    document.body,
   )
 }

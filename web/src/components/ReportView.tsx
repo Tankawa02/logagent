@@ -75,7 +75,7 @@ export const ReportView = memo(function ReportView({
   const cacheRate = cacheHitRate(payload.usage)
 
   return (
-    <div className="stagger @container space-y-6 p-4 sm:p-5">
+    <div className="@container space-y-6 p-4 sm:p-5">
       <header className="space-y-2.5">
         <p className="text-pretty text-lg font-semibold leading-snug tracking-tight text-foreground">{payload.question}</p>
         <div className="flex flex-wrap items-center gap-1.5">

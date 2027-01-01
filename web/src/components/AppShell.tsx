@@ -1,6 +1,7 @@
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMediaQuery, useModal } from '../lib/hooks'
+import { prefersReducedMotion } from '../lib/motion'
 import { hasActiveModal, hasMod, isComposingEvent, isEditable, PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
 import { CommandPalette, onOpenCommandPalette } from './CommandPalette'
 import { ConnectionBanner } from './ConnectionBanner'
@@ -21,25 +22,50 @@ function readCollapsed(): boolean | null {
   }
 }
 
-/** 换页时主区轻轻浮现；同一页里改查询参数（切面板、选步骤）不触发，首屏也不播 */
+/** 换页时主区轻柔淡入（不做纵向位移，避免和页面内 .stagger 叠成双重上浮）；首屏和改查询参数不播 */
 function usePageTransition() {
   const main = useRef<HTMLElement>(null)
   const pathname = useRouterState({ select: (s) => s.resolvedLocation?.pathname })
   const previous = useRef(pathname)
+  const running = useRef<Animation | null>(null)
   useLayoutEffect(() => {
     const from = previous.current
     previous.current = pathname
     if (!from || from === pathname || !main.current?.animate) return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    main.current.animate(
-      [
-        { opacity: 0, transform: 'translateY(6px)' },
-        { opacity: 1, transform: 'none' },
-      ],
-      { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
-    )
+    if (prefersReducedMotion()) return
+    running.current?.cancel()
+    const anim = main.current.animate([{ opacity: 0.45 }, { opacity: 1 }], {
+      duration: 180,
+      easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+    })
+    running.current = anim
+    anim.onfinish = () => {
+      if (running.current === anim) running.current = null
+    }
   }, [pathname])
   return main
+}
+
+/** 桌面端折叠/展开侧栏：一次提交最终宽度并用合成层 translateX 补间，避免每帧重排与右侧空白缝 */
+function useSidebarGlide(surface: React.RefObject<HTMLDivElement | null>, collapsed: boolean, enabled: boolean) {
+  const prev = useRef(collapsed)
+  const running = useRef<Animation | null>(null)
+  useLayoutEffect(() => {
+    if (prev.current === collapsed) return
+    prev.current = collapsed
+    const el = surface.current
+    if (!enabled || !el?.animate || prefersReducedMotion()) return
+    const delta = collapsed ? 192 : -192
+    running.current?.cancel()
+    const anim = el.animate([{ transform: `translateX(${delta}px)` }, { transform: 'none' }], {
+      duration: 200,
+      easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+    })
+    running.current = anim
+    anim.onfinish = () => {
+      if (running.current === anim) running.current = null
+    }
+  }, [surface, collapsed, enabled])
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -52,6 +78,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [shortcuts, setShortcuts] = useState(false)
   /** 手动折叠 / 展开过才淡入，首屏不播 */
   const [toggled, setToggled] = useState(false)
+  const desktop = useMediaQuery('(min-width: 768px)')
+  const surfaceRef = useRef<HTMLDivElement>(null)
+  useSidebarGlide(surfaceRef, collapsed, desktop && toggled)
   useEffect(() => onOpenShortcuts(() => setShortcuts(true)), [])
   useEffect(() => onOpenCommandPalette(() => setPalette(true)), [])
   const main = usePageTransition()
@@ -106,10 +135,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     <ShellContext.Provider value={shell}>
       <div className="flex h-dvh w-full overflow-hidden bg-sidebar">
         <aside
-          className={`hidden shrink-0 overflow-hidden transition-[width] duration-200 md:block ${collapsed ? 'w-16' : 'w-64'}`}
+          className={`hidden shrink-0 overflow-hidden md:block ${collapsed ? 'w-16' : 'w-64'}`}
           aria-label="侧边栏"
         >
-          {/* 里层宽度固定，只有外层在收放：内容不会被压扁，也不会先跳到中间再滑回来 */}
+          {/* 里层宽度固定，直接到位并用淡入过渡，主区同步用合成层滑移补间 */}
           <div key={collapsed ? 'rail' : 'full'} className={`h-full ${collapsed ? 'w-16' : 'w-64'} ${toggled ? 'animate-fade-in' : ''}`}>
             {collapsed ? <SidebarRail onExpand={() => toggleCollapsed(false)} /> : <Sidebar onCollapse={() => toggleCollapsed(true)} />}
           </div>
@@ -140,7 +169,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </Presence>
 
         {/* 主区是一张浮在侧边栏底色上的纸面，桌面端带一圈留白和圆角 */}
-        <div className="flex min-w-0 flex-1 flex-col md:py-2 md:pr-2">
+        <div ref={surfaceRef} className="flex min-w-0 flex-1 flex-col md:py-2 md:pr-2">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:rounded-2xl md:border md:border-border md:shadow-[inset_0_1px_0_var(--edge),0_1px_3px_hsl(var(--shade)/0.08)]">
             <ConnectionBanner />
             <main ref={main} className="min-h-0 flex-1">

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { usePresenceOpen } from '../components/Presence'
+import { prefersReducedMotion, scrollBehavior } from './motion'
 import { isComposingEvent } from './shortcuts'
 
 const FOCUSABLE =
@@ -66,12 +67,12 @@ export function useStickToBottom(ref: RefObject<HTMLElement | null>, deps: unkno
   }, [ref])
 
   const scrollToBottom = useCallback(
-    (behavior: ScrollBehavior = 'smooth') => {
+    (behavior?: ScrollBehavior) => {
       const el = ref.current
       if (!el) return
       pinned.current = true
       setAtBottom(true)
-      el.scrollTo({ top: el.scrollHeight, behavior })
+      el.scrollTo({ top: el.scrollHeight, behavior: behavior ?? scrollBehavior() })
     },
     [ref],
   )
@@ -152,6 +153,10 @@ export function useLinger<T>(value: T | undefined, ms: number): T | undefined {
   if (value !== undefined && value !== kept) setKept(value)
   useEffect(() => {
     if (value !== undefined) return
+    if (prefersReducedMotion()) {
+      setKept(undefined)
+      return
+    }
     const timer = setTimeout(() => setKept(undefined), ms)
     return () => clearTimeout(timer)
   }, [value, ms])

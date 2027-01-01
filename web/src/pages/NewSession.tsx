@@ -24,6 +24,7 @@ import { api } from '../lib/api'
 import { clearDraft, EMPTY_DRAFT, readDraft, writeDraft } from '../lib/draft'
 import { sessionLogSkills, sessionMcpServers } from '../lib/format'
 import { defaultLogSourceTab, isQueriedLog, logSourceProblem, logSourceProblemTab, type LogSourceTab } from '../lib/log-source'
+import { scrollBehavior } from '../lib/motion'
 import { setPendingQuestion } from '../lib/pending'
 import { isComposingEvent, PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
 import { trackSpotlight } from '../lib/spotlight'
@@ -200,7 +201,7 @@ export function NewSession({ from }: { from?: string }) {
     if (block.tab) setChosenTab(block.tab)
     requestAnimationFrame(() => {
       const el = document.getElementById(id)
-      el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      el?.scrollIntoView({ block: 'center', behavior: scrollBehavior() })
       el?.focus({ preventScroll: true })
     })
   }
@@ -248,15 +249,18 @@ export function NewSession({ from }: { from?: string }) {
             <div className="ambient-glow inset-0 animate-breathe" />
           </div>
 
-          <div className="stagger text-center">
+          {/* 预留状态胶囊高度，避免 meta 异步返回后把标题整块下推并打乱 stagger */}
+          <div className="mb-4 flex min-h-7 justify-center">
             {meta.data && (
-              <p className="mx-auto mb-4 inline-flex h-7 items-center gap-2 rounded-full border border-border bg-card/80 px-3 text-xs text-muted-foreground shadow-card backdrop-blur-sm">
+              <p className="inline-flex h-7 animate-fade-in items-center gap-2 rounded-full border border-border bg-card/80 px-3 text-xs text-muted-foreground shadow-card backdrop-blur-sm">
                 <StatusDot tone={canChat ? 'green' : 'amber'} live={canChat} />
                 <span className="font-medium text-foreground">{canChat ? '已就绪' : '只读'}</span>
                 <span className="h-3 w-px bg-border" aria-hidden />
                 <span className="num">v{meta.data.version}</span>
               </p>
             )}
+          </div>
+          <div className="stagger text-center">
             <h2 className="text-balance font-heading text-3xl font-semibold tracking-tight text-foreground sm:text-[2.5rem] sm:leading-[1.15]">
               要排查什么问题？
             </h2>
@@ -454,10 +458,10 @@ export function NewSession({ from }: { from?: string }) {
                 >
                   开始分析
                   {create.isPending ? (
-                    <Spinner className="border-current/30 border-t-current" />
+                    <Spinner />
                   ) : (
                     <CornerDownLeft
-                      className="size-3.5 opacity-70 transition-transform duration-200 group-hover:translate-y-0.5"
+                      className="size-3.5 opacity-70 transition-transform duration-200 group-hover:translate-y-0.5 motion-reduce:group-hover:translate-y-0"
                       aria-hidden
                     />
                   )}
@@ -511,7 +515,7 @@ export function NewSession({ from }: { from?: string }) {
                       <span className="flex items-center justify-between gap-2 text-sm font-medium text-foreground">
                         {tag}
                         <ArrowUpRight
-                          className="size-3.5 -translate-x-1 translate-y-1 text-brand-strong opacity-0 transition-[opacity,translate] duration-200 group-hover:translate-x-0 group-hover:translate-y-0 group-hover:opacity-100"
+                          className="size-3.5 -translate-x-1 translate-y-1 text-brand-strong opacity-0 transition-[opacity,translate] duration-200 group-hover:translate-x-0 group-hover:translate-y-0 group-hover:opacity-100 motion-reduce:translate-x-0 motion-reduce:translate-y-0"
                           aria-hidden
                         />
                       </span>

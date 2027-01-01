@@ -9,7 +9,7 @@ import { hasEmbeddedCredentials, refLabel } from '../lib/repositories'
 import { isComposingEvent } from '../lib/shortcuts'
 import type { RepositorySnapshot } from '../lib/types'
 import { useConfirm, useToast } from './Feedback'
-import { Button, EmptyState, ErrorBox, Spinner } from './ui'
+import { Button, Collapse, EmptyState, ErrorBox, Spinner } from './ui'
 
 const FIELD =
   'h-9 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40'
@@ -249,7 +249,7 @@ export function RepositoryPanel({
             disabled={list.isFetching || busy}
             title="刷新本地清单"
           >
-            <RefreshCw className={list.isFetching ? 'size-3.5 animate-spin' : 'size-3.5'} />
+            <RefreshCw className={list.isFetching ? 'motion-essential size-3.5 animate-spin' : 'size-3.5'} />
             刷新
           </Button>
           {!readOnly && (
@@ -365,7 +365,10 @@ export function RepositoryPanel({
                     onClick={() => setSwitching(switching === head.id ? '' : head.id)}
                   >
                     {head.host ? '切换分支' : '补充地址'}
-                    <ChevronDown className="size-3.5" />
+                    <ChevronDown
+                      className={`size-3.5 transition-transform duration-200 ${switching === head.id ? 'rotate-180' : ''}`}
+                      aria-hidden
+                    />
                   </Button>
                   {head.host && (
                     <Button size="xs" disabled={busy} onClick={() => action.mutate({ kind: 'sync', item: head, body: {} })}>
@@ -377,9 +380,9 @@ export function RepositoryPanel({
               )}
             </div>
             {renderVersion(head)}
-            {switching === head.id && (
+            <Collapse open={switching === head.id} lazy>
               <SwitchBranch item={head} disabled={busy} onSwitch={(body) => action.mutate({ kind: 'sync', item: head, body })} />
-            )}
+            </Collapse>
             {history.length > 0 && (
               <div className="border-t border-border/70 py-1">
                 <Button
@@ -391,9 +394,11 @@ export function RepositoryPanel({
                 >
                   <History className="size-3.5" />
                   历史版本 · {history.length}
-                  <ChevronDown className={'size-3.5 ' + (open ? 'rotate-180' : '')} />
+                  <ChevronDown className={`size-3.5 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} aria-hidden />
                 </Button>
-                {open && history.map(renderVersion)}
+                <Collapse open={open} lazy>
+                  {history.map(renderVersion)}
+                </Collapse>
               </div>
             )}
           </section>

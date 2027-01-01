@@ -202,7 +202,7 @@ function ExperienceCard({ entry }: { entry: ExperienceItem }) {
               取消
             </Button>
             <Button type="submit" variant="primary" disabled={busy || !draft.title.trim() || !draft.strategy.trim()}>
-              {update.isPending && <Spinner className="size-3 border-current/30 border-t-current" />}
+              {update.isPending && <Spinner className="size-3" />}
               保存
             </Button>
           </div>
@@ -405,7 +405,9 @@ export function ExperiencePage() {
         <>
           <ReflectionStatus index={data} />
 
-          {formOpen && <AddExperience index={data} onClose={() => setFormOpen(false)} />}
+          <Collapse open={formOpen} lazy>
+            <AddExperience index={data} onClose={() => setFormOpen(false)} />
+          </Collapse>
 
           <ListMotion order={[candidates, active, archived].map((list) => list.map((e) => e.id).join()).join('|')} className="space-y-6">
             {candidates.length > 0 && (

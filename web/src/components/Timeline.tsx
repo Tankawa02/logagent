@@ -188,35 +188,45 @@ function Band({ index, slot, className }: { index: number; slot: number; classNa
   return <span className={`absolute inset-y-0 ${className}`} style={{ left: index * slot + (slot - width) / 2, width }} />
 }
 
-/** 悬停只移动底带和读数，柱子不跟着重画 */
+/** 悬停只移动底带和读数，柱子不跟着重画；切换「全部/仅错误」用纯合成层 scaleY 过渡，避免重排与首帧错拉伸 */
 const Bars = memo(function Bars({ buckets, mode, max, slot }: { buckets: Bucket[]; mode: TimelineMode; max: number; slot: number }) {
-  const pct = (value: number) => (value / max) * 100
+  const ratio = (value: number) => (value > 0 ? Math.max(0.02, Math.min(1, value / max)) : 0)
   const all = mode === 'all'
   return buckets.map((b, i) => {
     const { left, width } = barLayout(i, slot)
     const warn = all ? b.warn : 0
     const other = all ? Math.max(0, b.total - b.error - b.warn) : 0
     const total = b.error + warn + other
+    const totalScale = ratio(total)
+    const warnScale = ratio(b.error + warn)
+    const errorScale = ratio(b.error)
     return (
       <div
         key={i}
         className="absolute inset-y-0 origin-bottom animate-grow-y"
         style={{ left, width, animationDelay: `${Math.round((i / buckets.length) * 260)}ms` }}
       >
-        {/* 有日志的格子至少 2px 高，不会和「没有日志」混淆 */}
-        <div
-          className="absolute inset-x-0 bottom-0 flex flex-col overflow-hidden rounded-t-[2px] transition-[height] duration-300"
-          style={{ height: total ? `max(2px, ${pct(total)}%)` : 0 }}
-        >
-          <span className="bg-zinc-400/35 dark:bg-zinc-600/40" style={{ flexGrow: other }} />
-          <span className="soft-y bg-amber-500" style={{ flexGrow: warn }} />
-          <span className="soft-y bg-rose-500" style={{ flexGrow: b.error }} />
+        <div className="relative h-full w-full overflow-hidden rounded-t-[2px]">
+          <span
+            className="absolute inset-0 origin-bottom rounded-t-[2px] bg-zinc-400/35 transition-transform duration-300 dark:bg-zinc-600/40"
+            style={{ transform: `scaleY(${totalScale})` }}
+          />
+          <span
+            className="soft-y absolute inset-0 origin-bottom rounded-t-[2px] bg-amber-500 transition-transform duration-300"
+            style={{ transform: `scaleY(${warnScale})` }}
+          />
+          <span
+            className="soft-y absolute inset-0 origin-bottom rounded-t-[2px] bg-red-500 transition-transform duration-300"
+            style={{ transform: `scaleY(${errorScale})` }}
+          />
         </div>
         {b.spike && (
-          <span
-            className="absolute -inset-x-px h-0.5 rounded-full bg-rose-500 shadow-[0_0_6px_1px] shadow-rose-500/50 transition-[bottom] duration-300 dark:bg-rose-400"
-            style={{ bottom: `calc(${pct(total)}% + 2px)` }}
-          />
+          <div
+            className="pointer-events-none absolute -inset-x-px inset-y-0 transition-transform duration-300"
+            style={{ transform: `translateY(calc(${((1 - totalScale) * 100).toFixed(2)}% - 4px))` }}
+          >
+            <span className="block h-0.5 w-full rounded-full bg-red-500 shadow-[0_0_6px_1px] shadow-red-500/50 dark:bg-red-400" />
+          </div>
         )}
       </div>
     )

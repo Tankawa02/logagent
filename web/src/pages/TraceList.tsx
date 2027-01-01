@@ -200,10 +200,10 @@ function ToolRanking({ items }: { items: TraceItem[] }) {
                     )}
                   </span>
                 </span>
-                <span className="h-1.5 min-w-0 flex-1 rounded-full bg-muted" aria-hidden>
+                <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden>
                   <span
-                    className={`soft-x block h-full origin-left animate-grow-x rounded-full ${mcp ? 'bg-sky-500' : 'bg-amber-500'}`}
-                    style={{ width: `${(count / max) * 100}%` }}
+                    className={`soft-x block h-full origin-left rounded-full transition-transform duration-300 ${mcp ? 'bg-sky-500' : 'bg-amber-500'}`}
+                    style={{ transform: `scaleX(${count / max})` }}
                   />
                 </span>
                 <span className="num w-6 shrink-0 text-right text-muted-foreground">{count}</span>
@@ -260,10 +260,10 @@ function ModelBreakdown({ items }: { items: TraceItem[] }) {
                   {row.turns} 次{row.measured ? ` · 平均 ${formatDuration(row.seconds / row.measured)}` : ''}
                 </span>
               </div>
-              <div className="mt-1.5 h-1.5 rounded-full bg-muted" aria-hidden>
+              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
                 <div
-                  className="soft-x h-full origin-left animate-grow-x rounded-full bg-primary"
-                  style={{ width: `${(row.turns / max) * 100}%` }}
+                  className="soft-x h-full origin-left rounded-full bg-primary transition-transform duration-300"
+                  style={{ transform: `scaleX(${row.turns / max})` }}
                 />
               </div>
             </li>
@@ -280,6 +280,12 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
   const navigate = useNavigate()
   const scroller = useRef<HTMLDivElement>(null)
   const [fade, setFade] = useState({ left: false, right: false })
+  const [animateMount, setAnimateMount] = useState(true)
+
+  useEffect(() => {
+    const timer = setTimeout(() => setAnimateMount(false), 600)
+    return () => clearTimeout(timer)
+  }, [])
 
   useEffect(() => {
     const el = scroller.current
@@ -341,9 +347,9 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
                     if (window.getSelection()?.toString()) return
                     void navigate(to)
                   }}
-                  // 只有首屏看得到的几行依次淡入，长列表不排队
-                  style={i < 12 ? { animationDelay: `${i * 25}ms` } : undefined}
-                  className={`group cursor-pointer transition-colors duration-150 hover:bg-accent/60 ${i < 12 ? 'animate-fade-in [animation-fill-mode:backwards]' : ''}`}
+                  // 只有首次加载首屏看得到的几行依次淡入，排序/筛选时不闪白重播
+                  style={animateMount && i < 12 ? { animationDelay: `${i * 25}ms` } : undefined}
+                  className={`group cursor-pointer transition-colors duration-150 hover:bg-accent/60 ${animateMount && i < 12 ? 'animate-fade-in [animation-fill-mode:backwards]' : ''}`}
                 >
                   <td className="relative py-2.5 pl-4 pr-3 align-middle">
                     <span
@@ -368,11 +374,11 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
                   </td>
                   <td className="px-3 py-2.5 align-middle">
                     <div className="flex items-center gap-2.5">
-                      <span className="h-1.5 w-12 shrink-0 rounded-full bg-muted" aria-hidden>
+                      <span className="h-1.5 w-12 shrink-0 overflow-hidden rounded-full bg-muted" aria-hidden>
                         {item.elapsed_seconds != null && (
                           <span
-                            className={`soft-x block h-full origin-left rounded-full ${i < 12 ? 'animate-grow-x' : ''} ${bar}`}
-                            style={{ width: `${Math.max(4, (item.elapsed_seconds / maxSeconds) * 100)}%` }}
+                            className={`soft-x block h-full origin-left rounded-full transition-transform duration-300 ${animateMount && i < 12 ? 'animate-grow-x' : ''} ${bar}`}
+                            style={{ transform: `scaleX(${Math.max(0.04, Math.min(1, item.elapsed_seconds / maxSeconds))})` }}
                           />
                         )}
                       </span>
@@ -655,10 +661,13 @@ export function TraceList({ session }: { session?: string }) {
                         )}
                       </label>
                       <DropdownMenu>
-                        <DropdownMenuTrigger className={TRIGGER} aria-label="按模型筛选">
+                        <DropdownMenuTrigger className={`group ${TRIGGER}`} aria-label="按模型筛选">
                           <span className="text-muted-foreground">模型</span>
                           <span className={`max-w-36 truncate ${model ? 'font-mono text-xs' : ''}`}>{model || '全部'}</span>
-                          <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
+                          <ChevronDown
+                            className="size-3.5 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180"
+                            aria-hidden
+                          />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-56">
                           <DropdownMenuItem onSelect={() => setModel('')}>

@@ -7,6 +7,7 @@ import { distinctNames, formatBytes } from '../lib/format'
 import { useModal } from '../lib/hooks'
 import type { FsEntry, Place } from '../lib/types'
 import { usePresenceProps } from './Presence'
+import { SegmentThumb } from './SegmentThumb'
 import { Button, ErrorBox, Spinner } from './ui'
 
 const PLACE_ICON: Record<Place['kind'], typeof Home> = {
@@ -176,19 +177,19 @@ export function FileBrowser({
         tabIndex={-1}
         onKeyDown={onModalKeyDown}
         onMouseDown={(e) => e.stopPropagation()}
-        className="flex h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border border-border bg-card text-card-foreground shadow-2xl outline-none animate-dialog-in motion-reduce:animate-none sm:h-[78vh] sm:rounded-2xl"
+        className="flex h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border border-border bg-card text-card-foreground shadow-2xl outline-none animate-sheet-in motion-reduce:animate-none sm:h-[78vh] sm:rounded-2xl sm:animate-dialog-in"
       >
-        <header className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+        <header className="flex items-center justify-between gap-3 border-b border-border px-5 py-3.5">
           <div>
-            <h2 className="text-sm font-semibold">{title}</h2>
-            <p className="text-xs text-muted-foreground">
+            <h2 className="text-base font-semibold text-foreground">{title}</h2>
+            <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
               {mode === 'dir'
                 ? '进入要分析的源码目录，然后点「选择此目录」'
                 : '勾选一个或多个日志文件；也可以在路径栏直接输入通配符，如 /var/log/app/*.log'}
             </p>
           </div>
-          <Button variant="ghost" onClick={onClose} aria-label="关闭">
-            <X className="h-4 w-4" />
+          <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={onClose} aria-label="关闭">
+            <X className="size-4" aria-hidden />
           </Button>
         </header>
 
@@ -281,7 +282,8 @@ export function FileBrowser({
                   className="w-full rounded-md border border-zinc-200 bg-zinc-50 py-1 pl-7 pr-2 text-xs outline-none focus:border-brand-500 dark:border-zinc-800 dark:bg-zinc-950"
                 />
               </div>
-              <div role="group" aria-label="排序" className="flex shrink-0 rounded-md bg-zinc-100 p-0.5 text-xs dark:bg-zinc-800">
+              <div role="group" aria-label="排序" className="relative flex shrink-0 rounded-md bg-muted p-0.5 text-xs">
+                <SegmentThumb active={sort} className="rounded" />
                 {(
                   [
                     ['mtime', '最新'],
@@ -291,13 +293,12 @@ export function FileBrowser({
                   <button
                     key={key}
                     type="button"
+                    data-segment={key}
                     aria-pressed={sort === key}
                     title={key === 'mtime' ? '按修改时间排序，最新的在前' : '按名称排序'}
                     onClick={() => setSort(key)}
-                    className={`rounded px-2 py-0.5 ${
-                      sort === key
-                        ? 'bg-white font-medium text-zinc-900 shadow-xs dark:bg-zinc-700 dark:text-zinc-100'
-                        : 'text-muted-foreground hover:text-zinc-700 dark:hover:text-zinc-200'
+                    className={`relative rounded px-2 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      sort === key ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     {label}
@@ -305,7 +306,7 @@ export function FileBrowser({
                 ))}
               </div>
               <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} className="accent-brand-600" />
+                <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} className="accent-primary" />
                 显示隐藏文件
               </label>
               {mode === 'file' && allLogsHere.length > 1 && (
@@ -358,11 +359,11 @@ export function FileBrowser({
                         {!isDir && (
                           <span
                             aria-hidden
-                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                              selected ? 'border-brand-600 bg-brand-600 text-white' : 'border-zinc-300 dark:border-zinc-600'
+                            className={`flex size-4 shrink-0 items-center justify-center rounded border transition-colors ${
+                              selected ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background'
                             }`}
                           >
-                            {selected && <Check className="h-3 w-3" />}
+                            {selected && <Check className="size-3" />}
                           </span>
                         )}
                         {isDir ? (

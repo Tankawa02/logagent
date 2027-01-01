@@ -399,14 +399,19 @@ function SkillEditor({
         {data.files.length > 1 && <SkillSetup source={source} name={name} readonly={data.readonly} />}
 
         {tab === 'edit' ? (
-          <div id={`${tabBaseId}-panel-edit`} role="tabpanel" aria-labelledby={`${tabBaseId}-tab-edit`} className="flex flex-1 flex-col">
+          <div
+            id={`${tabBaseId}-panel-edit`}
+            role="tabpanel"
+            aria-labelledby={`${tabBaseId}-tab-edit`}
+            className="flex flex-1 animate-tab-in flex-col motion-reduce:animate-none"
+          >
             <textarea
               value={content}
               onChange={(e) => setDraft(e.target.value)}
               spellCheck={false}
               readOnly={data.readonly}
               aria-label={`${data.name} 的 SKILL.md`}
-              className="min-h-[28rem] flex-1 resize-y bg-transparent px-4 py-3 font-mono text-[13px] leading-relaxed text-zinc-800 outline-none dark:text-zinc-200"
+              className="min-h-[28rem] flex-1 resize-y bg-transparent px-4 py-3 font-mono text-[13px] leading-relaxed text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40"
             />
           </div>
         ) : (
@@ -414,9 +419,15 @@ function SkillEditor({
             id={`${tabBaseId}-panel-preview`}
             role="tabpanel"
             aria-labelledby={`${tabBaseId}-tab-preview`}
-            className="min-h-[28rem] flex-1 overflow-auto px-5 py-4"
+            className="min-h-[28rem] flex-1 animate-tab-in overflow-auto px-5 py-4 motion-reduce:animate-none"
           >
-            {body.trim() ? <Markdown text={body} /> : <Empty>正文为空</Empty>}
+            {body.trim() ? (
+              <div className="mx-auto max-w-3xl">
+                <Markdown text={body} />
+              </div>
+            ) : (
+              <Empty>正文为空</Empty>
+            )}
           </div>
         )}
 

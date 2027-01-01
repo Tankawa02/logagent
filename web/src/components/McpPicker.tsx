@@ -95,7 +95,7 @@ export function McpPicker({ selected, onChange }: { selected: string[]; onChange
                   aria-checked={active}
                   onClick={() => toggle(srv.name)}
                   title={srv.description ? `${srv.name} — ${srv.description} (${srv.target_preview})` : srv.target_preview}
-                  className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-[color,background-color,border-color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] motion-reduce:active:scale-100 ${
+                  className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-[color,background-color,border-color,scale] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] motion-reduce:active:scale-100 ${
                     active
                       ? 'border-primary/40 bg-brand-soft text-brand-strong'
                       : !srv.enabled

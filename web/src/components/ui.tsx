@@ -70,7 +70,7 @@ const BUTTON_SIZE = {
 /** 调用方传入的 className 会覆盖默认的圆角、内边距等（用 tailwind-merge 去掉冲突的类） */
 export function buttonClass(variant: keyof typeof BUTTON_VARIANT = 'secondary', size: keyof typeof BUTTON_SIZE = 'sm', className = '') {
   return twMerge(
-    'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-sm font-medium transition-[color,background-color,border-color,transform] duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 active:scale-[0.98] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50',
+    'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-sm font-medium transition-[color,background-color,border-color,scale] duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 active:scale-[0.98] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50',
     BUTTON_VARIANT[variant],
     BUTTON_SIZE[size],
     className,
@@ -85,7 +85,10 @@ export function Spinner({ className = '' }: { className?: string }) {
   return (
     <span
       aria-hidden
-      className={`motion-essential inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-input border-t-foreground/70 ${className}`}
+      className={twMerge(
+        'motion-essential inline-block size-3.5 animate-spin rounded-full border-2 border-current/25 border-t-current',
+        className,
+      )}
     />
   )
 }
@@ -288,7 +291,7 @@ export function Collapse({
       id={id}
       aria-hidden={!open}
       inert={!open}
-      className={`grid transition-[grid-template-rows,opacity,visibility] duration-200 ease-out motion-reduce:transition-none ${
+      className={`grid transition-[grid-template-rows,opacity,visibility] duration-200 motion-reduce:transition-none ${
         open ? 'visible grid-rows-[1fr] opacity-100' : 'invisible grid-rows-[0fr] opacity-0'
       } ${className}`}
     >

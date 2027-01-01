@@ -68,13 +68,14 @@ interface RowProps {
   total: number
   selected: boolean
   focusable: boolean
+  animate: boolean
   expanded?: boolean
   childCount?: number
   onSelect: () => void
   onToggle?: () => void
 }
 
-function TreeRow({ span, grid, depth, total, selected, focusable, expanded, childCount, onSelect, onToggle }: RowProps) {
+function TreeRow({ span, grid, depth, total, selected, focusable, animate, expanded, childCount, onSelect, onToggle }: RowProps) {
   const meta = spanMeta(span)
   const Icon = meta.icon
   const failed = span.kind === 'tool' && span.call.failed
@@ -87,7 +88,10 @@ function TreeRow({ span, grid, depth, total, selected, focusable, expanded, chil
   return (
     <li role="none" className="relative">
       {depth > 0 && <span className="absolute inset-y-0 left-[1.6rem] w-px bg-border" aria-hidden />}
-      {selected && <span className="absolute inset-y-0 left-0 w-0.5 animate-grow-y bg-primary" aria-hidden />}
+      <span
+        aria-hidden
+        className={`absolute inset-y-0 left-0 w-0.5 origin-center bg-primary transition-transform duration-150 ${selected ? 'scale-y-100' : 'scale-y-0'}`}
+      />
       <div
         className={`flex items-center gap-1 py-1 pr-3 transition-colors ${selected ? 'bg-brand-soft/70' : 'hover:bg-muted/50'}`}
         style={{ paddingLeft: depth ? '2.25rem' : '0.5rem' }}
@@ -100,7 +104,7 @@ function TreeRow({ span, grid, depth, total, selected, focusable, expanded, chil
             aria-label={expanded ? '收起子调用' : '展开子调用'}
             className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
           >
-            <ChevronRight className={`size-3.5 transition-transform ${expanded ? 'rotate-90' : ''}`} aria-hidden />
+            <ChevronRight className={`size-3.5 transition-transform duration-200 ${expanded ? 'rotate-90' : ''}`} aria-hidden />
           </button>
         ) : (
           depth === 0 && <span className="size-5 shrink-0" aria-hidden />
@@ -157,9 +161,13 @@ function TreeRow({ span, grid, depth, total, selected, focusable, expanded, chil
               <span key={pos} className="absolute -inset-y-[13px] w-px bg-border" style={{ left: `${pos}%` }} />
             ))}
             <span
-              className={`absolute inset-y-0 soft-x origin-left animate-grow-x rounded-[3px] ${meta.bar} ${incomplete ? 'opacity-40' : selected ? '' : 'opacity-85'}`}
-              // 按各自开始的时刻依次长出来，像把这一轮快放一遍
-              style={{ left: `${left}%`, width: `${width}%`, animationDelay: `${Math.round(left * 5)}ms` }}
+              className={`absolute inset-y-0 soft-x origin-left rounded-[3px] ${animate ? 'animate-grow-x' : ''} ${meta.bar} ${incomplete ? 'opacity-40' : selected ? '' : 'opacity-85'}`}
+              // 只在首次挂载时按开始时刻依次长出来，展开/筛选不重播
+              style={
+                animate
+                  ? { left: `${left}%`, width: `${width}%`, animationDelay: `${Math.round(left * 4)}ms` }
+                  : { left: `${left}%`, width: `${width}%` }
+              }
             />
           </span>
         </button>
@@ -183,6 +191,11 @@ export function TraceTree({
 }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
   const [filter, setFilter] = useState<Filter>('all')
+  const [initialMount, setInitialMount] = useState(true)
+  useEffect(() => {
+    const timer = setTimeout(() => setInitialMount(false), 900)
+    return () => clearTimeout(timer)
+  }, [])
   const [query, setQuery] = useState('')
   const listRef = useRef<HTMLUListElement>(null)
 
@@ -456,6 +469,7 @@ export function TraceTree({
                 total={total}
                 selected={row.span.key === selectedKey}
                 focusable={row.span.key === selectedKey || (!selectedVisible && i === 0)}
+                animate={initialMount}
                 expanded={row.group ? !collapsed.has(row.span.key) : undefined}
                 childCount={row.group?.children.length}
                 onSelect={() => onSelect(row.span)}

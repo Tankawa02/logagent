@@ -150,17 +150,23 @@ export function Workspace({
   const row = useRef<HTMLDivElement>(null)
   const [panelWidth, startResize, onResizeKey, resetWidth] = usePanelWidth(row, aside)
   const [expanded, setExpanded] = useState(false)
-  useEffect(() => {
-    if (!panel && expanded) setExpanded(false)
-  }, [panel, expanded])
   // 关闭时面板多留一会儿滑出去；这期间它脱离布局，对话区已经是最终宽度
   const shownPanel = useLinger(panel, PANEL_MS)
   const closing = !panel && !!shownPanel
-  // 带着 ?panel= 直接打开页面时面板本来就在，不播入场
+  // 等退场完全结束再复位 expanded，避免全屏面板滑出中途缩回 52%
+  useEffect(() => {
+    if (!shownPanel && expanded) setExpanded(false)
+  }, [shownPanel, expanded])
+  // 带着 ?panel= 直接打开页面时面板本来就在，不播入场；只在已经打开的面板内切标签时播 tab-in
   const slidesIn = useRef(false)
+  const prevShownPanel = useRef<Panel | undefined>(shownPanel)
+  const switchingTabs = prevShownPanel.current !== undefined && shownPanel !== undefined && prevShownPanel.current !== shownPanel
   useEffect(() => {
     if (!panel) slidesIn.current = true
   }, [panel])
+  useEffect(() => {
+    prevShownPanel.current = shownPanel
+  }, [shownPanel])
   const main = useRef<HTMLDivElement>(null)
   useGlide(main, row, aside, !!panel, !overlayPanel && !expanded, canChat ? CHAT_COLUMN : REPORT_COLUMN)
 
@@ -362,7 +368,7 @@ export function Workspace({
                   </button>
                 </div>
               </div>
-              <div key={shownPanel} className="min-h-0 flex-1 animate-tab-in motion-reduce:animate-none">
+              <div key={shownPanel} className={`min-h-0 flex-1 ${switchingTabs ? 'animate-tab-in motion-reduce:animate-none' : ''}`}>
                 {shownPanel === 'report' && <div className="h-full overflow-auto">{report}</div>}
                 {shownPanel === 'source' && (
                   <div className="flex h-full flex-col gap-2 p-3">
@@ -817,7 +823,7 @@ function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEd
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
-        className={`inline-flex h-8 max-w-64 items-center gap-1.5 rounded-full border bg-background px-3 text-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+        className={`group inline-flex h-8 max-w-64 items-center gap-1.5 rounded-full border bg-background px-3 text-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
           missing
             ? 'border-red-200 text-red-700 dark:border-red-500/30 dark:text-red-300'
             : 'border-border text-muted-foreground hover:text-foreground'
@@ -830,14 +836,14 @@ function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEd
           ·
         </span>
         <span className="hidden truncate font-mono @5xl:inline">{range ?? shortModel(info.model)}</span>
-        <ChevronDown className="size-3.5 shrink-0" aria-hidden />
+        <ChevronDown className="size-3.5 shrink-0 transition-transform duration-200 group-data-[state=open]:rotate-180" aria-hidden />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
           align="end"
           sideOffset={6}
           collisionPadding={8}
-          className="z-[60] w-80 origin-[var(--radix-popover-content-transform-origin)] rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none data-[state=open]:animate-menu-in"
+          className="z-[60] w-80 origin-[var(--radix-popover-content-transform-origin)] rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none data-[state=open]:animate-menu-in data-[state=closed]:animate-menu-out motion-reduce:animate-none"
         >
           <div className="border-b border-border px-4 py-3">
             <Popover.Title className="text-sm font-semibold">会话信息</Popover.Title>

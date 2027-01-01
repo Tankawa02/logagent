@@ -307,7 +307,7 @@ const BucketDetail = memo(function BucketDetail({
           {canAsk && bucket.error > 0 && (
             <Button
               variant="primary"
-              className="h-7 px-2.5 text-xs transition-[background-color,box-shadow,transform] hover:shadow-lift"
+              className="h-7 px-2.5 text-xs transition-[background-color,box-shadow,scale] hover:shadow-lift"
               onClick={onAsk}
             >
               <MessageSquarePlus className="hidden size-3.5 @lg:block" aria-hidden />

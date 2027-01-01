@@ -8,6 +8,7 @@ import { Badge, Button, ErrorBox, FormSkeleton, Spinner, Switch } from '../compo
 import { SegmentThumb } from '../components/SegmentThumb'
 import { PageScaffold } from '../components/TopBar'
 import { api } from '../lib/api'
+import { scrollBehavior } from '../lib/motion'
 import { invalidateSettings } from '../lib/query-keys'
 import type { ConnectionTestResult, SettingField, SettingKey, Settings, SettingsUpdate, SettingValue } from '../lib/types'
 
@@ -98,7 +99,7 @@ export function SettingsPage() {
     const frame = requestAnimationFrame(() => {
       const el = document.getElementById(hashTarget)
       if (!el) return
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      el.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
       setActiveSection(hashTarget)
     })
     return () => cancelAnimationFrame(frame)
@@ -161,7 +162,7 @@ export function SettingsPage() {
                 aria-current={active ? 'location' : undefined}
                 onClick={() => {
                   setActiveSection(sec.id)
-                  document.getElementById(sec.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  document.getElementById(sec.id)?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
                 }}
                 className={`relative shrink-0 rounded-full px-3 py-1 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
                   active ? 'font-medium text-brand-strong' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -188,7 +189,7 @@ export function SettingsPage() {
                       aria-current={active ? 'location' : undefined}
                       onClick={() => {
                         setActiveSection(sec.id)
-                        document.getElementById(sec.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                        document.getElementById(sec.id)?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
                       }}
                       className={`relative w-full rounded-md px-2.5 py-1.5 text-left text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
                         active ? 'font-medium text-brand-strong' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -598,7 +599,7 @@ function SettingsForm({
           撤销修改
         </Button>
         <Button type="submit" variant="primary" disabled={!dirty || invalidModel || save.isPending}>
-          {save.isPending && <Spinner className="border-white/40 border-t-white" />}
+          {save.isPending && <Spinner />}
           保存
         </Button>
       </div>

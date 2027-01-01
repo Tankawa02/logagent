@@ -63,8 +63,9 @@ import { AttachmentList, AttachmentTray } from './ChatAttachments'
 import { useToast } from './Feedback'
 import { FINISH_PHASES, FinishingStatus, type FinishPhase } from './FinishingStatus'
 import { Markdown } from './Markdown'
+import { Presence } from './Presence'
 import { MemoryConfirm, MemoryStatus } from './SessionMemory'
-import { Badge, Button, ErrorBox, Spinner } from './ui'
+import { Badge, Button, Collapse, ErrorBox, Spinner } from './ui'
 
 export interface AskRequest {
   text: string
@@ -557,9 +558,11 @@ export const ChatPanel = memo(function ChatPanel({
               }
               return [node]
             })}
-            {retrying && !isLoading && lastQuestion && (
-              <RetryForm question={lastQuestion} onCancel={() => setRetrying(false)} onRetry={(extra) => submit(lastQuestion, { extra })} />
-            )}
+            <Collapse open={Boolean(retrying && !isLoading && lastQuestion)} lazy>
+              {lastQuestion && (
+                <RetryForm question={lastQuestion} onCancel={() => setRetrying(false)} onRetry={(extra) => submit(lastQuestion, { extra })} />
+              )}
+            </Collapse>
             {isLoading && phase && !stopping && (
               <div className="mt-5">
                 <FinishingStatus phase={phase} />
@@ -612,7 +615,7 @@ export const ChatPanel = memo(function ChatPanel({
                         title="直接提问"
                         className="group shrink-0 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-primary hover:text-primary-foreground group-hover/ask:text-brand-strong"
                       >
-                        <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                        <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5 motion-reduce:group-hover:translate-x-0" aria-hidden />
                       </button>
                     </li>
                   ))}
@@ -621,16 +624,18 @@ export const ChatPanel = memo(function ChatPanel({
             )}
           </div>
         </div>
-        {!atBottom && (
-          <button
-            type="button"
-            onClick={() => scrollToBottom()}
-            className="animate-toast-in absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-md transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:animate-none"
-          >
-            <ArrowDown className="h-3.5 w-3.5" aria-hidden />
-            {isLoading ? '回到最新输出' : '回到底部'}
-          </button>
-        )}
+        <Presence>
+          {!atBottom && (
+            <button
+              type="button"
+              onClick={() => scrollToBottom()}
+              className="animate-toast-in absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-md transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:animate-none"
+            >
+              <ArrowDown className="size-3.5" aria-hidden />
+              {isLoading ? '回到最新输出' : '回到底部'}
+            </button>
+          )}
+        </Presence>
       </div>
 
       <ChatComposer
@@ -1079,9 +1084,9 @@ const ChatComposer = forwardRef<
                   disabled={stopping}
                   aria-label={stopping ? '正在停止' : '停止'}
                   title={stopping ? '正在停止，等当前步骤结束后保存已输出的部分' : '停止本轮'}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-[color,background-color,transform] duration-150 hover:opacity-90 active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-60"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-[color,background-color,opacity,scale] duration-150 hover:opacity-90 active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-50"
                 >
-                  {stopping ? <Spinner /> : <Square className="h-3.5 w-3.5 fill-current" />}
+                  {stopping ? <Spinner /> : <Square className="size-3.5 fill-current" />}
                 </button>
               ) : (
                 <button
@@ -1089,9 +1094,9 @@ const ChatComposer = forwardRef<
                   disabled={(!input.trim() && files.length === 0) || readingFiles > 0}
                   title={readingFiles > 0 ? '正在读取附件…' : input.trim() || files.length > 0 ? '发送' : '先输入追问内容或添加附件'}
                   aria-label="发送"
-                  className="flex h-9 w-9 group/send shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_1px_2px_rgb(0_0_0/0.12)] transition-[color,background-color,transform] duration-150 hover:bg-primary/90 active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
+                  className="group/send flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_1px_2px_rgb(0_0_0/0.12)] transition-[color,background-color,scale] duration-150 hover:bg-primary/90 active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
                 >
-                  <ArrowUp className="h-4 w-4 transition-transform duration-200 group-hover/send:-translate-y-0.5" />
+                  <ArrowUp className="size-4 transition-transform duration-200 group-hover/send:-translate-y-0.5 motion-reduce:group-hover/send:translate-y-0" />
                 </button>
               )}
             </div>

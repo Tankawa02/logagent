@@ -8,6 +8,7 @@ import { Badge, buttonClass, Card, CardHeader, EmptyState, ErrorBox, ListSkeleto
 import { TraceStatusBadge } from '../components/TraceStatusBadge'
 import { api } from '../lib/api'
 import { baseName, formatDuration, formatGenerated, formatTokens, formatUsd, parseMcpToolName, TURN_STATUS } from '../lib/format'
+import { scrollBehavior } from '../lib/motion'
 import type { ToolCall, TurnPayload } from '../lib/types'
 import { TraceSpanDetail, type Span, type SpanLinks, type Tab } from '../components/TraceSpanDetail'
 import { groupSpans, TraceTree } from '../components/TraceTree'
@@ -288,7 +289,7 @@ export function TraceDetail({
     <div className="flex h-full min-h-0 flex-col">
       {headerBar}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="stagger mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
+        <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
           <header className="space-y-2">
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <TraceStatusBadge status={data.status} />
@@ -343,7 +344,7 @@ export function TraceDetail({
                     onClick={() => {
                       onSpanChange(firstFailed.key)
                       setTab('output')
-                      document.getElementById('trace-spans')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                      document.getElementById('trace-spans')?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
                     }}
                     className="inline-flex items-center gap-1 rounded-sm text-red-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-red-400"
                   >
@@ -358,7 +359,13 @@ export function TraceDetail({
             {cost && (
               <Metric
                 label="费用"
-                value={`${formatUsd(cost.usd)}${cost.complete ? '' : '+'}`}
+                value={
+                  cost.usd != null ? (
+                    <CountUp value={cost.usd} format={(v) => `${formatUsd(v)}${cost.complete ? '' : '+'}`} />
+                  ) : (
+                    formatUsd(cost.usd)
+                  )
+                }
                 hint={cost.complete ? '按模型公开价估算' : '部分模型未定价，实际更高'}
               />
             )}

@@ -173,7 +173,7 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
             取消
           </Button>
           <Button type="submit" variant="primary" disabled={!!blocker || save.isPending}>
-            {save.isPending && <Spinner className="border-white/40 border-t-white" />}
+            {save.isPending && <Spinner />}
             保存
           </Button>
         </div>
