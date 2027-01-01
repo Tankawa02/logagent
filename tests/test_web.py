@@ -214,6 +214,51 @@ def test_timeline_without_timestamps_is_empty(tmp_path: Path) -> None:
     assert data["buckets"] == [] and data["totals"]["events"] == 0
 
 
+def test_timeline_endpoint_handles_invalid_json_and_full_calendar_span(demo):
+    db, log, _ = demo
+    log.write_text(
+        '{"time":"0000-01-01T00:00:00Z","level":"ERROR"}\n'
+        "0001-01-01 01:00:00 INFO first\n"
+        "2026-01-01 00:00:00 ERROR normal\n"
+        "9999-12-31 23:59:59-08:00 WARN last\n", encoding="utf-8",
+    )
+    result = client_for(db).get(f"/api/sessions/{SESSION}/timeline", headers=OWNER)
+    assert result.status_code == 200
+    data = result.json()
+    assert data["totals"] == {"events": 3, "warn": 1, "error": 1}
+    assert data["files"][0]["first"] == "0001-01-01T01:00:00+08:00"
+    assert data["start"] == "0001-01-01T00:00:00+08:00"
+    assert data["end"] == "9999-12-31T23:59:59.999999+08:00"
+    assert data["buckets"][0]["total"] == data["buckets"][-1]["total"] == 1
+    assert sum(bucket["total"] for bucket in data["buckets"]) == 3
+    assert len(data["buckets"]) <= 121
+
+
+@pytest.mark.parametrize("stamps", [
+    ["0001-01-01 00:00:00+08:00"],
+    ["9999-12-31 23:59:59.999999Z"],
+    ["9999-12-31 23:59:58", "00:00:01"],
+    ["0001-01-01 00:00:00", "23:59:59"],
+    ["23:59:59", "0001-01-01 00:00:00"],
+    ["00:00:01", "9999-12-31 23:59:58"],
+])
+def test_timeline_extreme_utc_buckets_and_midnight_rebasing(tmp_path, stamps):
+    log = tmp_path / "edge.log"
+    log.write_text("\n".join(f"{stamp} ERROR event" for stamp in stamps), encoding="utf-8")
+    data = build_timeline([log])
+    assert data["totals"]["error"] == data["files"][0]["timestamped"] == len(stamps)
+    assert sum(bucket["error"] for bucket in data["buckets"]) == len(stamps)
+    assert datetime.fromisoformat(data["start"]) < datetime.fromisoformat(data["end"])
+    assert data["buckets"][0]["start"] == data["start"]
+    assert data["buckets"][-1]["end"] == data["end"]
+
+
+def test_timeline_negative_fractional_epoch_rounds_down(tmp_path):
+    log = tmp_path / "pre-epoch.log"
+    log.write_text("1969-12-31T23:59:59.999999Z INFO first\n1970-01-01T00:00:00Z INFO second\n", encoding="utf-8")
+    assert [b["start_ts"] for b in build_timeline([log])["buckets"]] == [-1, 0]
+
+
 def test_pick_width_uses_nice_steps() -> None:
     assert pick_width(600, 60) == 10
     assert pick_width(3600, 120) == 30

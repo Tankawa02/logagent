@@ -34,6 +34,7 @@ _SCAN_CHARS = 80
 
 # 日志在多线程下常有轻微乱序；越过 until 这么久之后才提前结束扫描
 _OUT_OF_ORDER_TOLERANCE = timedelta(minutes=5)
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 _DATETIME_FORMATS: list[tuple[str, timedelta]] = [
     ("%Y-%m-%d %H:%M:%S.%f", timedelta(microseconds=1)),
@@ -92,9 +93,29 @@ def override_timezone(value: str = "UTC") -> Iterator[tzinfo]:
         _timezone_ctx.reset(token)
 
 
+def epoch_delta(value: datetime, tz: tzinfo | None = None) -> timedelta:
+    """用相对时间进行比较和分桶。带偏移的合法本地日期在 UTC 下可能落到 0 或 10000 年。"""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=tz or default_timezone())
+    return value - _EPOCH
+
+
+def local_datetime(delta: timedelta, tz: tzinfo) -> datetime:
+    """显示时才限制到本地日历范围。避免依赖各平台 fromtimestamp 的年份限制。"""
+    try:
+        return (_EPOCH + delta).astimezone(tz)
+    except OverflowError:
+        # UTC 可能越界但本地日期仍有效，例如 +08:00 的 0001-01-01 01:00。
+        early = delta.days < 0
+        edge = (datetime.min if early else datetime.max).replace(tzinfo=tz)
+        distance = delta - (edge - _EPOCH)
+        if (early and distance < timedelta(0)) or (not early and distance > timedelta(0)):
+            return edge
+        return edge + distance
+
+
 def utc_stamp(value: datetime) -> datetime:
-    """无偏移时间按配置解释；比较和排序始终使用 UTC。"""
-    return (value if value.tzinfo is not None else value.replace(tzinfo=default_timezone())).astimezone(UTC)
+    return local_datetime(epoch_delta(value), UTC)
 
 
 def _micro(frac: str | None) -> int:
@@ -156,19 +177,20 @@ def _named_month(match: re.Match[str]) -> datetime | None:
 
 def _parse_value(value: object) -> Stamp | None:
     """JSON / logfmt 字段里的时间：ISO 字符串或数字时间戳。"""
-    if isinstance(value, bool):
+    try:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return _from_epoch(float(value))
+        if isinstance(value, str):
+            text = value.strip()
+            if re.fullmatch(r"\d{10,19}(?:\.\d+)?", text):
+                return _from_epoch(float(text))
+            match = TS_RE.search(text)
+            if match and match.group("date"):
+                return _iso(match)
+            if match:
+                return _clock(match.group("tonly"), match.group("tfrac"))
+    except (ValueError, OverflowError):
         return None
-    if isinstance(value, (int, float)):
-        return _from_epoch(float(value))
-    if isinstance(value, str):
-        text = value.strip()
-        if re.fullmatch(r"\d{10,19}(?:\.\d+)?", text):
-            return _from_epoch(float(text))
-        match = TS_RE.search(text)
-        if match and match.group("date"):
-            return _iso(match)
-        if match:  # 旧行为：JSON 里只有时刻的字符串
-            return time.fromisoformat(match.group("tonly")).replace(microsecond=_micro(match.group("tfrac")))
     return None
 
 
@@ -333,7 +355,7 @@ def parse_bound(text: str, *, upper: bool) -> Bound:
         except ValueError:
             continue
         value = value.replace(tzinfo=zone)
-        return Bound(raw, value + precision - timedelta(microseconds=1) if upper else value)
+        return Bound(raw, value + (precision - datetime.resolution) if upper else value)
     if zone is not None:
         raise ValueError(f"带时区的时间边界需要完整日期：{raw}")
     for fmt, precision in _TIME_FORMATS:
@@ -349,10 +371,19 @@ def parse_bound(text: str, *, upper: bool) -> Bound:
     raise ValueError(f"无法识别的时间 '{raw}'，支持的写法如：{BOUND_EXAMPLES}")
 
 
-def _as_time(value: Stamp) -> time:
-    if isinstance(value, datetime):
-        return value.astimezone(default_timezone()).time() if value.tzinfo is not None else value.time()
-    return value
+def clock_time(value: Stamp) -> time:
+    if isinstance(value, time):
+        return value
+    if value.tzinfo is None:
+        return value.time()
+    tz = default_timezone()
+    try:
+        return value.astimezone(tz).time()
+    except OverflowError:
+        # 比较纯时刻时仍需保留跨日后的时分秒。
+        delta = epoch_delta(value)
+        offset = local_datetime(delta, tz).utcoffset() or timedelta(0)
+        return (_EPOCH + (delta + offset) % timedelta(days=1)).time()
 
 
 @dataclass(frozen=True)
@@ -368,10 +399,10 @@ class TimeWindow:
 
     @staticmethod
     def _compare(stamp: Stamp, bound: Bound) -> int:
-        if bound.time_only or isinstance(stamp, time):
-            left, right = _as_time(stamp), _as_time(bound.value)
+        if isinstance(bound.value, time) or isinstance(stamp, time):
+            left, right = clock_time(stamp), clock_time(bound.value)
         else:
-            left, right = utc_stamp(stamp), utc_stamp(bound.value)  # type: ignore[arg-type,assignment]
+            left, right = epoch_delta(stamp), epoch_delta(bound.value)
         return (left > right) - (left < right)
 
     def contains(self, stamp: Stamp) -> bool:
@@ -381,9 +412,9 @@ class TimeWindow:
 
     def past_end(self, stamp: Stamp) -> bool:
         """是否已明显越过上界，可以提前结束扫描（只在双方都有完整日期时判断）。"""
-        if not self.until or self.until.time_only or not isinstance(stamp, datetime):
+        if not self.until or isinstance(self.until.value, time) or not isinstance(stamp, datetime):
             return False
-        return utc_stamp(stamp) > utc_stamp(self.until.value) + _OUT_OF_ORDER_TOLERANCE  # type: ignore[arg-type]
+        return epoch_delta(stamp) - epoch_delta(self.until.value) > _OUT_OF_ORDER_TOLERANCE
 
 
 def parse_window(since: str | None, until: str | None) -> TimeWindow:

@@ -32,11 +32,12 @@ from .stacktrace import ChainCollector, stack_from_record, starts_block
 from .timefilter import (
     TimeWindow,
     WindowTracker,
+    clock_time,
     default_timezone,
     default_window,
+    epoch_delta,
     find_timestamp,
     parse_window,
-    utc_stamp,
 )
 
 # ToolOutput 定义在 tooloutput.py，这里重新导出，保持 `tools.ToolOutput` 等用法不变
@@ -902,7 +903,7 @@ def _trace_sort_key(entries: list[_TraceEntry]) -> Callable[[_TraceEntry], tuple
         if stamp is None:
             return (0, 0, entry.file_index, entry.lineno)
         if isinstance(stamp, datetime):
-            value = utc_stamp(stamp).astimezone(default_timezone()).time() if time_only else utc_stamp(stamp)
+            value = clock_time(stamp) if time_only else epoch_delta(stamp)
         else:
             value = stamp
         return (1, value, entry.file_index, entry.lineno)
