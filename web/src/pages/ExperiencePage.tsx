@@ -219,12 +219,12 @@ function ExperienceCard({ entry }: { entry: ExperienceItem }) {
       >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className={`break-words text-[15px] font-medium leading-6 ${archived ? 'text-muted-foreground' : 'text-foreground'}`}>
+            <h3 className={`text-[15px] font-medium leading-6 [overflow-wrap:anywhere] ${archived ? 'text-muted-foreground' : 'text-foreground'}`}>
               {entry.title}
             </h3>
             <StatusPill entry={entry} />
           </div>
-          <p className="mt-1 break-words text-[13px] text-muted-foreground">
+          <p className="mt-1 text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">
             <span className="font-medium text-foreground/80">适用：</span>
             {entry.trigger || '通用'}
           </p>
@@ -286,11 +286,11 @@ function ExperienceCard({ entry }: { entry: ExperienceItem }) {
         </div>
       </div>
 
-      <p className={`mt-3 whitespace-pre-wrap break-words text-sm leading-6 ${archived ? 'text-muted-foreground' : 'text-foreground/90'}`}>
+      <p className={`mt-3 whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere] ${archived ? 'text-muted-foreground' : 'text-foreground/90'}`}>
         {entry.strategy}
       </p>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3 text-xs text-muted-foreground">
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3 text-xs tabular-nums text-muted-foreground">
         <span className="rounded bg-muted px-1.5 py-0.5 text-foreground/80" title={entry.project ?? '对所有项目生效'}>
           {entry.scope}
         </span>

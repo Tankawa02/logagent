@@ -79,6 +79,13 @@ function TimeLink({ at, onTime, children, mono }: { at: string; onTime: (at: str
 
 function buildComponents(onOpen?: (target: SourceTarget) => void, onTime?: ((at: string) => void) | null): Components {
   return {
+    table({ children }) {
+      return (
+        <div className="overflow-x-auto">
+          <table>{children}</table>
+        </div>
+      )
+    },
     code({ children, className }) {
       const value = String(children ?? '')
       const inline = !className && !value.includes('\n')

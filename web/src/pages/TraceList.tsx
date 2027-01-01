@@ -5,7 +5,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../components/Menu'
 import { CountUp } from '../components/CountUp'
 import { LatencyStrip } from '../components/LatencyStrip'
-import { TopBar, TopBarTitle } from '../components/TopBar'
+import { PageScaffold } from '../components/TopBar'
 import { STATUS_BAR, TraceStatusBadge } from '../components/TraceStatusBadge'
 import { buttonClass, Card, Empty, ErrorBox, StatsSkeleton } from '../components/ui'
 import { api } from '../lib/api'
@@ -182,10 +182,10 @@ function ToolRanking({ items }: { items: TraceItem[] }) {
           {ranking.map(([name, count]) => {
             const mcp = parseMcpToolName(name)
             return (
-              <li key={name} className="flex items-center gap-2.5 text-xs">
-                <span className="flex w-44 shrink-0 items-center gap-1.5" title={name}>
+              <li key={name} className="flex items-center gap-2 text-xs">
+                <span className="flex w-32 shrink-0 items-center gap-1.5 sm:w-36 2xl:w-32" title={name}>
                   {mcp && (
-                    <span className="shrink-0 rounded bg-sky-100 px-1 py-0.5 text-[10px] font-semibold leading-none text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+                    <span className="shrink-0 rounded bg-brand-soft px-1 py-0.5 text-[11px] font-semibold leading-none text-brand-strong">
                       MCP
                     </span>
                   )}
@@ -206,7 +206,7 @@ function ToolRanking({ items }: { items: TraceItem[] }) {
                     style={{ transform: `scaleX(${count / max})` }}
                   />
                 </span>
-                <span className="num w-6 shrink-0 text-right text-muted-foreground">{count}</span>
+                <span className="num min-w-8 shrink-0 text-right text-muted-foreground">{count}</span>
               </li>
             )
           })}
@@ -250,14 +250,22 @@ function ModelBreakdown({ items }: { items: TraceItem[] }) {
                   {model || '未知模型'}
                 </span>
                 <span
-                  className="num shrink-0 text-xs text-muted-foreground"
+                  className="shrink-0 text-xs tabular-nums text-muted-foreground"
                   title={
                     row.measured
                       ? `平均 ${formatTokens(row.tokens / row.measured)} tokens${row.priced ? ` · 平均 ${formatUsd(row.cost / row.priced)}/轮` : ''}`
                       : '耗时与用量未记录'
                   }
                 >
-                  {row.turns} 次{row.measured ? ` · 平均 ${formatDuration(row.seconds / row.measured)}` : ''}
+                  <span className="num">{row.turns}</span> 次
+                  {row.measured ? (
+                    <>
+                      {' '}
+                      · 平均 <span className="num">{formatDuration(row.seconds / row.measured)}</span>
+                    </>
+                  ) : (
+                    ''
+                  )}
                 </span>
               </div>
               <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
@@ -517,25 +525,21 @@ export function TraceList({ session }: { session?: string }) {
   ]
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <TopBar
-        actions={
-          session && (
-            <Link to="/trace" className={buttonClass('secondary', 'xs', 'max-w-56')}>
-              <span className="truncate">
-                仅看会话 <span className="font-mono">{session}</span>
-              </span>
-              <X className="size-3 shrink-0" aria-label="清除会话筛选" />
-            </Link>
-          )
-        }
-      >
-        <TopBarTitle>执行记录</TopBarTitle>
-      </TopBar>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
-          <p className="max-w-2xl text-sm leading-6 text-muted-foreground">每次分析中模型和工具的调用明细。用来排查慢、贵或失败的执行。</p>
-
+    <PageScaffold
+      title="执行记录"
+      width="xl"
+      description="每次分析中模型和工具的调用明细。用来排查慢、贵或失败的执行。"
+      actions={
+        session && (
+          <Link to="/trace" className={buttonClass('secondary', 'xs', 'max-w-56')}>
+            <span className="truncate">
+              仅看会话 <span className="font-mono">{session}</span>
+            </span>
+            <X className="size-3 shrink-0" aria-label="清除会话筛选" />
+          </Link>
+        )
+      }
+    >
           {trace.isLoading && <StatsSkeleton label="加载执行记录" />}
           {trace.error && <ErrorBox error={trace.error} />}
 
@@ -706,7 +710,7 @@ export function TraceList({ session }: { session?: string }) {
                   ) : (
                     <>
                       <TraceTable items={visibleItems} maxSeconds={maxSeconds} />
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums text-muted-foreground">
                         <span>
                           显示 {visibleItems.length} / {items.length} 条（共加载 {all.length} 条）
                         </span>
@@ -730,8 +734,6 @@ export function TraceList({ session }: { session?: string }) {
               </div>
             </>
           )}
-        </div>
-      </div>
-    </div>
+    </PageScaffold>
   )
 }

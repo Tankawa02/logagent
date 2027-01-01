@@ -114,14 +114,14 @@ export function McpSettingsSection() {
   return (
     <section id="mcp" aria-labelledby="mcp-title" className="scroll-mt-14 rounded-xl border border-border bg-card lg:scroll-mt-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
-        <div>
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 id="mcp-title" className="text-sm font-semibold text-foreground">
               MCP 数据源
             </h2>
             <Badge tone="gray">即时生效</Badge>
           </div>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
             接入通用 MCP 服务（stdio / Streamable HTTP / SSE），免下载直连远程日志、指标、文档或其他数据源
           </p>
         </div>
@@ -194,9 +194,9 @@ export function McpSettingsSection() {
                             <p className="truncate font-mono text-xs text-muted-foreground" title={srv.target_preview}>
                               {srv.target_preview || '—'}
                             </p>
-                            {srv.description && <p className="text-xs text-muted-foreground">{srv.description}</p>}
+                            {srv.description && <p className="text-xs leading-5 text-muted-foreground">{srv.description}</p>}
                             {(srv.allow_tools.length > 0 || srv.deny_tools.length > 0) && (
-                              <p className="font-mono text-[11px] text-muted-foreground">
+                              <p className="font-mono text-[11px] leading-4 text-muted-foreground [overflow-wrap:anywhere]">
                                 {srv.allow_tools.length > 0 && `allow: ${srv.allow_tools.join(', ')}`}
                                 {srv.allow_tools.length > 0 && srv.deny_tools.length > 0 && ' · '}
                                 {srv.deny_tools.length > 0 && `deny: ${srv.deny_tools.join(', ')}`}
@@ -428,8 +428,8 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
         <KeyRound className="size-3.5 text-muted-foreground" aria-hidden />
         <h3 className="text-[13px] font-medium text-foreground">MCP 密钥（credentials.toml）</h3>
       </div>
-      <p className="mt-1 text-xs text-muted-foreground">
-        单独保存在 <code className="font-mono">{data.credentials_path}</code>（权限 0600），从不回传原文。在服务配置的{' '}
+      <p className="mt-1 text-xs leading-5 text-muted-foreground">
+        单独保存在 <code className="font-mono [overflow-wrap:anywhere]">{data.credentials_path}</code>（权限 0600），从不回传原文。在服务配置的{' '}
         <code className="font-mono">env</code> / <code className="font-mono">headers</code> / <code className="font-mono">url</code> 中用{' '}
         <code className="font-mono">{'${变量名}'}</code> 引用；同名环境变量优先。
       </p>
@@ -438,8 +438,8 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
         <ul className="mt-3 divide-y divide-border rounded-lg border border-border bg-background/50">
           {data.secrets.map((sec) => (
             <li key={sec.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <code className="font-mono font-medium text-foreground">{sec.name}</code>
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <code className="font-mono font-medium text-foreground [overflow-wrap:anywhere]">{sec.name}</code>
                 <span className="font-mono text-muted-foreground">{sec.masked}</span>
                 {sec.overridden_by_env && <Badge tone="gray">环境变量优先</Badge>}
               </div>
@@ -468,7 +468,7 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
           className={`${FIELD} font-mono`}
           aria-label="MCP 密钥变量名"
         />
-        <div className="relative">
+        <div className="relative min-w-0">
           <input
             type={visible ? 'text' : 'password'}
             value={value}
@@ -492,6 +492,7 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
         <Button
           type="button"
           variant="secondary"
+          size="md"
           disabled={!name.trim() || !value.trim() || saveSecret.isPending}
           onClick={() => saveSecret.mutate({ secretName: name.trim(), secretValue: value })}
         >

@@ -319,10 +319,16 @@ const BucketDetail = memo(function BucketDetail({
           </Button>
         </div>
       </header>
-      <p className="num flex items-center gap-4 border-b border-border/40 px-3 py-1.5 text-[11px] text-muted-foreground">
-        <span className={bucket.error ? 'text-rose-700 dark:text-rose-300' : ''}>ERROR {bucket.error}</span>
-        <span className={bucket.warn ? 'text-amber-700 dark:text-amber-300' : ''}>WARN {bucket.warn}</span>
-        <span>共 {bucket.total}</span>
+      <p className="flex items-center gap-4 border-b border-border/40 px-3 py-1.5 text-[11px] tabular-nums text-muted-foreground">
+        <span className={bucket.error ? 'text-red-700 dark:text-red-300' : ''}>
+          ERROR <span className="num">{bucket.error}</span>
+        </span>
+        <span className={bucket.warn ? 'text-amber-700 dark:text-amber-300' : ''}>
+          WARN <span className="num">{bucket.warn}</span>
+        </span>
+        <span>
+          共 <span className="num">{bucket.total}</span>
+        </span>
       </p>
       {bucket.top.length > 0 && (
         <ul className="divide-y divide-border/40">
@@ -332,11 +338,11 @@ const BucketDetail = memo(function BucketDetail({
                 type="button"
                 onClick={() => onOpen({ source: t.source, start: t.line, end: t.line })}
                 title={`查看首次出现的原文\n${t.signature}`}
-                className="num group flex w-full items-center gap-3 px-3 py-1.5 text-left text-xs leading-5 transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                className="group flex w-full items-center gap-3 px-3 py-1.5 text-left text-xs leading-5 transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
-                <span className="w-9 shrink-0 text-right text-rose-700 dark:text-rose-300">×{t.count}</span>
-                <span className="min-w-0 flex-1 truncate text-foreground/85 group-hover:text-foreground">{t.signature}</span>
-                <span className="shrink-0 text-[11px] text-muted-foreground group-hover:text-brand-strong">
+                <span className="num w-9 shrink-0 text-right text-red-700 dark:text-red-300">×{t.count}</span>
+                <span className="min-w-0 flex-1 truncate font-mono text-foreground/85 group-hover:text-foreground">{t.signature}</span>
+                <span className="num shrink-0 text-[11px] text-muted-foreground group-hover:text-brand-strong">
                   {baseName(t.source)}:{t.line}
                 </span>
               </button>

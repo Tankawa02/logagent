@@ -148,8 +148,10 @@
 
   --font-sans:
     'Geist Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-heading: 'Geist Variable', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  --font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --font-heading:
+    'Geist Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono:
+    'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', 'PingFang SC', 'Microsoft YaHei', monospace;
 
   --shadow-card: inset 0 1px 0 var(--edge), 0 1px 2px hsl(var(--shade) / 0.05);
   --shadow-lift: inset 0 1px 0 var(--edge), 0 2px 4px hsl(var(--shade) / 0.05), 0 12px 24px -10px hsl(var(--shade) / 0.18);
@@ -804,68 +806,85 @@ pre,
   background-image: linear-gradient(to left, transparent 15%, color-mix(in oklab, var(--card) 45%, transparent));
 }
 
-/* 报告正文（react-markdown 输出）的排版：阅读型字号与行高 */
+/* 报告正文（react-markdown 输出）的排版：阅读型字号、层级与中文可读性 */
 .markdown {
-  @apply space-y-4 text-[15px] leading-7 text-zinc-800 dark:text-zinc-200;
+  @apply min-w-0 space-y-4 text-[15px] leading-7 text-foreground/90 [overflow-wrap:anywhere];
 }
 .markdown h1,
 .markdown h2,
 .markdown h3,
 .markdown h4 {
-  @apply mt-6 font-semibold tracking-tight text-zinc-900 dark:text-zinc-50;
+  @apply mt-6 font-heading font-semibold leading-snug text-foreground text-balance;
 }
 .markdown h1 {
-  @apply text-xl;
+  @apply text-xl tracking-tight;
 }
 .markdown h2 {
-  @apply text-lg;
+  @apply text-lg tracking-tight;
 }
-.markdown h3,
+.markdown h3 {
+  @apply text-[15px];
+}
 .markdown h4 {
-  @apply text-base;
+  @apply text-sm text-foreground/90;
 }
 .markdown > :first-child {
   @apply mt-0;
 }
+.markdown :is(h1, h2, h3, h4) + :not(h1, h2, h3, h4) {
+  @apply mt-2;
+}
 .markdown strong {
-  @apply font-semibold text-zinc-900 dark:text-zinc-50;
+  @apply font-semibold text-foreground;
 }
 .markdown ul {
-  @apply list-disc space-y-1.5 pl-5 marker:text-zinc-400;
+  @apply list-disc space-y-1.5 pl-5 marker:text-muted-foreground/70;
 }
 .markdown ol {
-  @apply list-decimal space-y-1.5 pl-5 marker:text-zinc-400;
+  @apply list-decimal space-y-1.5 pl-5 marker:text-muted-foreground/70;
 }
-/* 面板拖得很窄时，没有空格的长路径 / URL 也要能折行，不能把面板撑破 */
-.markdown {
-  @apply min-w-0 [overflow-wrap:anywhere];
+.markdown li > ul,
+.markdown li > ol {
+  @apply mt-1.5;
+}
+.markdown li > p + p {
+  @apply mt-2;
+}
+.markdown ul:has(> li > input[type='checkbox']) {
+  @apply list-none pl-0;
+}
+.markdown li > input[type='checkbox'] {
+  @apply mr-2 align-middle accent-primary;
 }
 .markdown a {
-  @apply text-brand-700 underline decoration-brand-300 underline-offset-2 hover:decoration-brand-600 dark:text-brand-300 dark:decoration-brand-700;
+  @apply text-brand-strong underline decoration-brand-300 underline-offset-2 hover:decoration-brand-600 dark:decoration-brand-700;
 }
 .markdown blockquote {
-  @apply border-l-2 border-brand-300 pl-4 text-zinc-600 dark:border-brand-800 dark:text-zinc-400;
+  @apply space-y-2 border-l-2 border-brand-300 pl-4 text-muted-foreground dark:border-brand-800;
 }
 .markdown :not(pre) > code {
-  @apply [overflow-wrap:anywhere] [box-decoration-break:clone] rounded-md bg-zinc-100 px-1.5 py-0.5 text-[0.85em] text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200;
+  @apply [overflow-wrap:anywhere] [box-decoration-break:clone] rounded-md bg-muted px-1.5 py-0.5 text-[0.85em] text-foreground;
 }
 .markdown pre {
-  @apply overflow-auto rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-xs leading-relaxed dark:border-zinc-800 dark:bg-zinc-900;
+  @apply overflow-auto rounded-xl border border-border bg-muted/50 p-4 text-xs leading-relaxed text-foreground/90;
 }
 .markdown table {
-  @apply block overflow-x-auto text-sm;
+  @apply w-full border-collapse text-sm;
 }
 .markdown th {
-  @apply bg-zinc-50 font-medium dark:bg-zinc-900;
+  @apply whitespace-nowrap bg-muted/60 font-medium text-foreground [overflow-wrap:normal];
+}
+.markdown td {
+  @apply align-top tabular-nums [overflow-wrap:break-word];
 }
 .markdown th,
 .markdown td {
-  @apply border border-zinc-200 px-3 py-1.5 text-left dark:border-zinc-800;
+  @apply border border-border px-3 py-1.5 text-left;
 }
 /* 回答的第一段通常就是结论：加粗并加强调色左边线，让它比问题标题更先被看到 */
 .answer-lead > .markdown > p:first-child {
-  @apply border-l-2 border-brand-500 pl-3 text-base font-medium text-zinc-900 dark:border-brand-400 dark:text-zinc-50;
+  @apply border-l-2 border-primary pl-3 text-base font-medium text-foreground;
 }
 .markdown hr {
-  @apply my-6 border-zinc-200 dark:border-zinc-800;
+  @apply my-6 border-border;
 }

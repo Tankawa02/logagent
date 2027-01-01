@@ -158,10 +158,10 @@ export function SourceViewer({
                 <Badge tone={data.kind === 'log' ? 'blue' : 'gray'}>{data.kind === 'log' ? '日志' : '源码'}</Badge>
               </span>
             )}
-            {/* 目录过长时截断，文件名和行号始终完整显示 */}
+            {/* 目录过长时截断，文件名和行号在窄栏里也能平滑省略 */}
             <span className="flex min-w-0 font-mono text-xs font-normal">
-              {dir && <span className="truncate text-zinc-400">{dir}</span>}
-              <span className="shrink-0 font-semibold">
+              {dir && <span className="truncate text-muted-foreground">{dir}</span>}
+              <span className="min-w-0 truncate font-semibold">
                 {name}:{range}
               </span>
             </span>
@@ -175,9 +175,9 @@ export function SourceViewer({
           aria-pressed={search.finding}
           aria-label="在原文中查找"
           title="在已加载的原文中查找"
-          className={`rounded-lg p-1.5 transition-colors ${search.finding ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50' : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'}`}
+          className={`inline-flex size-8 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${search.finding ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}
         >
-          <Search className="h-3.5 w-3.5" aria-hidden />
+          <Search className="size-3.5" aria-hidden />
         </button>
         <button
           type="button"
@@ -185,9 +185,9 @@ export function SourceViewer({
           aria-pressed={wrap}
           aria-label="自动换行"
           title={wrap ? '自动换行：开' : '自动换行：关'}
-          className={`rounded-lg p-1.5 transition-colors ${wrap ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50' : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'}`}
+          className={`inline-flex size-8 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${wrap ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}
         >
-          <WrapText className="h-3.5 w-3.5" aria-hidden />
+          <WrapText className="size-3.5" aria-hidden />
         </button>
         <Button variant="ghost" className="text-xs" onClick={() => void copy(ref)}>
           {state === 'copied' ? '已复制' : state === 'failed' ? '复制失败，请手动选中' : '复制引用'}
@@ -231,15 +231,15 @@ export function SourceViewer({
                     if (n === data.line_start) highlight.current = node
                     if (current) currentMatch.current = node
                   }}
-                  className={`flex ${marked ? 'animate-locate bg-amber-100/80 dark:bg-amber-900/30' : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/50'} ${current ? 'outline outline-1 -outline-offset-1 outline-brand-400' : ''}`}
+                  className={`flex ${marked ? 'animate-locate bg-amber-100/80 dark:bg-amber-900/30' : 'hover:bg-muted/40'} ${current ? 'outline outline-1 -outline-offset-1 outline-brand-400' : ''}`}
                 >
                   <span
-                    className={`sticky left-0 w-14 shrink-0 select-none border-r px-2 text-right tabular-nums ${marked ? 'border-amber-400 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' : 'border-zinc-100 bg-white text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900'}`}
+                    className={`sticky left-0 min-w-14 shrink-0 select-none border-r px-2 text-right tabular-nums ${marked ? 'border-amber-400 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' : 'border-border/70 bg-card text-muted-foreground/70'}`}
                   >
                     {n}
                   </span>
                   <span
-                    className={`px-3 text-zinc-800 dark:text-zinc-200 ${wrap ? 'whitespace-pre-wrap break-words [overflow-wrap:anywhere]' : 'whitespace-pre'}`}
+                    className={`px-3 text-foreground ${wrap ? 'whitespace-pre-wrap break-words [overflow-wrap:anywhere]' : 'whitespace-pre'}`}
                   >
                     {text ? <Highlighted text={text} needle={search.needle} /> : ' '}
                   </span>
@@ -250,7 +250,7 @@ export function SourceViewer({
           {data.has_more && after < MAX_CONTEXT && (
             <LoadMore onClick={() => setCtx({ key, before, after: Math.min(after + STEP, MAX_CONTEXT) })} label={`向下加载 ${STEP} 行`} />
           )}
-          <p className="border-t border-zinc-100 px-3 py-1.5 text-xs text-zinc-500 dark:text-zinc-400 dark:border-zinc-800">
+          <p className="border-t border-border px-3 py-1.5 text-xs tabular-nums text-muted-foreground [overflow-wrap:anywhere]">
             {data.path}
             {data.total_lines ? ` · 共 ${data.total_lines.toLocaleString()} 行` : ''}
           </p>
@@ -467,7 +467,7 @@ function McpSourceView({
                         className={`flex ${line.hit ? 'bg-amber-100/80 dark:bg-amber-900/30' : 'hover:bg-muted/40'} ${isCurrent ? 'outline outline-1 -outline-offset-1 outline-brand-400' : ''}`}
                       >
                         <span
-                          className={`sticky left-0 w-10 shrink-0 select-none border-r px-2 text-right tabular-nums ${line.hit ? 'border-amber-400 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' : 'border-border/70 bg-card text-muted-foreground/70'}`}
+                          className={`sticky left-0 min-w-12 shrink-0 select-none border-r px-2 text-right tabular-nums ${line.hit ? 'border-amber-400 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' : 'border-border/70 bg-card text-muted-foreground/70'}`}
                         >
                           {line.n}
                         </span>

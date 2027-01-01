@@ -18,7 +18,7 @@ import { SignalBand } from '../components/SignalBand'
 import { SourcePicker, type SourceValidity } from '../components/SourcePicker'
 import { StatusDot } from '../components/StatusDot'
 import { browserTimezone, FIELD, FIELD_OK, TimeField, TimePresets } from '../components/TimeField'
-import { TopBar } from '../components/TopBar'
+import { TopBar, TopBarTitle } from '../components/TopBar'
 import { buttonClass, Collapse, ErrorBox, Spinner } from '../components/ui'
 import { api } from '../lib/api'
 import { clearDraft, EMPTY_DRAFT, readDraft, writeDraft } from '../lib/draft'
@@ -232,8 +232,7 @@ export function NewSession({ from }: { from?: string }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <TopBar>
-        <h1 className="sr-only">新建分析</h1>
-        <span className="text-sm text-muted-foreground">新建分析</span>
+        <TopBarTitle>新建分析</TopBarTitle>
       </TopBar>
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
         <div className="group/canvas relative isolate mx-auto max-w-3xl px-4 pb-12 pt-8 sm:px-6 sm:pt-12">
@@ -314,7 +313,7 @@ export function NewSession({ from }: { from?: string }) {
               className="block w-full resize-none rounded-t-2xl bg-transparent px-5 pb-2 pt-5 text-base leading-7 text-foreground outline-none placeholder:text-muted-foreground"
             />
 
-            <div className="border-t border-border px-5 py-4">
+            <div className="border-t border-border px-4 py-4 sm:px-5">
               <LogSourcePicker
                 value={logSource}
                 onLogs={setLogs}
@@ -327,12 +326,12 @@ export function NewSession({ from }: { from?: string }) {
                 ready={!sourceProblem}
               />
             </div>
-            <div className="border-t border-border px-5 py-4">
+            <div className="border-t border-border px-4 py-4 sm:px-5">
               <SourcePicker kind="code" values={code} onChange={setCode} onValidity={setCodeValidity} recent={recent.code} />
             </div>
 
             <Collapse open={advanced} id="advanced-settings">
-              <div className="grid gap-3 border-t border-border px-4 py-4 sm:grid-cols-2">
+              <div className="grid gap-3 border-t border-border px-4 py-4 sm:grid-cols-2 sm:px-5">
                 <div className="space-y-1.5 sm:col-span-2">
                   <label htmlFor="model-input" className="block text-xs font-medium text-muted-foreground">
                     模型
@@ -406,7 +405,7 @@ export function NewSession({ from }: { from?: string }) {
               </div>
             </Collapse>
 
-            <div className="flex items-center gap-3 border-t border-border px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-2.5 sm:px-5">
               <button
                 type="button"
                 onClick={() => setAdvanced((v) => !v)}
@@ -425,7 +424,7 @@ export function NewSession({ from }: { from?: string }) {
                 <span className="max-w-40 truncate">{model || defaultModel || '模型与时间范围'}</span>
                 {extras.length > 0 && <span className="hidden min-w-0 truncate sm:inline">· {extras.join(' · ')}</span>}
                 {timeInvalid ? <span className="shrink-0">· 时间有误</span> : modelUnknown && <span className="shrink-0">· 模型无效</span>}
-                <ChevronDown className={`size-3.5 shrink-0 transition-transform ${advanced ? 'rotate-180' : ''}`} aria-hidden />
+                <ChevronDown className={`size-3.5 shrink-0 transition-transform duration-200 ${advanced ? 'rotate-180' : ''}`} aria-hidden />
               </button>
 
               <div className="ml-auto flex min-w-0 items-center gap-3">

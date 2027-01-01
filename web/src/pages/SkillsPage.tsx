@@ -307,8 +307,8 @@ function SkillEditor({
   return (
     <div onKeyDown={onEditorKeyDown}>
       <Card className="flex min-h-0 flex-col">
-        <div className="flex flex-wrap items-center gap-2 border-b border-zinc-100 px-4 py-2.5 dark:border-zinc-800">
-          <h2 className="font-mono text-sm font-semibold text-zinc-800 dark:text-zinc-100">{data.name}</h2>
+        <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
+          <h2 className="min-w-0 truncate font-mono text-sm font-semibold text-foreground">{data.name}</h2>
           <Badge>{data.source_label}</Badge>
           {dirty && <Badge tone="amber">未保存</Badge>}
           <div className="ml-auto flex items-center gap-2">
@@ -515,14 +515,14 @@ export function SkillsPage() {
       >
         <TopBarTitle>技能</TopBarTitle>
       </TopBar>
-      <div className="border-b border-border px-4 py-2.5 sm:px-5">
+      <div className="border-b border-border px-4 py-2.5 sm:px-6">
         <p className="max-w-3xl text-pretty text-sm leading-6 text-muted-foreground">
           团队写好的排查手册。agent 只看名称和描述，问题相符时才读取全文，装多少本都不会撑大上下文。
         </p>
       </div>
 
       {skills.isLoading && (
-        <div className="grid items-start gap-5 p-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
+        <div className="grid items-start gap-5 p-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
           <ListSkeleton rows={4} label="加载技能" />
           <ListSkeleton rows={6} label="加载技能" className="hidden lg:block" />
         </div>

@@ -271,7 +271,7 @@ function ToolInput({ call }: { call: ToolCall }) {
     <div className="space-y-3">
       {call.note && (
         <Section title="调用前的旁白">
-          <p className="text-zinc-700 dark:text-zinc-300">{call.note}</p>
+          <p className="text-[13px] leading-5 text-foreground/85 [overflow-wrap:anywhere]">{call.note}</p>
         </Section>
       )}
       <Section title="参数">
@@ -287,13 +287,16 @@ function ToolOutput({ call }: { call: ToolCall }) {
     <div className="space-y-3">
       <Section title={call.failed ? '错误' : '结果摘要'}>
         <p
-          className={`whitespace-pre-wrap break-words ${call.failed ? 'text-red-700 dark:text-red-400' : 'text-zinc-700 dark:text-zinc-300'}`}
+          className={`whitespace-pre-wrap text-[13px] leading-5 [overflow-wrap:anywhere] ${call.failed ? 'text-red-700 dark:text-red-400' : 'text-foreground/85'}`}
         >
           {call.summary || '（无）'}
         </p>
       </Section>
       {hasRaw ? (
-        <Section title="返回给模型的原文" aside={`${(call.output_chars ?? 0).toLocaleString()} 字`}>
+        <Section
+          title="返回给模型的原文"
+          aside={<span className="tabular-nums">{(call.output_chars ?? 0).toLocaleString()} 字</span>}
+        >
           <TextBlock text={call.output ?? ''} chars={call.output_chars ?? undefined} tone={call.failed ? 'error' : 'normal'} />
         </Section>
       ) : (
@@ -375,7 +378,7 @@ export function TraceSpanDetail({
   const failed = span.kind === 'tool' && span.call.failed
   const mcp = span.kind === 'tool' ? parseMcpToolName(span.call.name) : null
   const navButton =
-    'flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30'
+    'flex size-6 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50'
   return (
     <div className="flex min-h-full flex-col text-xs">
       <div className="sticky top-0 z-10 flex shrink-0 items-center gap-2.5 border-b border-border bg-card px-4 py-2.5">
@@ -388,7 +391,7 @@ export function TraceSpanDetail({
             className={`flex items-center gap-1.5 truncate text-sm font-semibold ${span.kind === 'tool' ? 'font-mono' : ''} ${failed ? 'text-red-700 dark:text-red-400' : 'text-foreground'}`}
           >
             {mcp && (
-              <span className="shrink-0 rounded bg-sky-100 px-1.5 py-0.5 font-sans text-[10px] font-semibold tracking-wide text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+              <span className="shrink-0 rounded bg-brand-soft px-1.5 py-0.5 font-sans text-[11px] font-semibold leading-none text-brand-strong">
                 MCP
               </span>
             )}

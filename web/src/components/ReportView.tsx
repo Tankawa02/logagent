@@ -77,7 +77,7 @@ export const ReportView = memo(function ReportView({
   return (
     <div className="@container space-y-6 p-4 sm:p-5">
       <header className="space-y-2.5">
-        <p className="text-pretty text-lg font-semibold leading-snug tracking-tight text-foreground">{payload.question}</p>
+        <p className="text-pretty font-heading text-lg font-semibold leading-snug tracking-tight text-foreground">{payload.question}</p>
         <div className="flex flex-wrap items-center gap-1.5">
           {analysis && (
             <Badge dot tone={ASSESSMENT[analysis.assessment].tone}>
@@ -195,15 +195,18 @@ export const ReportView = memo(function ReportView({
         <Collapsible title={`取证过程（${payload.tool_calls.length} 次工具调用）`}>
           <ol className="space-y-1 text-xs">
             {payload.tool_calls.map((tool, i) => (
-              <li key={i} className="flex gap-2">
-                <span className={`font-mono ${tool.failed ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'}`}>
-                  {tool.subagent ? `  ↳ ${tool.name}` : tool.name}
+              <li key={i} className="flex items-baseline gap-2">
+                <span
+                  className={`max-w-[45%] shrink-0 truncate font-mono ${tool.failed ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'}`}
+                  title={tool.name}
+                >
+                  {tool.subagent ? `↳ ${tool.name}` : tool.name}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-zinc-700 dark:text-zinc-300" title={tool.summary}>
+                <span className="min-w-0 flex-1 truncate text-foreground/80" title={tool.summary}>
                   {tool.note ? `${tool.note} — ` : ''}
                   {tool.summary}
                 </span>
-                <span className="tabular-nums text-zinc-400">{tool.seconds.toFixed(1)}s</span>
+                <span className="num shrink-0 text-muted-foreground">{tool.seconds.toFixed(1)}s</span>
               </li>
             ))}
           </ol>
@@ -338,8 +341,8 @@ function Hypothesis({
             <p className="mb-1 text-xs font-medium text-zinc-500 dark:text-zinc-400">依据</p>
             <ul className="space-y-1.5">
               {points.map((point, i) => (
-                <li key={i} className="flex gap-2 text-[13px] leading-relaxed text-zinc-700 dark:text-zinc-300">
-                  <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-zinc-400" aria-hidden />
+                <li key={i} className="flex gap-2 text-sm leading-relaxed text-foreground/85">
+                  <span className="mt-[10px] size-1 shrink-0 rounded-full bg-muted-foreground/60" aria-hidden />
                   <span className={PROSE}>
                     <RichText text={point} onOpen={onOpen} />
                   </span>
@@ -384,8 +387,8 @@ function ActionBlock({
       {items.length ? (
         <ul className="space-y-2">
           {items.map((item, i) => (
-            <li key={i} className="flex gap-2 text-[13px] leading-relaxed text-zinc-700 dark:text-zinc-300">
-              <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-zinc-400" aria-hidden />
+            <li key={i} className="flex gap-2 text-sm leading-relaxed text-foreground/85">
+              <span className="mt-[10px] size-1 shrink-0 rounded-full bg-muted-foreground/60" aria-hidden />
               <span className={PROSE}>
                 <RichText text={item} onOpen={onOpen} />
               </span>
@@ -554,22 +557,22 @@ function EvidenceCard({
         onClick={() => onOpen(targetFor(evidence, item))}
         aria-current={active ? 'true' : undefined}
         title={`${evidence.source}:${range}`}
-        className="group flex w-full items-start gap-2 px-3 pb-1 pt-2 text-left hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+        className="group flex w-full flex-wrap items-start justify-between gap-x-2 gap-y-1 px-3 pb-1 pt-2 text-left transition-colors hover:bg-accent/50"
       >
         <span className="min-w-0 flex-1">
           {mcp ? (
             <span className="inline-flex flex-wrap items-center gap-1.5">
               <Badge tone="blue">MCP</Badge>
-              <span className="break-all font-mono text-xs font-semibold leading-5 text-brand-700 group-hover:underline dark:text-brand-300">
+              <span className="font-mono text-xs font-semibold leading-5 text-brand-strong [overflow-wrap:anywhere] group-hover:underline">
                 {mcp.tool ? `${mcp.server}/${mcp.tool}` : mcp.server}
               </span>
             </span>
           ) : (
             <>
-              <span className="block break-all font-mono text-xs font-semibold leading-5 text-brand-700 group-hover:underline dark:text-brand-300">
+              <span className="block font-mono text-xs font-semibold leading-5 text-brand-strong [overflow-wrap:anywhere] group-hover:underline">
                 {name}:{range}
               </span>
-              {dir && <span className="block truncate font-mono text-xs leading-4 text-zinc-500 dark:text-zinc-400">{dir}</span>}
+              {dir && <span className="block truncate font-mono text-xs leading-4 text-muted-foreground">{dir}</span>}
             </>
           )}
         </span>
@@ -579,14 +582,14 @@ function EvidenceCard({
               {status.mark} {status.label}
             </Badge>
           )}
-          <span className="whitespace-nowrap text-xs leading-5 text-zinc-500 group-hover:text-brand-700 dark:text-zinc-400 dark:group-hover:text-brand-300">
+          <span className="whitespace-nowrap text-xs leading-5 text-muted-foreground group-hover:text-brand-strong">
             {mcp ? '查看调用原文 →' : '查看原文 →'}
           </span>
         </span>
       </button>
-      {item?.note && <p className="px-3 pt-1 text-xs text-zinc-500 dark:text-zinc-400">{item.note}</p>}
+      {item?.note && <p className="px-3 pt-1 text-xs leading-5 text-muted-foreground">{item.note}</p>}
       <div className="group/excerpt relative mx-3 my-2">
-        <pre className="max-h-40 select-text overflow-auto whitespace-pre-wrap break-all rounded bg-zinc-50 py-1.5 pl-2 pr-16 font-mono text-xs text-zinc-700 dark:bg-zinc-950 dark:text-zinc-300">
+        <pre className="max-h-40 select-text overflow-auto whitespace-pre-wrap rounded bg-muted/60 py-1.5 pl-2 pr-16 font-mono text-xs leading-5 text-foreground/85 [overflow-wrap:anywhere]">
           {evidence.excerpt}
         </pre>
         <button
@@ -681,7 +684,7 @@ function Collapsible({ title, children }: { title: string; children: ReactNode }
         </span>
       </button>
       <Collapse id={panelId} open={open} lazy>
-        <div className="border-t border-border px-3 py-3">{children}</div>
+        <div className="border-t border-border px-4 py-3">{children}</div>
       </Collapse>
     </div>
   )

@@ -65,7 +65,7 @@ function QuestionTitle({ text }: { text: string }) {
       <h1
         ref={ref}
         title={expanded ? undefined : text}
-        className={`whitespace-pre-wrap break-words text-pretty text-lg font-semibold leading-snug tracking-tight text-foreground ${expanded ? '' : 'line-clamp-2'}`}
+        className={`whitespace-pre-wrap text-pretty font-heading text-lg font-semibold leading-snug tracking-tight text-foreground [overflow-wrap:anywhere] ${expanded ? '' : 'line-clamp-2'}`}
       >
         {text}
       </h1>
@@ -76,7 +76,7 @@ function QuestionTitle({ text }: { text: string }) {
           onClick={() => setExpanded((v) => !v)}
           className="inline-flex items-center gap-1 rounded text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <ChevronDown className={`size-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden />
+          <ChevronDown className={`size-3.5 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`} aria-hidden />
           {expanded ? '收起' : '展开全文'}
         </button>
       )}
@@ -91,7 +91,7 @@ function Metric({ label, value, hint }: { label: string; value: ReactNode; hint?
     <div className="min-w-0 rounded-xl border border-border bg-card px-4 py-3 shadow-card">
       <dt className="micro-label">{label}</dt>
       <dd className="num mt-1 truncate text-xl font-medium text-foreground">{value}</dd>
-      {hint && <dd className="mt-0.5 text-xs leading-4 text-muted-foreground">{hint}</dd>}
+      {hint && <dd className="mt-0.5 text-xs leading-5 tabular-nums text-muted-foreground">{hint}</dd>}
     </div>
   )
 }
@@ -116,11 +116,11 @@ function ToolSummary({ tools }: { tools: ToolCall[] }) {
         <table className="w-full text-sm">
           <thead>
             <tr className="micro-label border-b border-border bg-muted/40 text-left">
-              <th className="px-4 py-2 font-medium">工具</th>
-              <th className="px-4 py-2 text-right font-medium">次数</th>
-              <th className="px-4 py-2 text-right font-medium">总耗时</th>
-              <th className="px-4 py-2 text-right font-medium">平均</th>
-              <th className="px-4 py-2 text-right font-medium">失败</th>
+              <th className="whitespace-nowrap px-4 py-2 font-medium">工具</th>
+              <th className="whitespace-nowrap px-4 py-2 text-right font-medium">次数</th>
+              <th className="whitespace-nowrap px-4 py-2 text-right font-medium">总耗时</th>
+              <th className="whitespace-nowrap px-4 py-2 text-right font-medium">平均</th>
+              <th className="whitespace-nowrap px-4 py-2 text-right font-medium">失败</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/70">
@@ -243,7 +243,7 @@ export function TraceDetail({
     return (
       <div className="flex h-full min-h-0 flex-col">
         {headerBar}
-        <div className="p-6">
+        <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6">
           <ErrorBox error="无效的轮次编号" />
         </div>
       </div>
@@ -253,7 +253,7 @@ export function TraceDetail({
     return (
       <div className="flex h-full min-h-0 flex-col">
         {headerBar}
-        <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
+        <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6">
           <ListSkeleton rows={8} label="加载执行记录" />
         </div>
       </div>
@@ -263,7 +263,7 @@ export function TraceDetail({
     return (
       <div className="flex h-full min-h-0 flex-col">
         {headerBar}
-        <div className="p-6">
+        <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6">
           <ErrorBox error={payload.error ?? '加载失败'} />
         </div>
       </div>
@@ -390,10 +390,9 @@ export function TraceDetail({
                   这一轮没有保存模型或工具调用，可以打开对话查看回答与证据。
                 </EmptyState>
               ) : (
-                <div className="grid md:h-[min(80vh,52rem)] md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:grid-rows-[minmax(0,1fr)]">
-                  {/* 固定高度 + 单行 minmax(0,1fr)：左右两栏各自在内部滚动。之前左栏 overflow-visible，
-                    全部展开后内容超出被卡片 overflow-hidden 裁掉，滚动定位选中项时还会把整块内容顶上去 */}
-                  <div className="flex h-[45vh] min-h-0 min-w-0 flex-col border-b border-border md:h-auto md:border-r md:border-b-0">
+                <div className="grid lg:h-[min(80vh,52rem)] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:grid-rows-[minmax(0,1fr)]">
+                  {/* 固定高度 + 单行 minmax(0,1fr)：左右两栏各自在内部滚动，lg 以下单栏展开避免平板挤碎工具名 */}
+                  <div className="flex h-[45vh] min-h-0 min-w-0 flex-col border-b border-border lg:h-auto lg:border-r lg:border-b-0">
                     <TraceTree
                       groups={groups}
                       total={view.total}
@@ -401,7 +400,7 @@ export function TraceDetail({
                       onSelect={(s) => onSpanChange(s.key)}
                     />
                   </div>
-                  <div ref={detailRef} className="min-h-0 min-w-0 bg-muted/30 md:overflow-auto">
+                  <div ref={detailRef} className="min-h-0 min-w-0 bg-muted/30 lg:overflow-auto">
                     <div>
                       {selected && (
                         <TraceSpanDetail
@@ -455,8 +454,8 @@ export function TraceDetail({
                 </div>
                 {settings.map(([key, value]) => (
                   <div key={key} className="flex justify-between gap-3">
-                    <dt className="text-xs text-muted-foreground">{SETTING_LABELS[key]}</dt>
-                    <dd className="truncate font-mono text-xs text-foreground/85">
+                    <dt className="shrink-0 text-xs text-muted-foreground">{SETTING_LABELS[key]}</dt>
+                    <dd className="min-w-0 truncate font-mono text-xs text-foreground/85">
                       {Array.isArray(value) ? value.join(', ') : String(value)}
                     </dd>
                   </div>

@@ -35,7 +35,7 @@ export function spanDuration(seconds: number): string {
 }
 
 /** 名称列自适应，耗时与时间条固定宽度：缩进只压缩名称列，各层级的时间条才能上下对齐 */
-const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_3rem_7rem] items-center gap-2 xl:grid-cols-[minmax(0,1fr)_3rem_10rem]'
+const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_3.5rem_7rem] items-center gap-2 xl:grid-cols-[minmax(0,1fr)_3.5rem_10rem]'
 
 const TICK_STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600]
 

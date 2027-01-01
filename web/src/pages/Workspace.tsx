@@ -369,7 +369,11 @@ export function Workspace({
                 </div>
               </div>
               <div key={shownPanel} className={`min-h-0 flex-1 ${switchingTabs ? 'animate-tab-in motion-reduce:animate-none' : ''}`}>
-                {shownPanel === 'report' && <div className="h-full overflow-auto">{report}</div>}
+                {shownPanel === 'report' && (
+                  <div className="h-full overflow-auto">
+                    <div className={expanded ? 'mx-auto max-w-4xl' : undefined}>{report}</div>
+                  </div>
+                )}
                 {shownPanel === 'source' && (
                   <div className="flex h-full flex-col gap-2 p-3">
                     {(panels.includes('report') || evidence.length > 0) && (
@@ -467,7 +471,7 @@ function EvidenceNav({
 
   const [issue, item] = active?.split('-') ?? []
   return (
-    <nav aria-label="证据导航" className="flex items-center gap-1 rounded-lg bg-muted p-1">
+    <nav aria-label="证据导航" className="flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1">
       {onBack && (
         <button type="button" onClick={onBack} className={NAV_BUTTON}>
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
@@ -896,7 +900,7 @@ function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEd
               })}
             </ul>
           </div>
-          <dl className="grid grid-cols-[72px_1fr] gap-x-3 gap-y-1.5 border-t border-border px-4 py-3 text-[13px]">
+          <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-border px-4 py-3 text-[13px]">
             {rows.map((r) => (
               <Fragment key={r.label}>
                 <dt className="text-muted-foreground">{r.label}</dt>
@@ -1045,7 +1049,7 @@ function SessionHeader({
   const assessment = latest?.assessment ? ASSESSMENT[latest.assessment] : null
 
   return (
-    <header className="@container flex h-14 shrink-0 items-center gap-2 border-b border-border px-3 sm:px-5">
+    <header className="@container flex h-14 shrink-0 items-center gap-2 border-b border-border px-4 sm:px-6">
       <MobileNavButton />
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {scope.kind === 'owner' ? (
@@ -1099,7 +1103,7 @@ function SessionHeader({
           )
         })()}
         {onShare ? (
-          <button type="button" onClick={onShare} className={buttonClass('primary', 'sm', 'rounded-full')}>
+          <button type="button" onClick={onShare} className={buttonClass('primary', 'sm', 'size-8 rounded-full px-0 sm:w-auto sm:px-3')}>
             <Share2 className="size-3.5" aria-hidden />
             <span className="hidden sm:inline">分享</span>
             <span className="sr-only sm:hidden">分享</span>

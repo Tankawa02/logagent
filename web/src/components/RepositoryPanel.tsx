@@ -61,11 +61,11 @@ function SwitchBranch({
             <option key={name} value={name} />
           ))}
         </datalist>
-        <Button variant="primary" onClick={submit} disabled={disabled || !typed.trim()}>
+        <Button variant="primary" size="md" onClick={submit} disabled={disabled || !typed.trim()}>
           {legacy ? '重新导入' : '切换'}
         </Button>
         {!legacy && (
-          <Button onClick={() => onSwitch({ ref: '' })} disabled={disabled}>
+          <Button size="md" onClick={() => onSwitch({ ref: '' })} disabled={disabled}>
             默认分支
           </Button>
         )}
@@ -294,7 +294,7 @@ export function RepositoryPanel({
           const locked = protectedVersion(item)
           return (
             <div key={item.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 text-xs">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 tabular-nums text-muted-foreground">
                 <span className="inline-flex max-w-52 items-center gap-1 text-foreground" title={refLabel(item)}>
                   <GitBranch className="size-3.5 shrink-0" />
                   <span className="truncate">{refLabel(item)}</span>
@@ -345,15 +345,15 @@ export function RepositoryPanel({
         return (
           <section key={head.key} className="rounded-xl border border-border bg-card px-3 pb-1 pt-3 sm:px-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand-strong">
                   <FolderGit2 className="size-4" />
                 </span>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <h3 title={head.project} className="truncate text-sm font-semibold">
                     {head.project}
                   </h3>
-                  <p className="text-xs text-muted-foreground">{head.host || '旧版快照 · 地址未知'}</p>
+                  <p className="truncate text-xs text-muted-foreground">{head.host || '旧版快照 · 地址未知'}</p>
                 </div>
               </div>
               {!readOnly && (

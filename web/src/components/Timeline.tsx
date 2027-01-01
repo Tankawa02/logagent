@@ -169,7 +169,7 @@ export function TimelineChart({
               <span
                 key={i}
                 aria-hidden
-                className="num absolute bottom-0 -translate-x-1/2 whitespace-nowrap text-[10px] leading-4 text-muted-foreground"
+                className="num absolute bottom-0 -translate-x-1/2 whitespace-nowrap text-[11px] leading-4 text-muted-foreground"
                 style={{ left: Math.min(Math.max(i * slot + slot / 2, tickInset), width - tickInset) }}
               >
                 {shortStamp(buckets[i].start, data.bucket_seconds, spanDays)}

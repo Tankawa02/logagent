@@ -176,7 +176,7 @@ export function SettingsPage() {
       )}
       <div className="grid gap-8 lg:grid-cols-[160px_minmax(0,1fr)]">
         <nav ref={navRef} aria-label="设置分区" className="hidden lg:block">
-          <div className="sticky top-0 relative">
+          <div className="sticky top-6">
             <SegmentThumb active={activeSection} className="rounded-md bg-brand-soft shadow-none" />
             <ul className="space-y-0.5">
               {SECTIONS.map((sec) => {
@@ -566,7 +566,7 @@ function SettingsForm({
       <div
         className={`flex flex-wrap items-center gap-3 rounded-xl border border-border px-4 py-3 transition-shadow ${
           dirty || invalidModel || save.error
-            ? 'sticky bottom-0 z-10 -mx-1 bg-card/95 shadow-lg shadow-foreground/5 backdrop-blur dark:shadow-black/30'
+            ? 'sticky bottom-3 z-10 -mx-1 bg-card/95 shadow-lg shadow-foreground/5 backdrop-blur dark:shadow-black/30'
             : 'bg-card/60'
         }`}
       >
@@ -625,8 +625,8 @@ function SourceNote({ field }: { field: SettingField }) {
   }
   if (field.source === 'project' || field.source === 'user_section') {
     return (
-      <p className="text-xs text-amber-700 dark:text-amber-400">
-        当前生效的是 <code className="break-all font-mono">{field.origin}</code> 里的值
+      <p className="text-xs leading-5 text-amber-700 dark:text-amber-400">
+        当前生效的是 <code className="font-mono [overflow-wrap:anywhere]">{field.origin}</code> 里的值
         {field.effective !== null && (
           <>
             {' '}
@@ -647,7 +647,7 @@ function Section({ id, title, description, children }: { id: string; title: stri
         <h2 id={`${id}-title`} className="text-sm font-semibold text-foreground">
           {title}
         </h2>
-        {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
+        {description && <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{description}</p>}
       </div>
       <div className="divide-y divide-border px-5 py-4">{children}</div>
     </section>
@@ -674,7 +674,7 @@ function Row({
   const overridden = field.source !== 'default' && field.source !== 'user'
   return (
     <div className={ROW}>
-      <div className="flex flex-wrap items-start gap-1.5">
+      <div className={`flex flex-wrap items-start gap-1.5 ${group ? '' : 'sm:pt-2'}`}>
         {group ? (
           <span id={id} className="text-[13px] font-medium text-foreground">
             {label}
@@ -713,7 +713,7 @@ function ApiKeyField({
 
   return (
     <div className={ROW}>
-      <div className="flex flex-wrap items-start gap-1.5">
+      <div className="flex flex-wrap items-start gap-1.5 sm:pt-2">
         <label htmlFor={id} className="text-[13px] font-medium text-foreground">
           API Key
         </label>
@@ -735,7 +735,7 @@ function ApiKeyField({
         ) : (
           <>
             <div className="flex gap-2 sm:max-w-md">
-              <div className="relative flex-1">
+              <div className="relative min-w-0 flex-1">
                 <input
                   id={id}
                   type={visible ? 'text' : 'password'}
@@ -757,7 +757,7 @@ function ApiKeyField({
                 </button>
               </div>
               {key.saved && (
-                <Button variant={clear ? 'secondary' : 'danger'} className="h-9" onClick={onClear}>
+                <Button variant={clear ? 'secondary' : 'danger'} size="md" onClick={onClear}>
                   {clear ? '不清除' : '清除'}
                 </Button>
               )}
@@ -817,7 +817,7 @@ function ConnectionTest({
           </span>
         ) : result ? (
           <span className={result.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-700 dark:text-red-300'}>
-            <span className="inline-flex items-center gap-1">
+            <span className="inline-flex items-center gap-1 tabular-nums">
               {result.ok ? <Check className="size-3.5 shrink-0" aria-hidden /> : <CircleAlert className="size-3.5 shrink-0" aria-hidden />}
               {result.ok ? `连接成功 · ${result.latency}s · ${result.message}` : result.message}
             </span>
