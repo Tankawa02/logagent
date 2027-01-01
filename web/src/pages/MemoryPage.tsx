@@ -1,6 +1,8 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Brain, Pencil, Search, Trash2 } from 'lucide-react'
+import { Brain, Pencil, Search, Sparkles, Trash2, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useConfirm, useToast } from '../components/Feedback'
+import { ListMotion } from '../components/ListMotion'
 import {
   CandidateSection,
   KIND_HINT,
@@ -10,26 +12,25 @@ import {
   SimilarPrompt,
   useRefreshMemory,
 } from '../components/MemoryCandidate'
-import { useConfirm, useToast } from '../components/Feedback'
 import { ScopeMenu } from '../components/ScopeMenu'
-import { formatDay } from '../lib/day'
-import { ListMotion } from '../components/ListMotion'
-import { Button, EmptyState, ErrorBox, ListSkeleton, Spinner } from '../components/ui'
-import { PageScaffold } from '../components/TopBar'
+import { SegmentThumb } from '../components/SegmentThumb'
+import { TopBar, TopBarTitle } from '../components/TopBar'
+import { Badge, Button, EmptyState, ErrorBox, inputClass, Kbd, ListSkeleton, Spinner } from '../components/ui'
 import { api } from '../lib/api'
+import { formatDay } from '../lib/day'
 import { isComposingEvent, MOD } from '../lib/shortcuts'
 import type { MemoryIndex, MemoryItem, MemoryKind, MemorySaveResult } from '../lib/types'
-import { SegmentThumb } from '../components/SegmentThumb'
 
 const GLOBAL = '__global__'
 const MAX = 300
 const KINDS: MemoryKind[] = ['preference', 'term', 'fact']
-const ORIGIN_LABEL: Record<string, string> = { explicit: '你手动添加', suggested: '从对话中确认' }
+const ORIGIN_LABEL: Record<string, string> = { explicit: '手动添加', suggested: '对话确认' }
 function scopeValue(project: string | null): string {
   return project ?? GLOBAL
 }
 
-function MemoryComposer({ index }: { index: MemoryIndex }) {
+/** 轻量 Quick-Add 记忆输入条：默认单行不占首屏，输入长内容或触发相似冲突时自然展开 */
+function MemoryQuickAdd({ index }: { index: MemoryIndex }) {
   const refresh = useRefreshMemory()
   const toast = useToast()
   const [text, setText] = useState('')
@@ -64,86 +65,94 @@ function MemoryComposer({ index }: { index: MemoryIndex }) {
     else if (scope === GLOBAL && index.projects.length === 1) setScope(index.projects[0].key)
   }
 
+  const multiline = text.includes('\n') || text.length > 68
+
   return (
-    <section aria-labelledby="mem-new" className="rounded-xl border border-border bg-card">
-      <h2 id="mem-new" className="border-b border-border px-4 py-3 text-sm font-semibold text-foreground">
-        新增记忆
+    <section
+      aria-labelledby="mem-new"
+      className="rounded-xl border border-border bg-card shadow-card transition-[border-color,box-shadow] focus-within:border-ring/60 focus-within:ring-[3px] focus-within:ring-ring/20"
+    >
+      <h2 id="mem-new" className="sr-only">
+        快速新增记忆
       </h2>
       <form
-        className="space-y-3 p-4"
+        className="space-y-2.5 p-3"
         onSubmit={(e) => {
           e.preventDefault()
           submit()
         }}
       >
-        <div>
-          <label htmlFor="mem-text" className="sr-only">
-            记忆内容
-          </label>
-          <textarea
-            id="mem-text"
-            rows={2}
-            maxLength={MAX}
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value)
-              setSimilar(null)
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !isComposingEvent(e)) {
-                e.preventDefault()
-                submit()
-              }
-            }}
-            placeholder="例如：报告先写结论再写证据；“网关”指 account-gateway"
-            className={`${MEMORY_FIELD} resize-none`}
-          />
-          <p
-            className={`mt-1 text-right text-xs tabular-nums ${text.length > MAX - 30 ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground'}`}
-          >
-            {text.length} / {MAX}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-end gap-3">
-          <fieldset>
-            <legend className="mb-1.5 text-xs text-muted-foreground">类型</legend>
-            <div className="relative inline-flex rounded-lg bg-muted p-0.5">
-              <SegmentThumb active={kind} />
-              {KINDS.map((k) => (
-                <label
-                  key={k}
-                  data-segment={k}
-                  title={KIND_HINT[k]}
-                  className={`relative cursor-pointer rounded-md px-3 py-1 text-[13px] transition-colors focus-within:ring-2 focus-within:ring-ring/40 ${
-                    kind === k ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <input type="radio" name="mem-kind" value={k} checked={kind === k} onChange={() => chooseKind(k)} className="sr-only" />
-                  {KIND_SHORT[k]}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-
-          <div>
-            <p className="mb-1.5 text-xs text-muted-foreground">作用范围</p>
-            <ScopeMenu
-              label="作用范围"
-              value={scope}
-              onChange={(next) => {
-                setScope(next)
+        <div className="flex items-start gap-2.5 px-1">
+          <Sparkles className="mt-1.5 size-4 shrink-0 text-brand-strong/80" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <label htmlFor="mem-text" className="sr-only">
+              记忆内容
+            </label>
+            <textarea
+              id="mem-text"
+              rows={multiline ? 2 : 1}
+              maxLength={MAX}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value)
                 setSimilar(null)
               }}
-              options={[{ value: GLOBAL, label: '全局' }, ...index.projects.map((p) => ({ value: p.key, label: p.label, title: p.key }))]}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !isComposingEvent(e)) {
+                  e.preventDefault()
+                  submit()
+                }
+              }}
+              placeholder="快速记住一条偏好、术语或项目事实… 例如：报告先写结论再写证据；“网关”指 account-gateway"
+              className="w-full resize-none bg-transparent py-1 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground"
             />
           </div>
+        </div>
 
-          <div className="ml-auto flex items-center gap-2">
-            <span className="hidden text-xs text-muted-foreground sm:inline">{MOD} + Enter</span>
-            <Button type="submit" variant="primary" disabled={!text.trim() || save.isPending}>
+        <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-2.5">
+          <div role="radiogroup" aria-label="记忆类型" className="relative inline-flex rounded-lg bg-muted p-0.5">
+            <SegmentThumb active={kind} className="rounded-md" />
+            {KINDS.map((k) => (
+              <label
+                key={k}
+                data-segment={k}
+                title={KIND_HINT[k]}
+                className={`relative cursor-pointer rounded-md px-2.5 py-1 text-xs transition-colors focus-within:ring-2 focus-within:ring-ring/40 ${
+                  kind === k ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <input type="radio" name="mem-kind" value={k} checked={kind === k} onChange={() => chooseKind(k)} className="sr-only" />
+                {KIND_SHORT[k]}
+              </label>
+            ))}
+          </div>
+
+          <ScopeMenu
+            label="作用范围"
+            value={scope}
+            onChange={(next) => {
+              setScope(next)
+              setSimilar(null)
+            }}
+            options={[{ value: GLOBAL, label: '全局' }, ...index.projects.map((p) => ({ value: p.key, label: p.label, title: p.key }))]}
+          />
+
+          <div className="ml-auto flex items-center gap-2.5">
+            {text.length > 0 && (
+              <span
+                className={`font-mono text-[11px] tabular-nums ${
+                  text.length > MAX - 30 ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground'
+                }`}
+              >
+                {text.length}/{MAX}
+              </span>
+            )}
+            <Button type="submit" variant="primary" size="xs" className="h-7 px-3" disabled={!text.trim() || save.isPending}>
               {save.isPending && <Spinner className="size-3" />}
-              保存
+              <span>记住</span>
+              <Kbd className="ml-0.5 hidden border-white/25 bg-white/15 px-1 text-[10px] text-primary-foreground sm:inline-flex">
+                {MOD}↵
+              </Kbd>
             </Button>
           </div>
         </div>
@@ -213,8 +222,10 @@ function MemoryRow({ memory }: { memory: MemoryItem }) {
   }
 
   return (
-    <li data-motion-key={memory.id} className="flex gap-3 px-4 py-3">
-      <KindBadge kind={memory.kind} />
+    <li data-motion-key={memory.id} className="group flex items-start gap-3 px-4 py-3 transition-colors hover:bg-accent/35">
+      <div className="mt-0.5 shrink-0">
+        <KindBadge kind={memory.kind} />
+      </div>
       <div className="min-w-0 flex-1">
         {editing ? (
           <div className="space-y-2">
@@ -245,10 +256,15 @@ function MemoryRow({ memory }: { memory: MemoryItem }) {
           </div>
         ) : (
           <>
-            <p className="whitespace-pre-wrap text-sm leading-6 text-foreground [overflow-wrap:anywhere]">{memory.text}</p>
-            <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-              <span title={memory.project ?? '对所有项目生效'}>{memory.scope_label}</span> · {ORIGIN_LABEL[memory.origin] ?? memory.origin}{' '}
-              · <time dateTime={memory.updated_at}>{formatDay(memory.updated_at)}</time>
+            <p className="whitespace-pre-wrap text-[13.5px] leading-6 text-foreground [overflow-wrap:anywhere]">{memory.text}</p>
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-muted-foreground">
+              <span className="font-mono text-[11px]" title={memory.project ?? '对所有项目生效'}>
+                {memory.scope_label}
+              </span>
+              <span>·</span>
+              <span>{ORIGIN_LABEL[memory.origin] ?? memory.origin}</span>
+              <span>·</span>
+              <time dateTime={memory.updated_at}>{formatDay(memory.updated_at)}</time>
             </p>
           </>
         )}
@@ -259,7 +275,7 @@ function MemoryRow({ memory }: { memory: MemoryItem }) {
         )}
       </div>
       {!editing && (
-        <div className="flex shrink-0 items-start gap-0.5">
+        <div className="flex shrink-0 items-center gap-0.5 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
           <Button
             variant="ghost"
             size="icon-xs"
@@ -333,56 +349,68 @@ function MemoryList({ index }: { index: MemoryIndex }) {
   }
 
   return (
-    <section aria-labelledby="mem-saved" className="overflow-hidden rounded-xl border border-border bg-card">
-      <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
-        <h2 id="mem-saved" className="text-sm font-semibold text-foreground">
-          已保存的记忆 <span className="font-normal text-muted-foreground">({index.memories.length})</span>
-        </h2>
+    <section aria-labelledby="mem-saved" className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+      <h2 id="mem-saved" className="sr-only">
+        已保存的记忆
+      </h2>
+      <div className="flex flex-wrap items-center gap-2.5 border-b border-border bg-muted/30 px-3.5 py-2.5">
+        <div role="group" aria-label="按类型筛选" className="relative flex gap-0.5 rounded-lg bg-muted p-0.5">
+          <SegmentThumb active={kind} className="rounded-md" />
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              data-segment={t.id}
+              aria-pressed={kind === t.id}
+              onClick={() => setKind(t.id)}
+              className={`relative inline-flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
+                kind === t.id ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <span>{t.label}</span>
+              <span className="font-mono text-[11px] tabular-nums opacity-70">{counts[t.id] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+
         <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
-          <label className="relative min-w-0 flex-1 sm:flex-initial">
-            <span className="sr-only">搜索记忆</span>
+          <div className="relative min-w-0 flex-1 sm:w-44 sm:flex-initial">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="搜索"
-              className="h-8 w-full rounded-lg border border-input bg-background pl-8 pr-2 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40 sm:w-40"
+              placeholder="筛选记忆…"
+              aria-label="搜索记忆"
+              className={inputClass('sm', 'h-7 pl-8 pr-7 text-xs')}
             />
-          </label>
-          <ScopeMenu
-            label="按范围筛选"
-            prefix="范围"
-            align="end"
-            value={effectiveScope}
-            onChange={setScope}
-            options={[{ value: 'all', label: '全部' }, ...scopes.map(([value, label]) => ({ value, label }))]}
-          />
+            {q && (
+              <button
+                type="button"
+                onClick={() => setQ('')}
+                aria-label="清空搜索"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3" aria-hidden />
+              </button>
+            )}
+          </div>
+          {scopes.length > 1 && (
+            <ScopeMenu
+              label="按范围筛选"
+              prefix="范围"
+              align="end"
+              value={effectiveScope}
+              onChange={setScope}
+              options={[{ value: 'all', label: '全部' }, ...scopes.map(([value, label]) => ({ value, label }))]}
+            />
+          )}
         </div>
-      </div>
-
-      <div role="group" aria-label="按类型筛选" className="relative flex gap-1 overflow-x-auto border-b border-border px-3 py-2">
-        <SegmentThumb active={kind} className="rounded-full bg-brand-soft shadow-none ring-1 ring-inset ring-primary/25" />
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            data-segment={t.id}
-            aria-pressed={kind === t.id}
-            onClick={() => setKind(t.id)}
-            className={`relative inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 ${
-              kind === t.id ? 'font-medium text-brand-strong' : 'text-muted-foreground hover:bg-accent hover:text-foreground'
-            }`}
-          >
-            {t.label}
-            <span className="text-xs tabular-nums opacity-70">{counts[t.id] ?? 0}</span>
-          </button>
-        ))}
       </div>
 
       <ListMotion order={items.map((m) => m.id).join()} disabled={q.trim() !== ''}>
         {index.memories.length === 0 ? (
           <EmptyState icon={Brain} title="还没有记忆">
-            在上方添加，或在对话里说“记住……”。
+            在上方输入条快速添加，或在对话里说“记住……”。
           </EmptyState>
         ) : items.length === 0 ? (
           <div className="flex animate-fade-in flex-col items-center gap-2 px-6 py-12 text-center">
@@ -408,24 +436,41 @@ export function MemoryPage() {
   const data = memory.data
 
   return (
-    <PageScaffold
-      title="记忆"
-      width="md"
-      description="agent 会在每次分析时读取这些记忆：你的偏好、团队术语和项目里的固定信息。记忆越准，回答越贴合你的环境。"
-    >
-      {memory.isLoading && <ListSkeleton rows={5} label="加载记忆" />}
-      {memory.error && <ErrorBox error={memory.error} />}
+    <div className="flex h-full min-h-0 flex-col">
+      <TopBar
+        actions={
+          data && data.pending.length > 0 ? (
+            <Badge tone="amber" size="xs" dot className="tabular-nums">
+              {data.pending.length} 条待确认
+            </Badge>
+          ) : undefined
+        }
+      >
+        <TopBarTitle>长期记忆</TopBarTitle>
+        {data && (
+          <Badge tone="gray" size="xs" className="font-mono tabular-nums">
+            {data.memories.length} 条
+          </Badge>
+        )}
+      </TopBar>
 
-      {data && (
-        <>
-          <CandidateSection candidates={data.pending} />
-          <MemoryComposer index={data} />
-          <MemoryList index={data} />
-          <p className="truncate font-mono text-xs text-muted-foreground" title={data.path}>
-            存储位置：{data.path}
-          </p>
-        </>
-      )}
-    </PageScaffold>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-4xl space-y-5 px-4 py-6 sm:px-6">
+          {memory.isLoading && <ListSkeleton rows={5} label="加载记忆" />}
+          {memory.error && <ErrorBox error={memory.error} />}
+
+          {data && (
+            <>
+              <CandidateSection candidates={data.pending} />
+              <MemoryQuickAdd index={data} />
+              <MemoryList index={data} />
+              <p className="truncate font-mono text-xs text-muted-foreground" title={data.path}>
+                存储位置：{data.path}
+              </p>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
   )
 }

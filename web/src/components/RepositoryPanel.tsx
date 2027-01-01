@@ -288,14 +288,19 @@ export function RepositoryPanel({
       {visible.map((group) => {
         const [head, ...history] = group
         const open = expanded.includes(head.key) || !!needle
-        const renderVersion = (item: RepositorySnapshot) => {
+        const renderVersion = (item: RepositorySnapshot, highlight = false) => {
           const active = selected.includes(item.path)
           const locked = protectedVersion(item)
           return (
-            <div key={item.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 text-xs">
+            <div
+              key={item.id}
+              className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-xs ${
+                highlight ? 'rounded-lg border border-primary/15 bg-brand-soft/35 px-3 py-2' : 'py-2'
+              }`}
+            >
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 tabular-nums text-muted-foreground">
-                <span className="inline-flex max-w-52 items-center gap-1 text-foreground" title={refLabel(item)}>
-                  <GitBranch className="size-3.5 shrink-0" />
+                <span className="inline-flex max-w-52 items-center gap-1 font-medium text-foreground" title={refLabel(item)}>
+                  <GitBranch className={`size-3.5 shrink-0 ${highlight ? 'text-brand-strong' : ''}`} />
                   <span className="truncate">{refLabel(item)}</span>
                 </span>
                 <span className="font-mono" title={item.path}>
@@ -342,48 +347,55 @@ export function RepositoryPanel({
           )
         }
         return (
-          <section key={head.key} className="rounded-xl border border-border bg-card px-3 pb-1 pt-3 sm:px-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 flex-1 items-center gap-2">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand-strong">
-                  <FolderGit2 className="size-4" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <h3 title={head.project} className="truncate text-sm font-semibold">
-                    {head.project}
-                  </h3>
-                  <p className="truncate text-xs text-muted-foreground">{head.host || '旧版快照 · 地址未知'}</p>
+          <section key={head.key} className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+            <div className="space-y-3 p-3.5 sm:px-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand-strong">
+                    <FolderGit2 className="size-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 title={head.project} className="truncate text-sm font-semibold text-foreground">
+                        {head.project}
+                      </h3>
+                      <span className="rounded bg-muted px-1.5 py-px font-mono text-[11px] text-muted-foreground">
+                        {head.host || '旧版快照'}
+                      </span>
+                    </div>
+                    {!head.host && <p className="truncate text-xs text-muted-foreground">地址未知，可先补充地址</p>}
+                  </div>
                 </div>
-              </div>
-              {!readOnly && (
-                <div className="flex gap-1.5">
-                  <Button
-                    size="xs"
-                    disabled={busy}
-                    aria-expanded={switching === head.id}
-                    onClick={() => setSwitching(switching === head.id ? '' : head.id)}
-                  >
-                    {head.host ? '切换分支' : '补充地址'}
-                    <ChevronDown
-                      className={`size-3.5 transition-transform duration-200 ${switching === head.id ? 'rotate-180' : ''}`}
-                      aria-hidden
-                    />
-                  </Button>
-                  {head.host && (
-                    <Button size="xs" disabled={busy} onClick={() => action.mutate({ kind: 'sync', item: head, body: {} })}>
-                      <RefreshCw className="size-3.5" />
-                      更新版本
+                {!readOnly && (
+                  <div className="flex gap-1.5">
+                    <Button
+                      size="xs"
+                      disabled={busy}
+                      aria-expanded={switching === head.id}
+                      onClick={() => setSwitching(switching === head.id ? '' : head.id)}
+                    >
+                      {head.host ? '切换分支' : '补充地址'}
+                      <ChevronDown
+                        className={`size-3.5 transition-transform duration-200 ${switching === head.id ? 'rotate-180' : ''}`}
+                        aria-hidden
+                      />
                     </Button>
-                  )}
-                </div>
-              )}
+                    {head.host && (
+                      <Button size="xs" disabled={busy} onClick={() => action.mutate({ kind: 'sync', item: head, body: {} })}>
+                        <RefreshCw className="size-3.5" />
+                        更新版本
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+              {renderVersion(head, !compact)}
+              <Collapse open={switching === head.id} lazy>
+                <SwitchBranch item={head} disabled={busy} onSwitch={(body) => action.mutate({ kind: 'sync', item: head, body })} />
+              </Collapse>
             </div>
-            {renderVersion(head)}
-            <Collapse open={switching === head.id} lazy>
-              <SwitchBranch item={head} disabled={busy} onSwitch={(body) => action.mutate({ kind: 'sync', item: head, body })} />
-            </Collapse>
             {history.length > 0 && (
-              <div className="border-t border-border/70 py-1">
+              <div className="border-t border-border bg-muted/25 px-3.5 py-1.5 sm:px-4">
                 <Button
                   size="xs"
                   variant="ghost"
@@ -396,7 +408,7 @@ export function RepositoryPanel({
                   <ChevronDown className={`size-3.5 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} aria-hidden />
                 </Button>
                 <Collapse open={open} lazy>
-                  {history.map(renderVersion)}
+                  <div className="divide-y divide-border/70 pt-1">{history.map((h) => renderVersion(h, false))}</div>
                 </Collapse>
               </div>
             )}

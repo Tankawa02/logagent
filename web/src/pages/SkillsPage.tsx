@@ -9,7 +9,20 @@ import { SegmentThumb } from '../components/SegmentThumb'
 import { Select } from '../components/Select'
 import { SkillSetup } from '../components/SkillSetup'
 import { TopBar, TopBarTitle } from '../components/TopBar'
-import { Badge, Button, Card, CardHeader, Empty, EmptyState, ErrorBox, inputClass, ListSkeleton, Notice, Spinner } from '../components/ui'
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  Empty,
+  EmptyState,
+  ErrorBox,
+  inputClass,
+  Kbd,
+  ListSkeleton,
+  Notice,
+  Spinner,
+} from '../components/ui'
 import { api } from '../lib/api'
 import { invalidateSkills } from '../lib/query-keys'
 import { MOD } from '../lib/shortcuts'
@@ -19,7 +32,23 @@ type Selection = { kind: 'skill'; source: string; name: string } | { kind: 'new'
 
 const FIELD = inputClass('md')
 const NAME_RULE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-const FRONTMATTER = /^---\s*\n[\s\S]*?\n---\s*(?:\n|$)/
+const FRONTMATTER = /^---\s*\n([\s\S]*?)\n---\s*(?:\n|$)/
+
+function extractDescription(content: string): string {
+  const match = FRONTMATTER.exec(content)
+  if (!match) return ''
+  const line = match[1].split('\n').find((l) => /^\s*description\s*:/.test(l))
+  if (!line) return ''
+  const raw = line.replace(/^\s*description\s*:\s*/, '').trim()
+  if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
+    try {
+      return raw.startsWith('"') ? String(JSON.parse(raw)) : raw.slice(1, -1)
+    } catch {
+      return raw.slice(1, -1)
+    }
+  }
+  return raw
+}
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -65,8 +94,8 @@ function SkillRow({ skill, active, onSelect }: { skill: SkillSummary; active: bo
         type="button"
         onClick={onSelect}
         aria-current={active ? 'true' : undefined}
-        className={`flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left text-sm transition-colors ${
-          active ? 'bg-accent' : 'hover:bg-accent/60'
+        className={`flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors ${
+          active ? 'bg-card shadow-card ring-1 ring-inset ring-border' : 'hover:bg-accent/60'
         }`}
       >
         {broken ? (
@@ -178,7 +207,7 @@ function NewSkillForm({
       <CardHeader title="新建技能" />
       <form onSubmit={submit} className="space-y-4 px-4 py-4">
         <div className="space-y-1.5">
-          <label htmlFor="skill-source" className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
+          <label htmlFor="skill-source" className="text-xs font-medium text-foreground">
             保存到
           </label>
           <Select
@@ -188,10 +217,10 @@ function NewSkillForm({
             options={byPriority(sources).map((s) => ({ value: s.key, label: s.label, hint: s.hint }))}
             size="lg"
           />
-          {target && <p className="truncate font-mono text-xs text-zinc-500 dark:text-zinc-400">{target.directory}</p>}
+          {target && <p className="truncate font-mono text-xs text-muted-foreground">{target.directory}</p>}
         </div>
         <div className="space-y-1.5">
-          <label htmlFor="skill-name" className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
+          <label htmlFor="skill-name" className="text-xs font-medium text-foreground">
             名称
           </label>
           <input
@@ -210,7 +239,7 @@ function NewSkillForm({
           </p>
         </div>
         <div className="space-y-1.5">
-          <label htmlFor="skill-desc" className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
+          <label htmlFor="skill-desc" className="text-xs font-medium text-foreground">
             描述
           </label>
           <textarea
@@ -222,7 +251,7 @@ function NewSkillForm({
             placeholder="支付回调超时、对账不一致时使用：网关日志字段、重试逻辑位置、常见根因"
             className={FIELD}
           />
-          <p className="text-xs text-zinc-400">模型只看到名称和这句描述，靠它判断什么时候读全文</p>
+          <p className="text-xs text-muted-foreground">模型只看到名称和这句描述，靠它判断什么时候读全文</p>
         </div>
         {create.error && <ErrorBox error={create.error} />}
         <div className="flex justify-end gap-2">
@@ -295,6 +324,7 @@ function SkillEditor({
   if (detail.error) return <ErrorBox error={detail.error} />
   const data = detail.data!
   const body = content.replace(FRONTMATTER, '')
+  const frontmatterDesc = extractDescription(content)
 
   const onEditorKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
@@ -305,68 +335,92 @@ function SkillEditor({
 
   return (
     <div onKeyDown={onEditorKeyDown}>
-      <Card className="flex min-h-0 flex-col">
-        <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
-          <h2 className="min-w-0 truncate font-mono text-sm font-semibold text-foreground">{data.name}</h2>
-          <Badge>{data.source_label}</Badge>
-          {dirty && <Badge tone="amber">未保存</Badge>}
-          <div className="ml-auto flex items-center gap-2">
-            <div role="tablist" aria-label="视图" className="relative flex rounded-md bg-muted p-0.5 text-xs">
-              <SegmentThumb active={tab} className="rounded" />
-              {(['edit', 'preview'] as const).map((key) => {
-                const selected = tab === key
-                return (
-                  <button
-                    key={key}
-                    id={`${tabBaseId}-tab-${key}`}
-                    type="button"
-                    role="tab"
-                    data-segment={key}
-                    tabIndex={selected ? 0 : -1}
-                    aria-selected={selected}
-                    aria-controls={`${tabBaseId}-panel-${key}`}
-                    onClick={() => setTab(key)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                        e.preventDefault()
-                        const next = key === 'edit' ? 'preview' : 'edit'
-                        setTab(next)
-                        document.getElementById(`${tabBaseId}-tab-${next}`)?.focus()
-                      }
-                    }}
-                    className={`relative rounded px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                  >
-                    {key === 'edit' ? '编辑' : '预览'}
-                  </button>
-                )
-              })}
-            </div>
-            {!data.readonly && (
-              <>
-                <Button
-                  variant="danger"
-                  disabled={remove.isPending}
-                  onClick={async () => {
-                    const extra = data.files.length > 1 ? `目录里的 ${data.files.length} 个文件会一并删除，` : ''
-                    const ok = await confirm({
-                      title: `删除技能「${data.name}」？`,
-                      description: `${extra}此操作不可撤销。`,
-                      confirmLabel: '删除',
-                      danger: true,
-                    })
-                    if (ok) remove.mutate()
-                  }}
-                >
-                  <Trash2 className="h-4 w-4" aria-hidden />
-                  删除
-                </Button>
-                <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()} title={`${MOD} + S`}>
-                  {save.isPending ? <Spinner className="h-3 w-3" /> : <Save className="h-4 w-4" aria-hidden />}
-                  保存
-                </Button>
-              </>
+      <Card className="flex min-h-0 flex-col overflow-hidden">
+        <div className="space-y-1.5 border-b border-border bg-muted/30 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="min-w-0 truncate font-mono text-sm font-semibold text-foreground">{data.name}</h2>
+            <Badge size="xs">{data.source_label}</Badge>
+            {data.files.length > 1 && (
+              <Badge tone="gray" size="xs" className="tabular-nums" title={data.files.join('\n')}>
+                {data.files.length} 个文件
+              </Badge>
             )}
+            {dirty && (
+              <Badge tone="amber" size="xs" dot>
+                未保存
+              </Badge>
+            )}
+            <div className="ml-auto flex items-center gap-2">
+              <div role="tablist" aria-label="视图" className="relative flex rounded-md bg-muted p-0.5 text-xs">
+                <SegmentThumb active={tab} className="rounded" />
+                {(['edit', 'preview'] as const).map((key) => {
+                  const selected = tab === key
+                  return (
+                    <button
+                      key={key}
+                      id={`${tabBaseId}-tab-${key}`}
+                      type="button"
+                      role="tab"
+                      data-segment={key}
+                      tabIndex={selected ? 0 : -1}
+                      aria-selected={selected}
+                      aria-controls={`${tabBaseId}-panel-${key}`}
+                      onClick={() => setTab(key)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                          e.preventDefault()
+                          const next = key === 'edit' ? 'preview' : 'edit'
+                          setTab(next)
+                          document.getElementById(`${tabBaseId}-tab-${next}`)?.focus()
+                        }
+                      }}
+                      className={`relative rounded px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                    >
+                      {key === 'edit' ? '编辑' : '预览'}
+                    </button>
+                  )
+                })}
+              </div>
+              {!data.readonly && (
+                <>
+                  <Button
+                    variant="danger"
+                    size="xs"
+                    className="h-7 px-2.5"
+                    disabled={remove.isPending}
+                    onClick={async () => {
+                      const extra = data.files.length > 1 ? `目录里的 ${data.files.length} 个文件会一并删除，` : ''
+                      const ok = await confirm({
+                        title: `删除技能「${data.name}」？`,
+                        description: `${extra}此操作不可撤销。`,
+                        confirmLabel: '删除',
+                        danger: true,
+                      })
+                      if (ok) remove.mutate()
+                    }}
+                  >
+                    <Trash2 className="size-3.5" aria-hidden />
+                    删除
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="xs"
+                    className="h-7 px-2.5"
+                    disabled={!dirty || save.isPending}
+                    onClick={() => save.mutate()}
+                    title={`${MOD} + S`}
+                  >
+                    {save.isPending ? <Spinner className="size-3" /> : <Save className="size-3.5" aria-hidden />}
+                    <span>保存</span>
+                    <Kbd className="ml-0.5 hidden border-white/25 bg-white/15 px-1 text-[10px] text-primary-foreground sm:inline-flex">
+                      {MOD}S
+                    </Kbd>
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
+          {frontmatterDesc && <p className="line-clamp-2 text-xs leading-5 text-muted-foreground">{frontmatterDesc}</p>}
         </div>
 
         {(data.readonly || save.error || remove.error || data.problems.length > 0) && (
@@ -501,24 +555,24 @@ export function SkillsPage() {
       <TopBar
         actions={
           <>
-            <Button onClick={() => select({ kind: 'new' })}>
-              <Plus className="size-4" aria-hidden />
+            <Button size="sm" onClick={() => select({ kind: 'new' })}>
+              <Plus className="size-3.5" aria-hidden />
               新建
             </Button>
-            <Button variant="primary" onClick={() => select({ kind: 'import' })}>
-              <FolderInput className="size-4" aria-hidden />
+            <Button variant="primary" size="sm" onClick={() => select({ kind: 'import' })}>
+              <FolderInput className="size-3.5" aria-hidden />
               导入技能
             </Button>
           </>
         }
       >
-        <TopBarTitle>技能</TopBarTitle>
+        <TopBarTitle>技能手册</TopBarTitle>
+        {skills.data && (
+          <Badge tone="gray" size="xs" className="font-mono tabular-nums">
+            {active} / {total} 生效
+          </Badge>
+        )}
       </TopBar>
-      <div className="border-b border-border px-4 py-2.5 sm:px-6">
-        <p className="max-w-3xl text-pretty text-sm leading-6 text-muted-foreground">
-          团队写好的排查手册。agent 只看名称和描述，问题相符时才读取全文，装多少本都不会撑大上下文。
-        </p>
-      </div>
 
       {skills.isLoading && (
         <div className="grid items-start gap-5 p-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
@@ -534,7 +588,10 @@ export function SkillsPage() {
 
       {skills.data && (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-          <aside aria-label="技能列表" className="shrink-0 border-b border-border lg:w-80 lg:overflow-y-auto lg:border-b-0 lg:border-r">
+          <aside
+            aria-label="技能列表"
+            className="shrink-0 border-b border-border bg-muted/20 lg:w-80 lg:overflow-y-auto lg:border-b-0 lg:border-r"
+          >
             <div className="flex items-center justify-between gap-2 px-4 pb-1 pt-3">
               <h2 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 <Layers className="size-3.5" aria-hidden />
