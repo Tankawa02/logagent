@@ -1,1 +1,0 @@
-import{Nn as e,i,ln as n}from"./index-B6ZP_CFl.js";import{a,i as o,s,t}from"./RepositoryPanel-C_yvnaIt.js";var r=e();function c(){let e=n();return r.jsx(i,{title:`源码仓库`,description:`切换分支或更新版本会保留原快照。选择「用于分析」将版本带入新建分析，已有会话的源码保持不变。`,children:r.jsx(t,{selected:o().code,onUse:(i,n)=>{let t=o();a({...t,code:s(t.code,i,n)}),e({to:`/`})}})})}export{c as RepositoriesPage};

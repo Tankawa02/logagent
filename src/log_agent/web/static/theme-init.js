@@ -9,4 +9,7 @@
   var root = document.documentElement
   root.classList.toggle('dark', dark)
   root.style.colorScheme = dark ? 'dark' : 'light'
+  var color = dark ? '#080b0c' : '#f3f3ee'
+  var metas = document.querySelectorAll('meta[name="theme-color"]')
+  for (var i = 0; i < metas.length; i++) metas[i].setAttribute('content', color)
 })()
