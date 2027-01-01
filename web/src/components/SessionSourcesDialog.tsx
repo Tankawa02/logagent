@@ -88,11 +88,11 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
         onKeyDown={onKeyDown}
         onSubmit={onSubmit}
         onMouseDown={(e) => e.stopPropagation()}
-        className="flex max-h-[86dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl animate-dialog-in motion-reduce:animate-none"
+        className="flex max-h-[86dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl outline-none animate-dialog-in motion-reduce:animate-none"
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4">
           <div>
-            <h2 id="sources-title" className="text-base font-semibold text-foreground">
+            <h2 id="sources-title" className="font-heading text-base font-semibold text-foreground">
               调整来源与范围
             </h2>
             <p id="sources-desc" className="mt-1 text-sm text-muted-foreground">
@@ -101,8 +101,8 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
                 : '第一次提问时按这里的设置开始分析。'}
             </p>
           </div>
-          <Button variant="ghost" size="icon-sm" type="button" onClick={onClose} aria-label="关闭">
-            <X className="h-4 w-4" aria-hidden />
+          <Button variant="ghost" size="icon-sm" className="text-muted-foreground" type="button" onClick={onClose} aria-label="关闭">
+            <X className="size-4" aria-hidden />
           </Button>
         </div>
 
@@ -173,7 +173,7 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
             取消
           </Button>
           <Button type="submit" variant="primary" disabled={!!blocker || save.isPending}>
-            {save.isPending && <Spinner className="border-white/40 border-t-white" />}
+            {save.isPending && <Spinner />}
             保存
           </Button>
         </div>

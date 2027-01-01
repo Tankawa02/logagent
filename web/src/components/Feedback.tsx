@@ -2,6 +2,7 @@ import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { pauseDelete, resumeDelete, undoDelete, useDeferredDelete } from '../lib/deferred-delete'
 import { useModal } from '../lib/hooks'
+import { prefersReducedMotion } from '../lib/motion'
 import { Presence } from './Presence'
 import { Button } from './ui'
 
@@ -67,35 +68,63 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  // 先标记离开、播完退场动画再真正移除（避免重复调度与卸载后泄漏）
-  const dismiss = useCallback((id: number) => {
+  // 先标记离开、播完退场与折叠动画再真正移除（避免重复调度与卸载后泄漏）
+  const scheduleRemove = useCallback((id: number) => {
     if (dismissTimers.current.has(id)) return
-    setToasts((list) => list.map((t) => (t.id === id ? { ...t, leaving: true } : t)))
+    const delay = prefersReducedMotion() ? 0 : 180
     const timer = setTimeout(() => {
       dismissTimers.current.delete(id)
       setToasts((list) => list.filter((t) => t.id !== id))
-    }, 200)
+    }, delay)
     dismissTimers.current.set(id, timer)
   }, [])
 
-  const toast = useCallback((message: string, toneOrOptions?: ToastTone | ToastOptions) => {
-    const opts: ToastOptions = typeof toneOrOptions === 'string' ? { tone: toneOrOptions } : (toneOrOptions ?? {})
-    const id = ++nextId.current
-    setToasts((list) => {
-      const leaving = list.filter((t) => t.leaving)
-      const active = list.filter((t) => !t.leaving)
-      return [...leaving, ...active.slice(-2), { id, message, tone: opts.tone ?? 'success', duration: opts.duration, action: opts.action }]
-    })
-  }, [])
+  const dismiss = useCallback(
+    (id: number) => {
+      if (dismissTimers.current.has(id)) return
+      setToasts((list) => list.map((t) => (t.id === id ? { ...t, leaving: true } : t)))
+      scheduleRemove(id)
+    },
+    [scheduleRemove],
+  )
+
+  const toast = useCallback(
+    (message: string, toneOrOptions?: ToastTone | ToastOptions) => {
+      const opts: ToastOptions = typeof toneOrOptions === 'string' ? { tone: toneOrOptions } : (toneOrOptions ?? {})
+      const id = ++nextId.current
+      const evicted: number[] = []
+      setToasts((list) => {
+        const active = list.filter((t) => !t.leaving)
+        const overflow = active.length >= 3 ? active.slice(0, active.length - 2) : []
+        const overflowIds = new Set(overflow.map((t) => t.id))
+        evicted.push(...overflowIds)
+        return [
+          ...list.map((t) => (overflowIds.has(t.id) ? { ...t, leaving: true } : t)),
+          { id, message, tone: opts.tone ?? 'success', duration: opts.duration, action: opts.action },
+        ]
+      })
+      for (const oldId of evicted) scheduleRemove(oldId)
+    },
+    [scheduleRemove],
+  )
 
   return (
     <ConfirmContext.Provider value={confirm}>
       <ToastContext.Provider value={toast}>
         {children}
         <Presence>{pending && <ConfirmDialog options={pending} onSettle={settle} />}</Presence>
-        <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:right-5 sm:items-end">
+        <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center sm:inset-x-auto sm:right-5 sm:items-end">
           {toasts.map((t) => (
-            <Presence key={t.id}>{!t.leaving && <Toast item={t} onDismiss={dismiss} />}</Presence>
+            <div
+              key={t.id}
+              className={`grid transition-[grid-template-rows,margin,opacity] duration-150 motion-reduce:transition-none ${
+                t.leaving ? 'mb-0 grid-rows-[0fr] opacity-0' : 'mb-2 grid-rows-[1fr] opacity-100'
+              }`}
+            >
+              <div className="min-h-0 overflow-hidden">
+                <Presence>{!t.leaving && <Toast item={t} onDismiss={dismiss} />}</Presence>
+              </div>
+            </div>
           ))}
           <UndoDeleteToast />
         </div>
@@ -124,16 +153,16 @@ function ConfirmDialog({ options, onSettle }: { options: ConfirmOptions; onSettl
         tabIndex={-1}
         onKeyDown={onKeyDown}
         onMouseDown={(e) => e.stopPropagation()}
-        className="w-full max-w-sm animate-dialog-in rounded-xl border border-border bg-card p-5 text-card-foreground shadow-xl motion-reduce:animate-none"
+        className="w-full max-w-sm animate-dialog-in rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-xl outline-none motion-reduce:animate-none"
       >
         <div className="flex gap-3">
           {danger && (
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-400">
-              <AlertTriangle className="h-4 w-4" aria-hidden />
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400">
+              <AlertTriangle className="size-4" aria-hidden />
             </span>
           )}
           <div className="min-w-0 space-y-1.5">
-            <h2 id="confirm-title" className="text-sm font-semibold text-foreground">
+            <h2 id="confirm-title" className="font-heading text-base font-semibold text-foreground">
               {title}
             </h2>
             {description && (
@@ -168,7 +197,7 @@ const TOAST_CARD =
 
 function ToastIcon({ tone }: { tone: ToastTone }) {
   const { icon: Icon, className } = TOAST_STYLE[tone]
-  return <Icon className={`h-4 w-4 shrink-0 ${className}`} aria-hidden />
+  return <Icon className={`size-4 shrink-0 ${className}`} aria-hidden />
 }
 
 function ToastActionButton({ label, onClick }: ToastAction) {
@@ -245,7 +274,7 @@ function Toast({ item, onDismiss }: { item: ToastItem; onDismiss: (id: number) =
         aria-label="关闭提示"
         className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <X className="h-3.5 w-3.5" aria-hidden />
+        <X className="size-3.5" aria-hidden />
       </button>
     </div>
   )

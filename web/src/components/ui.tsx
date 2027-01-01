@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useState, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react'
 import { twMerge } from 'tailwind-merge'
 import { TONE_CLASS, type Tone } from '../lib/format'
 import { StatusDot } from './StatusDot'
@@ -7,26 +7,87 @@ import { StatusDot } from './StatusDot'
 /** dot：表示状态（完成 / 出错 / 核对结果）时带一个状态点；普通标签不带 */
 export function Badge({
   tone = 'gray',
+  size = 'sm',
   dot = false,
   live = false,
   children,
   title,
+  className = '',
 }: {
   tone?: Tone
+  size?: 'sm' | 'xs'
   dot?: boolean
   live?: boolean
   children: ReactNode
   title?: string
+  className?: string
 }) {
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${TONE_CLASS[tone]}`}
+      className={twMerge(
+        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full font-medium ring-1 ring-inset',
+        size === 'xs' ? 'px-1.5 py-px text-[11px] leading-4' : 'px-2 py-0.5 text-xs',
+        TONE_CLASS[tone],
+        className,
+      )}
     >
       {dot && <StatusDot tone={tone} live={live} />}
       {children}
     </span>
   )
+}
+
+const INPUT_BASE =
+  'w-full rounded-lg border border-input bg-background text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground aria-[invalid=true]:border-red-400 dark:aria-[invalid=true]:border-red-700'
+
+const INPUT_SIZE = {
+  sm: 'h-8 px-2.5 text-[13px]',
+  md: 'h-9 px-3 text-sm',
+} as const
+
+/** 全站单行输入框统一类名（经 twMerge 自动去冲突） */
+export function inputClass(size: keyof typeof INPUT_SIZE = 'md', className = '') {
+  return twMerge(INPUT_BASE, INPUT_SIZE[size], className)
+}
+
+/** 全站多行文本框统一类名 */
+export function textareaClass(className = '') {
+  return twMerge(INPUT_BASE, 'px-3 py-2 text-sm leading-6', className)
+}
+
+/** 快捷键键帽统一样式 */
+export function Kbd({ children, className = '', ...props }: HTMLAttributes<HTMLElement>) {
+  return (
+    <kbd
+      {...props}
+      className={twMerge(
+        'inline-flex min-w-5 items-center justify-center rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] leading-none text-muted-foreground',
+        className,
+      )}
+    >
+      {children}
+    </kbd>
+  )
+}
+
+const NOTICE_TONE = {
+  amber: 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200',
+  info: 'border-primary/25 bg-brand-soft/60 text-foreground',
+  red: 'border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300',
+} as const
+
+/** 提示 / 警告条统一外壳 */
+export function Notice({
+  tone = 'amber',
+  className = '',
+  children,
+}: {
+  tone?: keyof typeof NOTICE_TONE
+  className?: string
+  children: ReactNode
+}) {
+  return <div className={twMerge('rounded-xl border px-3.5 py-2.5 text-sm leading-relaxed', NOTICE_TONE[tone], className)}>{children}</div>
 }
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
@@ -70,7 +131,7 @@ const BUTTON_SIZE = {
 /** 调用方传入的 className 会覆盖默认的圆角、内边距等（用 tailwind-merge 去掉冲突的类） */
 export function buttonClass(variant: keyof typeof BUTTON_VARIANT = 'secondary', size: keyof typeof BUTTON_SIZE = 'sm', className = '') {
   return twMerge(
-    'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-sm font-medium transition-[color,background-color,border-color,transform] duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 active:scale-[0.98] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50',
+    'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-sm font-medium transition-[color,background-color,border-color,scale] duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 active:scale-[0.98] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50',
     BUTTON_VARIANT[variant],
     BUTTON_SIZE[size],
     className,
@@ -85,7 +146,10 @@ export function Spinner({ className = '' }: { className?: string }) {
   return (
     <span
       aria-hidden
-      className={`motion-essential inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-input border-t-foreground/70 ${className}`}
+      className={twMerge(
+        'motion-essential inline-block size-3.5 animate-spin rounded-full border-2 border-current/25 border-t-current',
+        className,
+      )}
     />
   )
 }
@@ -288,7 +352,7 @@ export function Collapse({
       id={id}
       aria-hidden={!open}
       inert={!open}
-      className={`grid transition-[grid-template-rows,opacity,visibility] duration-200 ease-out motion-reduce:transition-none ${
+      className={`grid transition-[grid-template-rows,opacity,visibility] duration-200 motion-reduce:transition-none ${
         open ? 'visible grid-rows-[1fr] opacity-100' : 'invisible grid-rows-[0fr] opacity-0'
       } ${className}`}
     >

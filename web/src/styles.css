@@ -18,13 +18,10 @@
   /* 白字对比度 4.8:1；旧值只有 4.4，不到 AA */
   --primary: oklch(0.53 0.1 208);
   --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.955 0.006 106);
-  --secondary-foreground: oklch(0.25 0.004 197);
   --muted: oklch(0.955 0.006 106);
   --muted-foreground: oklch(0.48 0.008 100);
   --accent: oklch(0.95 0.007 106);
   --accent-foreground: oklch(0.25 0.004 197);
-  --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.91 0.006 100);
   --input: oklch(0.89 0.006 100);
   --ring: oklch(0.58 0.115 205);
@@ -52,13 +49,10 @@
   --popover-foreground: oklch(0.96 0.003 100);
   --primary: oklch(0.745 0.115 203);
   --primary-foreground: oklch(0.18 0.02 205);
-  --secondary: oklch(0.28 0.008 215);
-  --secondary-foreground: oklch(0.96 0.003 100);
   --muted: oklch(0.275 0.008 215);
   --muted-foreground: oklch(0.74 0.006 100);
   --accent: oklch(0.29 0.009 215);
   --accent-foreground: oklch(0.96 0.003 100);
-  --destructive: oklch(0.6 0.2 25);
   --border: oklch(0.305 0.009 215);
   --input: oklch(0.35 0.01 215);
   --ring: oklch(0.76 0.12 203);
@@ -85,13 +79,10 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -103,8 +94,6 @@
   --color-brand-strong: var(--brand-strong);
   --color-highlight: var(--highlight);
   --color-raised: var(--raised);
-  --color-paper: var(--background);
-  --color-paper-dark: var(--background);
 }
 
 @theme {
@@ -148,8 +137,10 @@
 
   --font-sans:
     'Geist Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-heading: 'Geist Variable', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  --font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --font-heading:
+    'Geist Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono:
+    'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', 'PingFang SC', 'Microsoft YaHei', monospace;
 
   --shadow-card: inset 0 1px 0 var(--edge), 0 1px 2px hsl(var(--shade) / 0.05);
   --shadow-lift: inset 0 1px 0 var(--edge), 0 2px 4px hsl(var(--shade) / 0.05), 0 12px 24px -10px hsl(var(--shade) / 0.18);
@@ -166,6 +157,7 @@
   --default-transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   --animate-menu-in: menu-in 120ms ease-out;
+  --animate-menu-in-up: menu-in-up 120ms ease-out;
   --animate-menu-out: menu-out 90ms ease-in forwards;
   /* 时长与 Workspace.tsx 的 PANEL_MS 一致：面板和对话列一起动 */
   --animate-panel-in: panel-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -173,13 +165,14 @@
   --animate-banner-in: banner-in 200ms ease-out;
   --animate-toast-in: toast-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-dialog-in: dialog-in 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-sheet-in: sheet-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-backdrop-in: backdrop-in 140ms ease-out;
   --animate-drawer-in: drawer-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-tab-in: tab-in 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-message-in: toast-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-fade-in: backdrop-in 160ms ease-out;
-  --animate-step-in: step-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  --animate-thought-in: thought-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-step-in: step-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-thought-in: thought-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
   /* 只补「从哪里来」（backwards），播完不留 transform：否则会困住下拉层的 z-index */
   --animate-rise: rise 520ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
   --animate-pop: pop 320ms cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
@@ -247,15 +240,11 @@
       opacity: 0;
     }
   }
-  /* 从左到右写出来 */
+  /* 思考行柔和上浮淡入：纯合成层 transform + opacity，避免 clip-path 主线程重绘 */
   @keyframes thought-in {
     from {
       opacity: 0;
-      transform: translateY(6px);
-      clip-path: inset(0 100% 0 0);
-    }
-    to {
-      clip-path: inset(0);
+      transform: translateY(4px);
     }
   }
 
@@ -284,11 +273,22 @@
       transform: translateY(4px) scale(0.98);
     }
   }
+  @keyframes sheet-in {
+    from {
+      transform: translateY(100%);
+    }
+  }
 
   @keyframes menu-in {
     from {
       opacity: 0;
       transform: translateY(-4px) scale(0.98);
+    }
+  }
+  @keyframes menu-in-up {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.98);
     }
   }
   @keyframes menu-out {
@@ -341,18 +341,44 @@
     transform: translateX(-100%);
   }
 }
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes banner-out {
+  to {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+}
 [data-presence='closed'] {
   pointer-events: none;
 }
 [data-presence='closed'].animate-backdrop-in,
 [data-presence='closed'] .animate-backdrop-in {
-  animation: fade-out 140ms ease-out forwards;
+  animation: fade-out 110ms ease-in forwards;
 }
 [data-presence='closed'] .animate-dialog-in {
-  animation: dialog-out 140ms ease-out forwards;
+  animation: dialog-out 110ms ease-in forwards;
 }
+[data-presence='closed'].animate-sheet-in,
+[data-presence='closed'] .animate-sheet-in {
+  animation: sheet-out 150ms ease-in forwards;
+}
+[data-presence='closed'].animate-toast-in,
 [data-presence='closed'] .animate-toast-in {
-  animation: toast-out 140ms ease-out forwards;
+  animation: toast-out 120ms ease-in forwards;
+}
+[data-presence='closed'].animate-menu-in,
+[data-presence='closed'] .animate-menu-in,
+[data-presence='closed'].animate-menu-in-up,
+[data-presence='closed'] .animate-menu-in-up {
+  animation: menu-out 90ms ease-in forwards;
+}
+[data-presence='closed'].animate-banner-in,
+[data-presence='closed'] .animate-banner-in {
+  animation: banner-out 130ms ease-in forwards;
 }
 [data-presence='closed'] .animate-drawer-in {
   animation: drawer-out 150ms ease-in forwards;
@@ -650,6 +676,19 @@ pre,
     transform: none;
     background: color-mix(in oklab, var(--primary) 55%, transparent);
   }
+  .rail-flow::after {
+    height: 100%;
+    transform: none;
+    opacity: 0.45;
+    background: var(--primary);
+  }
+  .spotlight::before {
+    display: none;
+  }
+  .spark.motion-essential {
+    animation: shimmer-pulse 2.4s ease-in-out infinite !important;
+    transform: none;
+  }
   .text-shimmer {
     color: var(--muted-foreground);
     opacity: 1;
@@ -734,14 +773,14 @@ pre,
 @utility signal-glow {
   display: none;
 }
-/* 减少动态效果时不做位移，改为原地缓慢明暗；要盖过上面全局的 1ms 规则，所以带 !important */
+/* 减少动态效果时保持静态微亮，不播无限循环的装饰动画 */
 @media (prefers-reduced-motion: reduce) {
   .scan-window {
     display: none;
   }
   .signal-glow {
     display: block;
-    animation: signal-glow 3.2s ease-in-out infinite alternate !important;
+    opacity: 0.45;
   }
 }
 
@@ -756,68 +795,85 @@ pre,
   background-image: linear-gradient(to left, transparent 15%, color-mix(in oklab, var(--card) 45%, transparent));
 }
 
-/* 报告正文（react-markdown 输出）的排版：阅读型字号与行高 */
+/* 报告正文（react-markdown 输出）的排版：阅读型字号、层级与中文可读性 */
 .markdown {
-  @apply space-y-4 text-[15px] leading-7 text-zinc-800 dark:text-zinc-200;
+  @apply min-w-0 space-y-4 text-[15px] leading-7 text-foreground/90 [overflow-wrap:anywhere];
 }
 .markdown h1,
 .markdown h2,
 .markdown h3,
 .markdown h4 {
-  @apply mt-6 font-semibold tracking-tight text-zinc-900 dark:text-zinc-50;
+  @apply mt-6 font-heading font-semibold leading-snug text-foreground text-balance;
 }
 .markdown h1 {
-  @apply text-xl;
+  @apply text-xl tracking-tight;
 }
 .markdown h2 {
-  @apply text-lg;
+  @apply text-lg tracking-tight;
 }
-.markdown h3,
+.markdown h3 {
+  @apply text-[15px];
+}
 .markdown h4 {
-  @apply text-base;
+  @apply text-sm text-foreground/90;
 }
 .markdown > :first-child {
   @apply mt-0;
 }
+.markdown :is(h1, h2, h3, h4) + :not(h1, h2, h3, h4) {
+  @apply mt-2;
+}
 .markdown strong {
-  @apply font-semibold text-zinc-900 dark:text-zinc-50;
+  @apply font-semibold text-foreground;
 }
 .markdown ul {
-  @apply list-disc space-y-1.5 pl-5 marker:text-zinc-400;
+  @apply list-disc space-y-1.5 pl-5 marker:text-muted-foreground/70;
 }
 .markdown ol {
-  @apply list-decimal space-y-1.5 pl-5 marker:text-zinc-400;
+  @apply list-decimal space-y-1.5 pl-5 marker:text-muted-foreground/70;
 }
-/* 面板拖得很窄时，没有空格的长路径 / URL 也要能折行，不能把面板撑破 */
-.markdown {
-  @apply min-w-0 [overflow-wrap:anywhere];
+.markdown li > ul,
+.markdown li > ol {
+  @apply mt-1.5;
+}
+.markdown li > p + p {
+  @apply mt-2;
+}
+.markdown ul:has(> li > input[type='checkbox']) {
+  @apply list-none pl-0;
+}
+.markdown li > input[type='checkbox'] {
+  @apply mr-2 align-middle accent-primary;
 }
 .markdown a {
-  @apply text-brand-700 underline decoration-brand-300 underline-offset-2 hover:decoration-brand-600 dark:text-brand-300 dark:decoration-brand-700;
+  @apply text-brand-strong underline decoration-brand-300 underline-offset-2 hover:decoration-brand-600 dark:decoration-brand-700;
 }
 .markdown blockquote {
-  @apply border-l-2 border-brand-300 pl-4 text-zinc-600 dark:border-brand-800 dark:text-zinc-400;
+  @apply space-y-2 border-l-2 border-brand-300 pl-4 text-muted-foreground dark:border-brand-800;
 }
 .markdown :not(pre) > code {
-  @apply [overflow-wrap:anywhere] [box-decoration-break:clone] rounded-md bg-zinc-100 px-1.5 py-0.5 text-[0.85em] text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200;
+  @apply [overflow-wrap:anywhere] [box-decoration-break:clone] rounded-md bg-muted px-1.5 py-0.5 text-[0.85em] text-foreground;
 }
 .markdown pre {
-  @apply overflow-auto rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-xs leading-relaxed dark:border-zinc-800 dark:bg-zinc-900;
+  @apply overflow-auto rounded-xl border border-border bg-muted/50 p-4 text-xs leading-relaxed text-foreground/90;
 }
 .markdown table {
-  @apply block overflow-x-auto text-sm;
+  @apply w-full border-collapse text-sm;
 }
 .markdown th {
-  @apply bg-zinc-50 font-medium dark:bg-zinc-900;
+  @apply whitespace-nowrap bg-muted/60 font-medium text-foreground [overflow-wrap:normal];
+}
+.markdown td {
+  @apply align-top tabular-nums [overflow-wrap:break-word];
 }
 .markdown th,
 .markdown td {
-  @apply border border-zinc-200 px-3 py-1.5 text-left dark:border-zinc-800;
+  @apply border border-border px-3 py-1.5 text-left;
 }
 /* 回答的第一段通常就是结论：加粗并加强调色左边线，让它比问题标题更先被看到 */
 .answer-lead > .markdown > p:first-child {
-  @apply border-l-2 border-brand-500 pl-3 text-base font-medium text-zinc-900 dark:border-brand-400 dark:text-zinc-50;
+  @apply border-l-2 border-primary pl-3 text-base font-medium text-foreground;
 }
 .markdown hr {
-  @apply my-6 border-zinc-200 dark:border-zinc-800;
+  @apply my-6 border-border;
 }

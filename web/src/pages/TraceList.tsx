@@ -5,9 +5,9 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../components/Menu'
 import { CountUp } from '../components/CountUp'
 import { LatencyStrip } from '../components/LatencyStrip'
-import { TopBar, TopBarTitle } from '../components/TopBar'
+import { PageScaffold } from '../components/TopBar'
 import { STATUS_BAR, TraceStatusBadge } from '../components/TraceStatusBadge'
-import { buttonClass, Card, Empty, ErrorBox, StatsSkeleton } from '../components/ui'
+import { buttonClass, Card, Empty, ErrorBox, Notice, StatsSkeleton } from '../components/ui'
 import { api } from '../lib/api'
 import {
   formatDayTime,
@@ -182,10 +182,10 @@ function ToolRanking({ items }: { items: TraceItem[] }) {
           {ranking.map(([name, count]) => {
             const mcp = parseMcpToolName(name)
             return (
-              <li key={name} className="flex items-center gap-2.5 text-xs">
-                <span className="flex w-44 shrink-0 items-center gap-1.5" title={name}>
+              <li key={name} className="flex items-center gap-2 text-xs">
+                <span className="flex w-32 shrink-0 items-center gap-1.5 sm:w-36 2xl:w-32" title={name}>
                   {mcp && (
-                    <span className="shrink-0 rounded bg-sky-100 px-1 py-0.5 text-[10px] font-semibold leading-none text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+                    <span className="shrink-0 rounded bg-brand-soft px-1 py-0.5 text-[11px] font-semibold leading-none text-brand-strong">
                       MCP
                     </span>
                   )}
@@ -200,13 +200,13 @@ function ToolRanking({ items }: { items: TraceItem[] }) {
                     )}
                   </span>
                 </span>
-                <span className="h-1.5 min-w-0 flex-1 rounded-full bg-muted" aria-hidden>
+                <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden>
                   <span
-                    className={`soft-x block h-full origin-left animate-grow-x rounded-full ${mcp ? 'bg-sky-500' : 'bg-amber-500'}`}
-                    style={{ width: `${(count / max) * 100}%` }}
+                    className={`soft-x block h-full origin-left rounded-full transition-transform duration-300 ${mcp ? 'bg-sky-500' : 'bg-amber-500'}`}
+                    style={{ transform: `scaleX(${count / max})` }}
                   />
                 </span>
-                <span className="num w-6 shrink-0 text-right text-muted-foreground">{count}</span>
+                <span className="num min-w-8 shrink-0 text-right text-muted-foreground">{count}</span>
               </li>
             )
           })}
@@ -250,20 +250,28 @@ function ModelBreakdown({ items }: { items: TraceItem[] }) {
                   {model || '未知模型'}
                 </span>
                 <span
-                  className="num shrink-0 text-xs text-muted-foreground"
+                  className="shrink-0 text-xs tabular-nums text-muted-foreground"
                   title={
                     row.measured
                       ? `平均 ${formatTokens(row.tokens / row.measured)} tokens${row.priced ? ` · 平均 ${formatUsd(row.cost / row.priced)}/轮` : ''}`
                       : '耗时与用量未记录'
                   }
                 >
-                  {row.turns} 次{row.measured ? ` · 平均 ${formatDuration(row.seconds / row.measured)}` : ''}
+                  <span className="num">{row.turns}</span> 次
+                  {row.measured ? (
+                    <>
+                      {' '}
+                      · 平均 <span className="num">{formatDuration(row.seconds / row.measured)}</span>
+                    </>
+                  ) : (
+                    ''
+                  )}
                 </span>
               </div>
-              <div className="mt-1.5 h-1.5 rounded-full bg-muted" aria-hidden>
+              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
                 <div
-                  className="soft-x h-full origin-left animate-grow-x rounded-full bg-primary"
-                  style={{ width: `${(row.turns / max) * 100}%` }}
+                  className="soft-x h-full origin-left rounded-full bg-primary transition-transform duration-300"
+                  style={{ transform: `scaleX(${row.turns / max})` }}
                 />
               </div>
             </li>
@@ -280,6 +288,12 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
   const navigate = useNavigate()
   const scroller = useRef<HTMLDivElement>(null)
   const [fade, setFade] = useState({ left: false, right: false })
+  const [animateMount, setAnimateMount] = useState(true)
+
+  useEffect(() => {
+    const timer = setTimeout(() => setAnimateMount(false), 600)
+    return () => clearTimeout(timer)
+  }, [])
 
   useEffect(() => {
     const el = scroller.current
@@ -341,9 +355,9 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
                     if (window.getSelection()?.toString()) return
                     void navigate(to)
                   }}
-                  // 只有首屏看得到的几行依次淡入，长列表不排队
-                  style={i < 12 ? { animationDelay: `${i * 25}ms` } : undefined}
-                  className={`group cursor-pointer transition-colors duration-150 hover:bg-accent/60 ${i < 12 ? 'animate-fade-in [animation-fill-mode:backwards]' : ''}`}
+                  // 只有首次加载首屏看得到的几行依次淡入，排序/筛选时不闪白重播
+                  style={animateMount && i < 12 ? { animationDelay: `${i * 25}ms` } : undefined}
+                  className={`group cursor-pointer transition-colors duration-150 hover:bg-accent/60 ${animateMount && i < 12 ? 'animate-fade-in [animation-fill-mode:backwards]' : ''}`}
                 >
                   <td className="relative py-2.5 pl-4 pr-3 align-middle">
                     <span
@@ -368,11 +382,11 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
                   </td>
                   <td className="px-3 py-2.5 align-middle">
                     <div className="flex items-center gap-2.5">
-                      <span className="h-1.5 w-12 shrink-0 rounded-full bg-muted" aria-hidden>
+                      <span className="h-1.5 w-12 shrink-0 overflow-hidden rounded-full bg-muted" aria-hidden>
                         {item.elapsed_seconds != null && (
                           <span
-                            className={`soft-x block h-full origin-left rounded-full ${i < 12 ? 'animate-grow-x' : ''} ${bar}`}
-                            style={{ width: `${Math.max(4, (item.elapsed_seconds / maxSeconds) * 100)}%` }}
+                            className={`soft-x block h-full origin-left rounded-full transition-transform duration-300 ${animateMount && i < 12 ? 'animate-grow-x' : ''} ${bar}`}
+                            style={{ transform: `scaleX(${Math.max(0.04, Math.min(1, item.elapsed_seconds / maxSeconds))})` }}
                           />
                         )}
                       </span>
@@ -511,218 +525,213 @@ export function TraceList({ session }: { session?: string }) {
   ]
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <TopBar
-        actions={
-          session && (
-            <Link to="/trace" className={buttonClass('secondary', 'xs', 'max-w-56')}>
-              <span className="truncate">
-                仅看会话 <span className="font-mono">{session}</span>
-              </span>
-              <X className="size-3 shrink-0" aria-label="清除会话筛选" />
-            </Link>
-          )
-        }
-      >
-        <TopBarTitle>执行记录</TopBarTitle>
-      </TopBar>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
-          <p className="max-w-2xl text-sm leading-6 text-muted-foreground">每次分析中模型和工具的调用明细。用来排查慢、贵或失败的执行。</p>
+    <PageScaffold
+      title="执行记录"
+      width="xl"
+      description="每次分析中模型和工具的调用明细。用来排查慢、贵或失败的执行。"
+      actions={
+        session && (
+          <Link to="/trace" className={buttonClass('secondary', 'xs', 'max-w-56')}>
+            <span className="truncate">
+              仅看会话 <span className="font-mono">{session}</span>
+            </span>
+            <X className="size-3 shrink-0" aria-label="清除会话筛选" />
+          </Link>
+        )
+      }
+    >
+      {trace.isLoading && <StatsSkeleton label="加载执行记录" />}
+      {trace.error && <ErrorBox error={trace.error} />}
 
-          {trace.isLoading && <StatsSkeleton label="加载执行记录" />}
-          {trace.error && <ErrorBox error={trace.error} />}
-
-          {trace.data && all.length === 0 && <TraceEmpty session={session} />}
-          {trace.data && all.length > 0 && (
-            <>
-              {capped && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
-                  <span>仅统计最近 {all.length} 轮，更早的对话没有计入下面的数字。</span>
-                  {limit < LIMIT_MAX && (
-                    <button
-                      type="button"
-                      onClick={() => setLimit((n) => Math.min(n + PAGE, LIMIT_MAX))}
-                      disabled={trace.isFetching}
-                      className={buttonClass('secondary', 'xs')}
-                    >
-                      {trace.isFetching ? '加载中…' : `再加载 ${PAGE} 轮`}
-                    </button>
-                  )}
-                </div>
+      {trace.data && all.length === 0 && <TraceEmpty session={session} />}
+      {trace.data && all.length > 0 && (
+        <>
+          {capped && (
+            <Notice tone="amber" className="flex flex-wrap items-center justify-between gap-2">
+              <span>仅统计最近 {all.length} 轮，更早的对话没有计入下面的数字。</span>
+              {limit < LIMIT_MAX && (
+                <button
+                  type="button"
+                  onClick={() => setLimit((n) => Math.min(n + PAGE, LIMIT_MAX))}
+                  disabled={trace.isFetching}
+                  className={buttonClass('secondary', 'xs')}
+                >
+                  {trace.isFetching ? '加载中…' : `再加载 ${PAGE} 轮`}
+                </button>
               )}
-              <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border shadow-card lg:grid-cols-4">
-                <Stat
-                  icon={Hash}
-                  empty={!items.length}
-                  label={capped ? '最近执行次数' : '执行次数'}
-                  value={items.length}
-                  format={(n) => String(Math.round(n))}
-                  hint={`今天 ${totals.today} 次${totals.errors ? ` · ${totals.errors} 次未正常完成` : ''}`}
-                />
-                <Stat
-                  icon={Clock}
-                  empty={!totals.measured}
-                  label="平均耗时"
-                  value={totals.seconds / Math.max(1, totals.measured)}
-                  format={formatDuration}
-                  hint={`P95 ${formatDuration(totals.p95)}${unmeasuredHint}`}
-                />
-                <Stat
-                  icon={Coins}
-                  empty={!totals.measured}
-                  label="Token 消耗"
-                  value={totals.tokens}
-                  format={(n) => formatTokens(Math.round(n))}
-                  hint={`${
-                    totals.priced
-                      ? `费用约 ${formatUsd(totals.cost)}${totals.priced < totals.measured ? '+' : ''}`
-                      : `平均每次 ${totals.measured ? formatTokens(totals.tokens / totals.measured) : '—'}`
-                  }${unmeasuredHint}`}
-                />
-                <Stat
-                  icon={Wrench}
-                  label="工具调用"
-                  empty={!items.length}
-                  value={totals.tools}
-                  format={(n) => String(Math.round(n))}
-                  danger={totals.failed > 0}
-                  hint={
-                    totals.failed
-                      ? `${totals.failed} 次失败 · ${((totals.failed / Math.max(1, totals.tools)) * 100).toFixed(1)}%`
-                      : '无失败'
-                  }
-                />
-              </div>
-
-              <LatencyStrip items={items} />
-
-              <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_18rem]">
-                <div className="min-w-0 space-y-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div
-                      role="group"
-                      aria-label="按状态筛选"
-                      className="relative inline-flex max-w-full items-center overflow-x-auto rounded-lg bg-muted p-0.5"
-                    >
-                      <SegmentThumb active={status || 'all'} />
-                      {tabs.map((tab) => {
-                        const active = status === tab.value
-                        return (
-                          <button
-                            key={tab.value || 'all'}
-                            data-segment={tab.value || 'all'}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => {
-                              setStatus(tab.value)
-                              setVisibleCount(VISIBLE_STEP)
-                            }}
-                            className={`relative inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                              active ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
-                            }`}
-                          >
-                            {tab.label}
-                            <span className={`num text-xs ${tab.value === 'error' && tab.count ? 'text-red-600 dark:text-red-400' : ''}`}>
-                              {tab.count}
-                            </span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                    <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:flex-1 sm:justify-end">
-                      <label className="relative min-w-40 flex-1 basis-full sm:max-w-80 sm:basis-auto">
-                        <span className="sr-only">搜索问题或会话</span>
-                        <Search
-                          className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                          aria-hidden
-                        />
-                        <input
-                          value={text}
-                          onChange={(e) => setText(e.target.value)}
-                          placeholder="搜索问题或会话"
-                          className="h-8 w-full rounded-lg border border-input bg-background pl-8 pr-8 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
-                        />
-                        {text && (
-                          <button
-                            type="button"
-                            onClick={() => setText('')}
-                            aria-label="清除搜索"
-                            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
-                          >
-                            <X className="size-3.5" aria-hidden />
-                          </button>
-                        )}
-                      </label>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger className={TRIGGER} aria-label="按模型筛选">
-                          <span className="text-muted-foreground">模型</span>
-                          <span className={`max-w-36 truncate ${model ? 'font-mono text-xs' : ''}`}>{model || '全部'}</span>
-                          <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-56">
-                          <DropdownMenuItem onSelect={() => setModel('')}>
-                            <Check className={model ? 'opacity-0' : ''} aria-hidden />
-                            全部模型
-                          </DropdownMenuItem>
-                          {models.length > 0 && <DropdownMenuSeparator />}
-                          {models.map((m) => (
-                            <DropdownMenuItem key={m} onSelect={() => setModel(m)}>
-                              <Check className={model === m ? '' : 'opacity-0'} aria-hidden />
-                              <span className="truncate font-mono text-xs">{m}</span>
-                            </DropdownMenuItem>
-                          ))}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger className={TRIGGER} aria-label="排序方式">
-                          <ArrowDownUp className="size-3.5 text-muted-foreground" aria-hidden />
-                          {SORT_LABELS[sort]}
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-40">
-                          {(Object.keys(SORT_LABELS) as Sort[]).map((s) => (
-                            <DropdownMenuItem key={s} onSelect={() => setSort(s)}>
-                              <Check className={sort === s ? '' : 'opacity-0'} aria-hidden />
-                              {SORT_LABELS[s]}
-                            </DropdownMenuItem>
-                          ))}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  </div>
-                  {items.length === 0 ? (
-                    <Card>
-                      <Empty>{all.length ? '没有符合筛选条件的对话' : '还没有对话记录，先去新建一次分析吧'}</Empty>
-                    </Card>
-                  ) : (
-                    <>
-                      <TraceTable items={visibleItems} maxSeconds={maxSeconds} />
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                        <span>
-                          显示 {visibleItems.length} / {items.length} 条（共加载 {all.length} 条）
-                        </span>
-                        {visibleItems.length < items.length && (
-                          <button
-                            type="button"
-                            onClick={() => setVisibleCount((n) => n + VISIBLE_STEP)}
-                            className={buttonClass('secondary', 'xs')}
-                          >
-                            再显示 {Math.min(VISIBLE_STEP, items.length - visibleItems.length)} 条
-                          </button>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
-                <aside className="grid content-start gap-4 sm:grid-cols-2 2xl:grid-cols-1">
-                  <ModelBreakdown items={items} />
-                  <ToolRanking items={items} />
-                </aside>
-              </div>
-            </>
+            </Notice>
           )}
-        </div>
-      </div>
-    </div>
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border shadow-card lg:grid-cols-4">
+            <Stat
+              icon={Hash}
+              empty={!items.length}
+              label={capped ? '最近执行次数' : '执行次数'}
+              value={items.length}
+              format={(n) => String(Math.round(n))}
+              hint={`今天 ${totals.today} 次${totals.errors ? ` · ${totals.errors} 次未正常完成` : ''}`}
+            />
+            <Stat
+              icon={Clock}
+              empty={!totals.measured}
+              label="平均耗时"
+              value={totals.seconds / Math.max(1, totals.measured)}
+              format={formatDuration}
+              hint={`P95 ${formatDuration(totals.p95)}${unmeasuredHint}`}
+            />
+            <Stat
+              icon={Coins}
+              empty={!totals.measured}
+              label="Token 消耗"
+              value={totals.tokens}
+              format={(n) => formatTokens(Math.round(n))}
+              hint={`${
+                totals.priced
+                  ? `费用约 ${formatUsd(totals.cost)}${totals.priced < totals.measured ? '+' : ''}`
+                  : `平均每次 ${totals.measured ? formatTokens(totals.tokens / totals.measured) : '—'}`
+              }${unmeasuredHint}`}
+            />
+            <Stat
+              icon={Wrench}
+              label="工具调用"
+              empty={!items.length}
+              value={totals.tools}
+              format={(n) => String(Math.round(n))}
+              danger={totals.failed > 0}
+              hint={
+                totals.failed ? `${totals.failed} 次失败 · ${((totals.failed / Math.max(1, totals.tools)) * 100).toFixed(1)}%` : '无失败'
+              }
+            />
+          </div>
+
+          <LatencyStrip items={items} />
+
+          <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_18rem]">
+            <div className="min-w-0 space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  role="group"
+                  aria-label="按状态筛选"
+                  className="relative inline-flex max-w-full items-center overflow-x-auto rounded-lg bg-muted p-0.5"
+                >
+                  <SegmentThumb active={status || 'all'} />
+                  {tabs.map((tab) => {
+                    const active = status === tab.value
+                    return (
+                      <button
+                        key={tab.value || 'all'}
+                        data-segment={tab.value || 'all'}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setStatus(tab.value)
+                          setVisibleCount(VISIBLE_STEP)
+                        }}
+                        className={`relative inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          active ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {tab.label}
+                        <span className={`num text-xs ${tab.value === 'error' && tab.count ? 'text-red-600 dark:text-red-400' : ''}`}>
+                          {tab.count}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+                <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:flex-1 sm:justify-end">
+                  <label className="relative min-w-40 flex-1 basis-full sm:max-w-80 sm:basis-auto">
+                    <span className="sr-only">搜索问题或会话</span>
+                    <Search
+                      className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                      aria-hidden
+                    />
+                    <input
+                      value={text}
+                      onChange={(e) => setText(e.target.value)}
+                      placeholder="搜索问题或会话"
+                      className="h-8 w-full rounded-lg border border-input bg-background pl-8 pr-8 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+                    />
+                    {text && (
+                      <button
+                        type="button"
+                        onClick={() => setText('')}
+                        aria-label="清除搜索"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                      >
+                        <X className="size-3.5" aria-hidden />
+                      </button>
+                    )}
+                  </label>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger className={`group ${TRIGGER}`} aria-label="按模型筛选">
+                      <span className="text-muted-foreground">模型</span>
+                      <span className={`max-w-36 truncate ${model ? 'font-mono text-xs' : ''}`}>{model || '全部'}</span>
+                      <ChevronDown
+                        className="size-3.5 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180"
+                        aria-hidden
+                      />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-56">
+                      <DropdownMenuItem onSelect={() => setModel('')}>
+                        <Check className={model ? 'opacity-0' : ''} aria-hidden />
+                        全部模型
+                      </DropdownMenuItem>
+                      {models.length > 0 && <DropdownMenuSeparator />}
+                      {models.map((m) => (
+                        <DropdownMenuItem key={m} onSelect={() => setModel(m)}>
+                          <Check className={model === m ? '' : 'opacity-0'} aria-hidden />
+                          <span className="truncate font-mono text-xs">{m}</span>
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger className={TRIGGER} aria-label="排序方式">
+                      <ArrowDownUp className="size-3.5 text-muted-foreground" aria-hidden />
+                      {SORT_LABELS[sort]}
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-40">
+                      {(Object.keys(SORT_LABELS) as Sort[]).map((s) => (
+                        <DropdownMenuItem key={s} onSelect={() => setSort(s)}>
+                          <Check className={sort === s ? '' : 'opacity-0'} aria-hidden />
+                          {SORT_LABELS[s]}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              </div>
+              {items.length === 0 ? (
+                <Card>
+                  <Empty>{all.length ? '没有符合筛选条件的对话' : '还没有对话记录，先去新建一次分析吧'}</Empty>
+                </Card>
+              ) : (
+                <>
+                  <TraceTable items={visibleItems} maxSeconds={maxSeconds} />
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums text-muted-foreground">
+                    <span>
+                      显示 {visibleItems.length} / {items.length} 条（共加载 {all.length} 条）
+                    </span>
+                    {visibleItems.length < items.length && (
+                      <button
+                        type="button"
+                        onClick={() => setVisibleCount((n) => n + VISIBLE_STEP)}
+                        className={buttonClass('secondary', 'xs')}
+                      >
+                        再显示 {Math.min(VISIBLE_STEP, items.length - visibleItems.length)} 条
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+            <aside className="grid content-start gap-4 sm:grid-cols-2 2xl:grid-cols-1">
+              <ModelBreakdown items={items} />
+              <ToolRanking items={items} />
+            </aside>
+          </div>
+        </>
+      )}
+    </PageScaffold>
   )
 }

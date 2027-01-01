@@ -31,16 +31,19 @@ export function SegmentThumb({ active, className = 'rounded-md' }: { active: str
     place(true)
 
     if (typeof ResizeObserver === 'undefined') return
-    let first = true
+    let lastTrackW = track.offsetWidth
+    let lastTrackH = track.offsetHeight
     const observer = new ResizeObserver(() => {
-      // observe() 后会立刻回调一次，不能让它打断刚开始的滑动
-      if (first) first = false
-      else place(false)
+      // 仅当轨道自身尺寸变化（如窗口缩放 / 折叠栏位）时才无过渡重新对齐；
+      // 切换选项引起的字重或计数微调不打断正在进行的滑块滑动
+      const w = track.offsetWidth
+      const h = track.offsetHeight
+      if (w === lastTrackW && h === lastTrackH) return
+      lastTrackW = w
+      lastTrackH = h
+      place(false)
     })
     observer.observe(track)
-    // 选中项里的计数变长时轨道宽度可能不变，要单独盯着它
-    const current = [...track.querySelectorAll<HTMLElement>('[data-segment]')].find((el) => el.dataset.segment === active)
-    if (current) observer.observe(current)
     return () => observer.disconnect()
   }, [active])
 
@@ -49,7 +52,7 @@ export function SegmentThumb({ active, className = 'rounded-md' }: { active: str
       ref={ref}
       aria-hidden
       className={twMerge(
-        'pointer-events-none absolute left-0 top-0 bg-raised opacity-0 shadow-[inset_0_1px_0_var(--edge),0_1px_2px_rgb(0_0_0/0.12)] transition-[transform,width,opacity] duration-200',
+        'pointer-events-none absolute left-0 top-0 bg-raised opacity-0 shadow-[inset_0_1px_0_var(--edge),0_1px_2px_rgb(0_0_0/0.12)] transition-[transform,width,height,opacity] duration-200',
         className,
       )}
     />

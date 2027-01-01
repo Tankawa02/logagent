@@ -9,7 +9,7 @@ import { SegmentThumb } from '../components/SegmentThumb'
 import { Select } from '../components/Select'
 import { SkillSetup } from '../components/SkillSetup'
 import { TopBar, TopBarTitle } from '../components/TopBar'
-import { Badge, Button, Card, CardHeader, Empty, EmptyState, ErrorBox, ListSkeleton, Spinner } from '../components/ui'
+import { Badge, Button, Card, CardHeader, Empty, EmptyState, ErrorBox, inputClass, ListSkeleton, Notice, Spinner } from '../components/ui'
 import { api } from '../lib/api'
 import { invalidateSkills } from '../lib/query-keys'
 import { MOD } from '../lib/shortcuts'
@@ -17,8 +17,7 @@ import type { SkillSource, SkillSummary } from '../lib/types'
 
 type Selection = { kind: 'skill'; source: string; name: string } | { kind: 'new' } | { kind: 'import' } | null
 
-const FIELD =
-  'w-full rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-zinc-800 dark:bg-zinc-950'
+const FIELD = inputClass('md')
 const NAME_RULE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const FRONTMATTER = /^---\s*\n[\s\S]*?\n---\s*(?:\n|$)/
 
@@ -307,8 +306,8 @@ function SkillEditor({
   return (
     <div onKeyDown={onEditorKeyDown}>
       <Card className="flex min-h-0 flex-col">
-        <div className="flex flex-wrap items-center gap-2 border-b border-zinc-100 px-4 py-2.5 dark:border-zinc-800">
-          <h2 className="font-mono text-sm font-semibold text-zinc-800 dark:text-zinc-100">{data.name}</h2>
+        <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
+          <h2 className="min-w-0 truncate font-mono text-sm font-semibold text-foreground">{data.name}</h2>
           <Badge>{data.source_label}</Badge>
           {dirty && <Badge tone="amber">未保存</Badge>}
           <div className="ml-auto flex items-center gap-2">
@@ -371,27 +370,27 @@ function SkillEditor({
         </div>
 
         {(data.readonly || save.error || remove.error || data.problems.length > 0) && (
-          <div className="space-y-2 border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">
+          <div className="space-y-2 border-b border-border px-4 py-3">
             {data.readonly && (
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Link2 className="h-4 w-4 shrink-0" aria-hidden />
+                <Link2 className="size-4 shrink-0" aria-hidden />
                 这是符号链接的技能，只能查看；如需修改，请到链接目标处在本地编辑。
               </p>
             )}
             {save.error && <ErrorBox error={save.error} />}
             {remove.error && <ErrorBox error={`删除失败：${errorText(remove.error)}`} />}
             {data.problems.length > 0 && !save.error && (
-              <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <Notice tone="amber" className="flex gap-2">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
                 <div>
                   <p className="font-medium">这本手册目前不会被加载</p>
-                  <ul className="mt-0.5 list-disc pl-4 text-xs">
+                  <ul className="mt-0.5 list-disc pl-4 text-xs leading-5">
                     {data.problems.map((p) => (
                       <li key={p}>{p}</li>
                     ))}
                   </ul>
                 </div>
-              </div>
+              </Notice>
             )}
           </div>
         )}
@@ -399,14 +398,19 @@ function SkillEditor({
         {data.files.length > 1 && <SkillSetup source={source} name={name} readonly={data.readonly} />}
 
         {tab === 'edit' ? (
-          <div id={`${tabBaseId}-panel-edit`} role="tabpanel" aria-labelledby={`${tabBaseId}-tab-edit`} className="flex flex-1 flex-col">
+          <div
+            id={`${tabBaseId}-panel-edit`}
+            role="tabpanel"
+            aria-labelledby={`${tabBaseId}-tab-edit`}
+            className="flex flex-1 animate-tab-in flex-col motion-reduce:animate-none"
+          >
             <textarea
               value={content}
               onChange={(e) => setDraft(e.target.value)}
               spellCheck={false}
               readOnly={data.readonly}
               aria-label={`${data.name} 的 SKILL.md`}
-              className="min-h-[28rem] flex-1 resize-y bg-transparent px-4 py-3 font-mono text-[13px] leading-relaxed text-zinc-800 outline-none dark:text-zinc-200"
+              className="min-h-[28rem] flex-1 resize-y bg-transparent px-4 py-3 font-mono text-[13px] leading-relaxed text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40"
             />
           </div>
         ) : (
@@ -414,15 +418,21 @@ function SkillEditor({
             id={`${tabBaseId}-panel-preview`}
             role="tabpanel"
             aria-labelledby={`${tabBaseId}-tab-preview`}
-            className="min-h-[28rem] flex-1 overflow-auto px-5 py-4"
+            className="min-h-[28rem] flex-1 animate-tab-in overflow-auto px-5 py-4 motion-reduce:animate-none"
           >
-            {body.trim() ? <Markdown text={body} /> : <Empty>正文为空</Empty>}
+            {body.trim() ? (
+              <div className="mx-auto max-w-3xl">
+                <Markdown text={body} />
+              </div>
+            ) : (
+              <Empty>正文为空</Empty>
+            )}
           </div>
         )}
 
-        <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-zinc-100 px-4 py-2 text-xs text-zinc-400 dark:border-zinc-800">
+        <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4 py-2 text-xs tabular-nums text-muted-foreground">
           <span className="flex min-w-0 items-center gap-1">
-            <FolderOpen className="h-3 w-3 shrink-0" aria-hidden />
+            <FolderOpen className="size-3 shrink-0" aria-hidden />
             <span className="truncate font-mono" title={data.path}>
               {data.path}
             </span>
@@ -504,14 +514,14 @@ export function SkillsPage() {
       >
         <TopBarTitle>技能</TopBarTitle>
       </TopBar>
-      <div className="border-b border-border px-4 py-2.5 sm:px-5">
+      <div className="border-b border-border px-4 py-2.5 sm:px-6">
         <p className="max-w-3xl text-pretty text-sm leading-6 text-muted-foreground">
           团队写好的排查手册。agent 只看名称和描述，问题相符时才读取全文，装多少本都不会撑大上下文。
         </p>
       </div>
 
       {skills.isLoading && (
-        <div className="grid items-start gap-5 p-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
+        <div className="grid items-start gap-5 p-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
           <ListSkeleton rows={4} label="加载技能" />
           <ListSkeleton rows={6} label="加载技能" className="hidden lg:block" />
         </div>

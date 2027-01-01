@@ -150,17 +150,23 @@ export function Workspace({
   const row = useRef<HTMLDivElement>(null)
   const [panelWidth, startResize, onResizeKey, resetWidth] = usePanelWidth(row, aside)
   const [expanded, setExpanded] = useState(false)
-  useEffect(() => {
-    if (!panel && expanded) setExpanded(false)
-  }, [panel, expanded])
   // 关闭时面板多留一会儿滑出去；这期间它脱离布局，对话区已经是最终宽度
   const shownPanel = useLinger(panel, PANEL_MS)
   const closing = !panel && !!shownPanel
-  // 带着 ?panel= 直接打开页面时面板本来就在，不播入场
+  // 等退场完全结束再复位 expanded，避免全屏面板滑出中途缩回 52%
+  useEffect(() => {
+    if (!shownPanel && expanded) setExpanded(false)
+  }, [shownPanel, expanded])
+  // 带着 ?panel= 直接打开页面时面板本来就在，不播入场；只在已经打开的面板内切标签时播 tab-in
   const slidesIn = useRef(false)
+  const prevShownPanel = useRef<Panel | undefined>(shownPanel)
+  const switchingTabs = prevShownPanel.current !== undefined && shownPanel !== undefined && prevShownPanel.current !== shownPanel
   useEffect(() => {
     if (!panel) slidesIn.current = true
   }, [panel])
+  useEffect(() => {
+    prevShownPanel.current = shownPanel
+  }, [shownPanel])
   const main = useRef<HTMLDivElement>(null)
   useGlide(main, row, aside, !!panel, !overlayPanel && !expanded, canChat ? CHAT_COLUMN : REPORT_COLUMN)
 
@@ -305,7 +311,7 @@ export function Workspace({
                   ? { width: `clamp(${PANEL_MIN}px, ${panelWidth}px, calc(100% - ${CHAT_MIN}px))` }
                   : undefined
               }
-              className={`fixed inset-0 z-30 flex flex-col bg-background lg:shrink-0 lg:border-l lg:border-border ${
+              className={`fixed inset-0 z-30 flex flex-col bg-background outline-none lg:shrink-0 lg:border-l lg:border-border ${
                 closing
                   ? 'animate-panel-out lg:absolute lg:left-auto lg:z-10'
                   : `${slidesIn.current ? 'animate-panel-in' : ''} lg:relative lg:inset-auto lg:z-auto`
@@ -362,8 +368,12 @@ export function Workspace({
                   </button>
                 </div>
               </div>
-              <div key={shownPanel} className="min-h-0 flex-1 animate-tab-in motion-reduce:animate-none">
-                {shownPanel === 'report' && <div className="h-full overflow-auto">{report}</div>}
+              <div key={shownPanel} className={`min-h-0 flex-1 ${switchingTabs ? 'animate-tab-in motion-reduce:animate-none' : ''}`}>
+                {shownPanel === 'report' && (
+                  <div className="h-full overflow-auto">
+                    <div className={expanded ? 'mx-auto max-w-4xl' : undefined}>{report}</div>
+                  </div>
+                )}
                 {shownPanel === 'source' && (
                   <div className="flex h-full flex-col gap-2 p-3">
                     {(panels.includes('report') || evidence.length > 0) && (
@@ -426,7 +436,7 @@ export function Workspace({
 }
 
 const NAV_BUTTON =
-  'flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground disabled:pointer-events-none disabled:opacity-40'
+  'flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-card hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50'
 
 /** 原文面板顶部：回到报告，或在本轮证据之间逐条翻看（[ / ] 快捷键） */
 function EvidenceNav({
@@ -461,7 +471,7 @@ function EvidenceNav({
 
   const [issue, item] = active?.split('-') ?? []
   return (
-    <nav aria-label="证据导航" className="flex items-center gap-1 rounded-lg bg-muted p-1">
+    <nav aria-label="证据导航" className="flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1">
       {onBack && (
         <button type="button" onClick={onBack} className={NAV_BUTTON}>
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
@@ -817,7 +827,7 @@ function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEd
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
-        className={`inline-flex h-8 max-w-64 items-center gap-1.5 rounded-full border bg-background px-3 text-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+        className={`group inline-flex h-8 max-w-64 items-center gap-1.5 rounded-full border bg-background px-3 text-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
           missing
             ? 'border-red-200 text-red-700 dark:border-red-500/30 dark:text-red-300'
             : 'border-border text-muted-foreground hover:text-foreground'
@@ -830,14 +840,14 @@ function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEd
           ·
         </span>
         <span className="hidden truncate font-mono @5xl:inline">{range ?? shortModel(info.model)}</span>
-        <ChevronDown className="size-3.5 shrink-0" aria-hidden />
+        <ChevronDown className="size-3.5 shrink-0 transition-transform duration-200 group-data-[state=open]:rotate-180" aria-hidden />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
           align="end"
           sideOffset={6}
           collisionPadding={8}
-          className="z-[60] w-80 origin-[var(--radix-popover-content-transform-origin)] rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none data-[state=open]:animate-menu-in"
+          className="z-[60] w-80 origin-[var(--radix-popover-content-transform-origin)] rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none data-[state=open]:animate-menu-in data-[state=closed]:animate-menu-out motion-reduce:animate-none"
         >
           <div className="border-b border-border px-4 py-3">
             <Popover.Title className="text-sm font-semibold">会话信息</Popover.Title>
@@ -890,7 +900,7 @@ function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEd
               })}
             </ul>
           </div>
-          <dl className="grid grid-cols-[72px_1fr] gap-x-3 gap-y-1.5 border-t border-border px-4 py-3 text-[13px]">
+          <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-border px-4 py-3 text-[13px]">
             {rows.map((r) => (
               <Fragment key={r.label}>
                 <dt className="text-muted-foreground">{r.label}</dt>
@@ -1039,7 +1049,7 @@ function SessionHeader({
   const assessment = latest?.assessment ? ASSESSMENT[latest.assessment] : null
 
   return (
-    <header className="@container flex h-14 shrink-0 items-center gap-2 border-b border-border px-3 sm:px-5">
+    <header className="@container flex h-14 shrink-0 items-center gap-2 border-b border-border px-4 sm:px-6">
       <MobileNavButton />
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {scope.kind === 'owner' ? (
@@ -1093,7 +1103,7 @@ function SessionHeader({
           )
         })()}
         {onShare ? (
-          <button type="button" onClick={onShare} className={buttonClass('primary', 'sm', 'rounded-full')}>
+          <button type="button" onClick={onShare} className={buttonClass('primary', 'sm', 'size-8 rounded-full px-0 sm:w-auto sm:px-3')}>
             <Share2 className="size-3.5" aria-hidden />
             <span className="hidden sm:inline">分享</span>
             <span className="sr-only sm:hidden">分享</span>
@@ -1141,11 +1151,16 @@ function ReportPane({
     <div>
       {info.turn_list.length > 1 && (
         <div className="border-b border-border">
-          <div role="group" aria-label="切换轮次" className="flex gap-1 overflow-x-auto px-4 py-2.5">
+          <div role="group" aria-label="切换轮次" className="relative flex gap-1 overflow-x-auto px-4 py-2.5">
+            <SegmentThumb
+              active={turnNumber != null ? String(turnNumber) : undefined}
+              className="rounded-full bg-brand-soft shadow-none ring-1 ring-inset ring-primary/25"
+            />
             {ordered.map((t) => (
               <button
                 key={t.turn}
                 type="button"
+                data-segment={String(t.turn)}
                 onClick={() => onPick(t.turn)}
                 aria-pressed={t.turn === turnNumber}
                 title={[
@@ -1156,13 +1171,11 @@ function ReportPane({
                 ]
                   .filter(Boolean)
                   .join('\n')}
-                className={`flex h-7 max-w-56 shrink-0 items-center gap-1.5 rounded-full px-3 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                  t.turn === turnNumber
-                    ? 'bg-brand-soft font-medium text-brand-strong ring-1 ring-inset ring-primary/25'
-                    : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+                className={`relative flex h-7 max-w-56 shrink-0 items-center gap-1.5 rounded-full px-3 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  t.turn === turnNumber ? 'font-medium text-brand-strong' : 'text-muted-foreground hover:bg-accent hover:text-foreground'
                 }`}
               >
-                <span className="shrink-0">第 {t.turn} 轮</span>
+                <span className="shrink-0 tabular-nums">第 {t.turn} 轮</span>
                 {t.assessment && (
                   <span
                     className={`size-1.5 shrink-0 rounded-full ${TURN_DOT[ASSESSMENT[t.assessment].tone]}`}

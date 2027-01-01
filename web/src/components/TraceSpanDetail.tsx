@@ -222,6 +222,7 @@ function clippedText(value: unknown): ClippedText | undefined {
 
 function LlmOutput({ call, links }: { call: LlmCall; links?: SpanLinks }) {
   const hasText = Boolean(call.output_text?.text)
+  const [reasoningOpen, setReasoningOpen] = useState(false)
   // 旧版本把思考 token 数（数字）写进了同名的 reasoning 字段，覆盖了思考原文
   const reasoning = clippedText(call.reasoning)
   if (!call.output_text && !reasoning && !call.tool_requests) {
@@ -230,16 +231,26 @@ function LlmOutput({ call, links }: { call: LlmCall; links?: SpanLinks }) {
   return (
     <div className="space-y-3">
       {reasoning && (
-        <details className="group">
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 [&::-webkit-details-marker]:hidden">
-            <Brain className="h-3.5 w-3.5 text-violet-500" aria-hidden />
+        <div>
+          <button
+            type="button"
+            onClick={() => setReasoningOpen((v) => !v)}
+            aria-expanded={reasoningOpen}
+            className="flex cursor-pointer items-center gap-1.5 rounded text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ChevronRight className={`size-3.5 transition-transform duration-200 ${reasoningOpen ? 'rotate-90' : ''}`} aria-hidden />
+            <Brain className="size-3.5 text-violet-500" aria-hidden />
             思考过程
-            <span className="font-normal text-zinc-400">{reasoning.chars.toLocaleString()} 字 · 点击展开</span>
-          </summary>
-          <div className="mt-1.5">
-            <TextBlock text={reasoning.text} chars={reasoning.chars} tone="muted" />
-          </div>
-        </details>
+            <span className="font-normal text-muted-foreground/80">
+              <span className="tabular-nums">{reasoning.chars.toLocaleString()}</span> 字 · {reasoningOpen ? '点击收起' : '点击展开'}
+            </span>
+          </button>
+          <Collapse open={reasoningOpen} lazy>
+            <div className="mt-1.5">
+              <TextBlock text={reasoning.text} chars={reasoning.chars} tone="muted" />
+            </div>
+          </Collapse>
+        </div>
       )}
       {(hasText || !call.tool_requests?.length) && (
         <Section title={call.incomplete ? '回复正文（中途断开，仅到断开处）' : '回复正文'}>
@@ -260,7 +271,7 @@ function ToolInput({ call }: { call: ToolCall }) {
     <div className="space-y-3">
       {call.note && (
         <Section title="调用前的旁白">
-          <p className="text-zinc-700 dark:text-zinc-300">{call.note}</p>
+          <p className="text-[13px] leading-5 text-foreground/85 [overflow-wrap:anywhere]">{call.note}</p>
         </Section>
       )}
       <Section title="参数">
@@ -276,13 +287,13 @@ function ToolOutput({ call }: { call: ToolCall }) {
     <div className="space-y-3">
       <Section title={call.failed ? '错误' : '结果摘要'}>
         <p
-          className={`whitespace-pre-wrap break-words ${call.failed ? 'text-red-700 dark:text-red-400' : 'text-zinc-700 dark:text-zinc-300'}`}
+          className={`whitespace-pre-wrap text-[13px] leading-5 [overflow-wrap:anywhere] ${call.failed ? 'text-red-700 dark:text-red-400' : 'text-foreground/85'}`}
         >
           {call.summary || '（无）'}
         </p>
       </Section>
       {hasRaw ? (
-        <Section title="返回给模型的原文" aside={`${(call.output_chars ?? 0).toLocaleString()} 字`}>
+        <Section title="返回给模型的原文" aside={<span className="tabular-nums">{(call.output_chars ?? 0).toLocaleString()} 字</span>}>
           <TextBlock text={call.output ?? ''} chars={call.output_chars ?? undefined} tone={call.failed ? 'error' : 'normal'} />
         </Section>
       ) : (
@@ -364,7 +375,7 @@ export function TraceSpanDetail({
   const failed = span.kind === 'tool' && span.call.failed
   const mcp = span.kind === 'tool' ? parseMcpToolName(span.call.name) : null
   const navButton =
-    'flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30'
+    'flex size-6 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50'
   return (
     <div className="flex min-h-full flex-col text-xs">
       <div className="sticky top-0 z-10 flex shrink-0 items-center gap-2.5 border-b border-border bg-card px-4 py-2.5">
@@ -377,7 +388,7 @@ export function TraceSpanDetail({
             className={`flex items-center gap-1.5 truncate text-sm font-semibold ${span.kind === 'tool' ? 'font-mono' : ''} ${failed ? 'text-red-700 dark:text-red-400' : 'text-foreground'}`}
           >
             {mcp && (
-              <span className="shrink-0 rounded bg-sky-100 px-1.5 py-0.5 font-sans text-[10px] font-semibold tracking-wide text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+              <span className="shrink-0 rounded bg-brand-soft px-1.5 py-0.5 font-sans text-[11px] font-semibold leading-none text-brand-strong">
                 MCP
               </span>
             )}

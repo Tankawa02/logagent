@@ -245,8 +245,8 @@ function MemoryRow({ memory }: { memory: MemoryItem }) {
           </div>
         ) : (
           <>
-            <p className="whitespace-pre-wrap break-words text-sm leading-6 text-foreground">{memory.text}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
+            <p className="whitespace-pre-wrap text-sm leading-6 text-foreground [overflow-wrap:anywhere]">{memory.text}</p>
+            <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
               <span title={memory.project ?? '对所有项目生效'}>{memory.scope_label}</span> · {ORIGIN_LABEL[memory.origin] ?? memory.origin}{' '}
               · <time dateTime={memory.updated_at}>{formatDay(memory.updated_at)}</time>
             </p>
@@ -379,7 +379,7 @@ function MemoryList({ index }: { index: MemoryIndex }) {
         ))}
       </div>
 
-      <ListMotion order={items.map((m) => m.id).join()}>
+      <ListMotion order={items.map((m) => m.id).join()} disabled={q.trim() !== ''}>
         {index.memories.length === 0 ? (
           <EmptyState icon={Brain} title="还没有记忆">
             在上方添加，或在对话里说“记住……”。

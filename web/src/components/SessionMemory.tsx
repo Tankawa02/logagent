@@ -57,9 +57,9 @@ export function MemoryStatus({ memory }: { memory: SessionMemory }) {
             : 'border-border text-muted-foreground hover:border-input hover:text-foreground'
         }`}
       >
-        <Brain className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        <Brain className="size-3.5 shrink-0" aria-hidden />
         <span className="truncate">{label}</span>
-        <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
+        <ChevronDown className={`size-3 shrink-0 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} aria-hidden />
       </button>
       <Presence>
         {open && (
@@ -67,20 +67,20 @@ export function MemoryStatus({ memory }: { memory: SessionMemory }) {
             id={panelId}
             role="region"
             aria-label="本会话使用的记忆"
-            className="absolute bottom-full left-0 z-20 mb-2 w-80 max-w-[calc(100vw-2rem)] origin-bottom-left animate-dialog-in overflow-hidden rounded-xl border border-border bg-popover shadow-lg"
+            className="absolute bottom-full left-0 z-20 mb-2 w-80 max-w-[calc(100vw-2rem)] origin-bottom-left animate-menu-in-up overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg motion-reduce:animate-none"
           >
-            <div className="border-b border-zinc-100 px-3 py-2 dark:border-zinc-800">
-              <p className="text-xs font-medium text-zinc-800 dark:text-zinc-100">{off ? '长期记忆已关闭' : '每轮分析都会带上这些记忆'}</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
+            <div className="border-b border-border px-3 py-2">
+              <p className="text-xs font-medium text-foreground">{off ? '长期记忆已关闭' : '每轮分析都会带上这些记忆'}</p>
+              <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
                 {off
                   ? '在配置文件里把 memory 设为 suggest 或 explicit 后重启服务即可开启。'
                   : `范围：全局 + ${memory.project_label}。与本次证据冲突时以证据为准。`}
               </p>
             </div>
             {!off && (
-              <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto dark:divide-zinc-800">
+              <ul className="max-h-64 divide-y divide-border overflow-auto">
                 {count === 0 && skipped === 0 && (
-                  <li className="px-3 py-3 text-xs text-muted-foreground">
+                  <li className="px-3 py-3 text-xs leading-5 text-muted-foreground">
                     还没有保存的记忆。在对话里说「记住……」，或纠正 agent 的理解，它会提议保存。
                   </li>
                 )}
@@ -88,7 +88,7 @@ export function MemoryStatus({ memory }: { memory: SessionMemory }) {
                   <MemoryLine key={m.id} memory={m} />
                 ))}
                 {skipped > 0 && (
-                  <li className="bg-zinc-50 px-3 py-2 text-xs text-muted-foreground dark:bg-zinc-950/40">
+                  <li className="bg-muted/50 px-3 py-2 text-xs leading-5 text-muted-foreground">
                     以下 {skipped} 条超出篇幅上限，本轮没有带上。可以在记忆管理里合并或删除不常用的条目。
                   </li>
                 )}
@@ -97,8 +97,8 @@ export function MemoryStatus({ memory }: { memory: SessionMemory }) {
                 ))}
               </ul>
             )}
-            <div className="border-t border-zinc-100 px-3 py-2 text-right dark:border-zinc-800">
-              <Link to="/memory" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">
+            <div className="border-t border-border px-3 py-2 text-right">
+              <Link to="/memory" className="text-xs font-medium text-brand-strong hover:underline">
                 管理记忆
               </Link>
             </div>
@@ -113,11 +113,13 @@ function MemoryLine({ memory, muted = false }: { memory: MemoryItem; muted?: boo
   return (
     <li className={`space-y-1 px-3 py-2 ${muted ? 'opacity-60' : ''}`}>
       <div className="flex items-center gap-1.5">
-        <Badge tone={muted ? 'gray' : KIND_TONE[memory.kind]}>{memory.kind_label}</Badge>
-        <span className="text-xs text-zinc-400">{memory.scope_label}</span>
-        {muted && <span className="text-xs text-zinc-400">未带上</span>}
+        <Badge tone={muted ? 'gray' : KIND_TONE[memory.kind]} size="xs">
+          {memory.kind_label}
+        </Badge>
+        <span className="text-xs text-muted-foreground">{memory.scope_label}</span>
+        {muted && <span className="text-xs text-muted-foreground">未带上</span>}
       </div>
-      <p className="text-xs leading-relaxed text-zinc-700 dark:text-zinc-200">{memory.text}</p>
+      <p className="text-xs leading-5 text-foreground/85">{memory.text}</p>
     </li>
   )
 }

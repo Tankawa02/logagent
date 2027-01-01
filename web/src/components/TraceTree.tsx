@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { formatDuration, formatTokens, parseMcpToolName } from '../lib/format'
 import { spanMeta, type Span } from './TraceSpanDetail'
 import { SegmentThumb } from './SegmentThumb'
+import { Badge, Kbd } from './ui'
 
 export interface SpanGroup {
   span: Span
@@ -35,7 +36,7 @@ export function spanDuration(seconds: number): string {
 }
 
 /** 名称列自适应，耗时与时间条固定宽度：缩进只压缩名称列，各层级的时间条才能上下对齐 */
-const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_3rem_7rem] items-center gap-2 xl:grid-cols-[minmax(0,1fr)_3rem_10rem]'
+const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_3.5rem_7rem] items-center gap-2 xl:grid-cols-[minmax(0,1fr)_3.5rem_10rem]'
 
 const TICK_STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600]
 
@@ -68,13 +69,14 @@ interface RowProps {
   total: number
   selected: boolean
   focusable: boolean
+  animate: boolean
   expanded?: boolean
   childCount?: number
   onSelect: () => void
   onToggle?: () => void
 }
 
-function TreeRow({ span, grid, depth, total, selected, focusable, expanded, childCount, onSelect, onToggle }: RowProps) {
+function TreeRow({ span, grid, depth, total, selected, focusable, animate, expanded, childCount, onSelect, onToggle }: RowProps) {
   const meta = spanMeta(span)
   const Icon = meta.icon
   const failed = span.kind === 'tool' && span.call.failed
@@ -87,7 +89,10 @@ function TreeRow({ span, grid, depth, total, selected, focusable, expanded, chil
   return (
     <li role="none" className="relative">
       {depth > 0 && <span className="absolute inset-y-0 left-[1.6rem] w-px bg-border" aria-hidden />}
-      {selected && <span className="absolute inset-y-0 left-0 w-0.5 animate-grow-y bg-primary" aria-hidden />}
+      <span
+        aria-hidden
+        className={`absolute inset-y-0 left-0 w-0.5 origin-center bg-primary transition-transform duration-150 ${selected ? 'scale-y-100' : 'scale-y-0'}`}
+      />
       <div
         className={`flex items-center gap-1 py-1 pr-3 transition-colors ${selected ? 'bg-brand-soft/70' : 'hover:bg-muted/50'}`}
         style={{ paddingLeft: depth ? '2.25rem' : '0.5rem' }}
@@ -100,7 +105,7 @@ function TreeRow({ span, grid, depth, total, selected, focusable, expanded, chil
             aria-label={expanded ? '收起子调用' : '展开子调用'}
             className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
           >
-            <ChevronRight className={`size-3.5 transition-transform ${expanded ? 'rotate-90' : ''}`} aria-hidden />
+            <ChevronRight className={`size-3.5 transition-transform duration-200 ${expanded ? 'rotate-90' : ''}`} aria-hidden />
           </button>
         ) : (
           depth === 0 && <span className="size-5 shrink-0" aria-hidden />
@@ -136,14 +141,14 @@ function TreeRow({ span, grid, depth, total, selected, focusable, expanded, chil
               )}
             </span>
             {incomplete && (
-              <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+              <Badge tone="amber" size="xs" className="shrink-0">
                 未完成
-              </span>
+              </Badge>
             )}
             {failed && (
-              <span className="shrink-0 rounded border border-rose-500/30 bg-rose-500/10 px-1.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+              <Badge tone="red" size="xs" className="shrink-0">
                 失败
-              </span>
+              </Badge>
             )}
             {tokens != null && (
               <span className="num hidden shrink-0 text-[11px] text-muted-foreground sm:inline">{formatTokens(tokens)} tok</span>
@@ -157,9 +162,13 @@ function TreeRow({ span, grid, depth, total, selected, focusable, expanded, chil
               <span key={pos} className="absolute -inset-y-[13px] w-px bg-border" style={{ left: `${pos}%` }} />
             ))}
             <span
-              className={`absolute inset-y-0 soft-x origin-left animate-grow-x rounded-[3px] ${meta.bar} ${incomplete ? 'opacity-40' : selected ? '' : 'opacity-85'}`}
-              // 按各自开始的时刻依次长出来，像把这一轮快放一遍
-              style={{ left: `${left}%`, width: `${width}%`, animationDelay: `${Math.round(left * 5)}ms` }}
+              className={`absolute inset-y-0 soft-x origin-left rounded-[3px] ${animate ? 'animate-grow-x' : ''} ${meta.bar} ${incomplete ? 'opacity-40' : selected ? '' : 'opacity-85'}`}
+              // 只在首次挂载时按开始时刻依次长出来，展开/筛选不重播
+              style={
+                animate
+                  ? { left: `${left}%`, width: `${width}%`, animationDelay: `${Math.round(left * 4)}ms` }
+                  : { left: `${left}%`, width: `${width}%` }
+              }
             />
           </span>
         </button>
@@ -183,6 +192,11 @@ export function TraceTree({
 }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
   const [filter, setFilter] = useState<Filter>('all')
+  const [initialMount, setInitialMount] = useState(true)
+  useEffect(() => {
+    const timer = setTimeout(() => setInitialMount(false), 900)
+    return () => clearTimeout(timer)
+  }, [])
   const [query, setQuery] = useState('')
   const listRef = useRef<HTMLUListElement>(null)
 
@@ -355,7 +369,7 @@ export function TraceTree({
                     const btn = e.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-segment="${next.key}"]`)
                     btn?.focus()
                   }}
-                  className={`relative inline-flex h-7 items-center gap-1 rounded-md px-2 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40 ${
+                  className={`relative inline-flex h-7 items-center gap-1 rounded-md px-2 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${
                     filter === f.key
                       ? 'font-medium text-foreground'
                       : f.key === 'failed' && f.count
@@ -417,9 +431,9 @@ export function TraceTree({
             </li>
           ))}
           <li className="ml-auto hidden items-center gap-1 text-xs text-muted-foreground sm:flex">
-            <kbd className="rounded border border-border px-1 font-mono text-[10px]">↑↓</kbd>
+            <Kbd>↑↓</Kbd>
             切换
-            <kbd className="ml-1.5 rounded border border-border px-1 font-mono text-[10px]">←→</kbd>
+            <Kbd className="ml-1.5">←→</Kbd>
             收起/展开
           </li>
         </ul>
@@ -456,6 +470,7 @@ export function TraceTree({
                 total={total}
                 selected={row.span.key === selectedKey}
                 focusable={row.span.key === selectedKey || (!selectedVisible && i === 0)}
+                animate={initialMount}
                 expanded={row.group ? !collapsed.has(row.span.key) : undefined}
                 childCount={row.group?.children.length}
                 onSelect={() => onSelect(row.span)}

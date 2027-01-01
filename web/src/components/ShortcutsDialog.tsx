@@ -2,7 +2,7 @@ import { X } from 'lucide-react'
 import { useRef } from 'react'
 import { useModal } from '../lib/hooks'
 import { MOD } from '../lib/shortcuts'
-import { Button } from './ui'
+import { Button, Kbd } from './ui'
 
 const OPEN_EVENT = 'log-agent:shortcuts'
 
@@ -61,14 +61,14 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
         tabIndex={-1}
         onKeyDown={onKeyDown}
         onMouseDown={(e) => e.stopPropagation()}
-        className="flex max-h-[86dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl animate-dialog-in motion-reduce:animate-none"
+        className="flex max-h-[86dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl outline-none animate-dialog-in motion-reduce:animate-none"
       >
         <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-3.5">
-          <h2 id="shortcuts-title" className="text-base font-semibold text-foreground">
+          <h2 id="shortcuts-title" className="font-heading text-base font-semibold text-foreground">
             键盘快捷键
           </h2>
           <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={onClose} aria-label="关闭">
-            <X className="h-4 w-4" aria-hidden />
+            <X className="size-4" aria-hidden />
           </Button>
         </div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
@@ -81,12 +81,9 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
                     <dt className="text-foreground/85">{label}</dt>
                     <dd className="flex shrink-0 gap-1">
                       {keys.map((key) => (
-                        <kbd
-                          key={key}
-                          className="min-w-6 rounded-md border border-border bg-muted px-1.5 py-0.5 text-center font-sans text-xs text-muted-foreground shadow-xs"
-                        >
+                        <Kbd key={key} className="min-w-6 font-sans text-xs shadow-xs">
                           {key}
-                        </kbd>
+                        </Kbd>
                       ))}
                     </dd>
                   </div>

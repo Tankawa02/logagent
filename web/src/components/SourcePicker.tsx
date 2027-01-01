@@ -11,7 +11,7 @@ import { useToast } from './Feedback'
 import { FileBrowser } from './FileBrowser'
 import { Presence } from './Presence'
 import { RepositoryPanel } from './RepositoryPanel'
-import { Button, Spinner } from './ui'
+import { Button, Collapse, Spinner } from './ui'
 
 function parentOf(path: string): string {
   const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
@@ -50,7 +50,7 @@ function statusOf(isLog: boolean, data: FsGlob | undefined, error: unknown, pend
 }
 
 const INPUT_ICON_BUTTON =
-  'flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40'
+  'flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
 
 export function SourcePicker({
   kind,
@@ -397,7 +397,7 @@ export function SourcePicker({
         </p>
       )}
 
-      {!isLog && managing && !remote && (
+      <Collapse open={!isLog && managing && !remote} lazy>
         <div className="mt-2 max-h-96 overflow-y-auto rounded-xl border border-border bg-muted/30 p-3">
           <RepositoryPanel
             compact
@@ -410,7 +410,7 @@ export function SourcePicker({
             }}
           />
         </div>
-      )}
+      </Collapse>
       {remote ? (
         <p role="status" className="mt-2 text-xs text-muted-foreground">
           {fetching ? '正在拉取源码，Git 不可用时会尝试下载公开 ZIP…' : '支持 HTTPS / SSH，可在地址末尾加 #分支或标签。请勿粘贴令牌。'}

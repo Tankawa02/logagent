@@ -21,7 +21,7 @@ export function MobileNavButton() {
       type="button"
       onClick={shell.openNav}
       aria-label="打开导航"
-      className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-foreground/80 transition-colors hover:bg-accent md:hidden"
+      className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-foreground/80 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring md:hidden"
     >
       <Menu className="size-4" aria-hidden />
     </button>
@@ -31,7 +31,7 @@ export function MobileNavButton() {
 /** 每个页面顶部的 h-14 标题栏：左侧标题 / 面包屑，右侧操作 */
 export function TopBar({ children, actions, className = '' }: { children: ReactNode; actions?: ReactNode; className?: string }) {
   return (
-    <header className={`flex h-14 shrink-0 items-center gap-2 border-b border-border px-3 sm:px-5 ${className}`}>
+    <header className={`flex h-14 shrink-0 items-center gap-2 border-b border-border px-4 sm:px-6 ${className}`}>
       <MobileNavButton />
       <div className="flex min-w-0 flex-1 items-center gap-2">{children}</div>
       {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}

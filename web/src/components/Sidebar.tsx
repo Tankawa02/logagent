@@ -36,7 +36,7 @@ import { SegmentThumb } from './SegmentThumb'
 import { openShortcuts } from './ShortcutsDialog'
 import { StatusDot } from './StatusDot'
 import { ThemeCycleButton } from './ThemeToggle'
-import { buttonClass, ErrorBox, Skeleton } from './ui'
+import { buttonClass, ErrorBox, Kbd, Skeleton } from './ui'
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -91,7 +91,7 @@ function LogoMark() {
       aria-hidden
     >
       <ScanSearch className="size-[18px]" />
-      <span className="absolute inset-y-0 -left-full w-full bg-linear-to-r from-transparent via-white/35 to-transparent transition-transform duration-700 group-hover/home:translate-x-[200%]" />
+      <span className="absolute inset-y-0 -left-full w-full bg-linear-to-r from-transparent via-white/35 to-transparent transition-transform duration-700 group-hover/home:translate-x-[200%] motion-reduce:hidden" />
     </span>
   )
 }
@@ -299,7 +299,7 @@ export function Sidebar({
           title={NEW_HINT}
           className={buttonClass('primary', 'md', 'group w-full justify-start gap-2 rounded-full')}
         >
-          <Plus className="size-4 transition-transform duration-300 group-hover:rotate-90" aria-hidden />
+          <Plus className="size-4 transition-transform duration-300 group-hover:rotate-90 motion-reduce:group-hover:rotate-0" aria-hidden />
           新建分析
           <kbd className="ml-auto rounded bg-primary-foreground/15 px-1.5 py-0.5 font-mono text-xs" aria-hidden>
             {MOD === '⌘' ? '⌘⇧O' : 'Ctrl⇧O'}
@@ -323,7 +323,7 @@ export function Sidebar({
                   className={`${NAV_ITEM} ${active ? NAV_CURRENT : ''}`}
                 >
                   <Icon
-                    className={`size-4 shrink-0 transition-[color,transform] duration-200 group-hover/nav:scale-110 ${active ? 'text-brand-strong' : 'text-muted-foreground'}`}
+                    className={`size-4 shrink-0 transition-[color,scale] duration-200 group-hover/nav:scale-110 motion-reduce:group-hover/nav:scale-100 ${active ? 'text-brand-strong' : 'text-muted-foreground'}`}
                     aria-hidden
                   />
                   {label}
@@ -346,9 +346,9 @@ export function Sidebar({
         >
           <Search className="size-4" aria-hidden />
           搜索或跳转
-          <kbd className="ml-auto rounded border border-border bg-muted px-1.5 font-mono text-[11px]" aria-hidden>
+          <Kbd className="ml-auto" aria-hidden>
             {MOD}K
-          </kbd>
+          </Kbd>
         </button>
       </div>
 
@@ -380,7 +380,7 @@ export function Sidebar({
               type="button"
               onClick={() => void sessions.refetch()}
               disabled={sessions.isFetching}
-              className="px-1 text-xs text-brand-strong hover:underline disabled:opacity-60"
+              className="px-1 text-xs text-brand-strong hover:underline disabled:opacity-50"
             >
               {sessions.isFetching ? '重试中…' : '重试'}
             </button>
@@ -389,7 +389,11 @@ export function Sidebar({
         {sessions.data?.length === 0 && (
           <p className="px-2.5 py-6 text-center text-sm leading-relaxed text-muted-foreground">还没有会话，点上方「新建分析」开始</p>
         )}
-        <ListMotion order={groups.map(([label, items]) => `${label}:${items.map((s) => s.name).join()}`).join('|')} className="space-y-3">
+        <ListMotion
+          order={groups.map(([label, items]) => `${label}:${items.map((s) => s.name).join()}`).join('|')}
+          liftBg="var(--sidebar)"
+          className="space-y-3"
+        >
           {groups.map(([label, items]) => (
             <section key={label} aria-label={label}>
               <h2 data-motion-key={`group:${label}`} className="micro-label px-2.5 pb-1">

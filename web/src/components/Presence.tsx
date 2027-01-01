@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { prefersReducedMotion } from '../lib/motion'
 
 const PresenceContext = createContext(true)
 
 /** 退场动画时长；要不短于 styles.css 里 [data-presence='closed'] 的动画 */
-const EXIT_MS = 180
+const EXIT_MS = 160
 
 /**
  * 给「条件渲染」的弹窗、抽屉、提示条补上退场动画：
@@ -20,6 +21,11 @@ export function Presence({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (present) {
       setGone(false)
+      return
+    }
+    if (prefersReducedMotion()) {
+      last.current = null
+      setGone(true)
       return
     }
     const timer = setTimeout(() => {

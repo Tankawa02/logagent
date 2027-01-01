@@ -7,7 +7,7 @@ import { useCopy, useModal } from '../lib/hooks'
 import type { Meta, Share } from '../lib/types'
 import { useToast } from './Feedback'
 import { Select } from './Select'
-import { Button, ErrorBox, Spinner } from './ui'
+import { Button, ErrorBox, inputClass, Notice, Spinner } from './ui'
 
 const TTL_OPTIONS: { label: string; hours: number | null }[] = [
   { label: '1 小时', hours: 1 },
@@ -45,7 +45,7 @@ export function SharePanel({ session, meta, onClose }: { session: string; meta: 
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-3 backdrop-blur-[2px] animate-backdrop-in motion-reduce:animate-none sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 backdrop-blur-[2px] animate-backdrop-in motion-reduce:animate-none sm:p-4"
       onMouseDown={onClose}
     >
       <div
@@ -56,12 +56,12 @@ export function SharePanel({ session, meta, onClose }: { session: string; meta: 
         aria-describedby="share-desc"
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className="flex max-h-[86dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl animate-dialog-in motion-reduce:animate-none"
+        className="flex max-h-[86dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl outline-none animate-dialog-in motion-reduce:animate-none"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4">
           <div>
-            <h2 id="share-title" className="text-base font-semibold text-foreground">
+            <h2 id="share-title" className="font-heading text-base font-semibold text-foreground">
               分享给同事
             </h2>
             <p id="share-desc" className="mt-1 text-sm text-muted-foreground">
@@ -69,16 +69,16 @@ export function SharePanel({ session, meta, onClose }: { session: string; meta: 
             </p>
           </div>
           <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground" onClick={onClose} aria-label="关闭">
-            <X className="h-4 w-4" aria-hidden />
+            <X className="size-4" aria-hidden />
           </Button>
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {meta.loopback && (
-            <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
-              当前服务只监听本机，同事打不开这个地址。要交接给别人，请用 <code>log-agent serve --host 0.0.0.0</code>{' '}
-              启动，或经反向代理访问并设置 <code>--public-url</code>。
-            </div>
+            <Notice tone="amber" className="text-xs leading-5">
+              当前服务只监听本机，同事打不开这个地址。要交接给别人，请用 <code className="font-mono">log-agent serve --host 0.0.0.0</code>{' '}
+              启动，或经反向代理访问并设置 <code className="font-mono">--public-url</code>。
+            </Notice>
           )}
 
           <div className="flex flex-wrap items-end gap-2">
@@ -109,7 +109,7 @@ export function SharePanel({ session, meta, onClose }: { session: string; meta: 
                   aria-label="分享链接"
                   value={created.url}
                   onFocus={(e) => e.target.select()}
-                  className="min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                  className={inputClass('sm', 'min-w-0 flex-1 font-mono text-xs')}
                 />
                 <Button onClick={() => void copy(created.url!)}>
                   {copyState === 'copied' ? '已复制' : copyState === 'failed' ? '复制失败，请手动复制' : '复制'}

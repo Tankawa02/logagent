@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../lib/api'
 import type { FeedbackRating, TurnFeedback } from '../lib/types'
 import { useToast } from './Feedback'
+import { Button, Collapse, textareaClass } from './ui'
 
 const OPTIONS: { rating: FeedbackRating; label: string; icon: typeof ThumbsUp }[] = [
   { rating: 'up', label: '有用', icon: ThumbsUp },
@@ -59,7 +60,7 @@ export function TurnFeedbackBar({
   }
 
   return (
-    <div className="space-y-2 border-t border-zinc-200/70 px-4 py-3 dark:border-zinc-800">
+    <div className="space-y-2 border-t border-border px-4 py-3">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="mr-1 text-xs text-muted-foreground">这一轮的结论</span>
         {OPTIONS.map(({ rating, label, icon: Icon }) => {
@@ -71,34 +72,34 @@ export function TurnFeedbackBar({
               aria-pressed={active}
               disabled={save.isPending}
               onClick={() => pick(rating)}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs ring-1 ring-inset transition-colors disabled:opacity-60 ${
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs ring-1 ring-inset outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${
                 active
                   ? rating === 'up'
-                    ? 'bg-emerald-50 text-emerald-800 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900'
-                    : 'bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900'
-                  : 'bg-white text-zinc-600 ring-zinc-200 hover:bg-zinc-50 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-zinc-700 dark:hover:bg-zinc-800'
+                    ? 'bg-emerald-50 text-emerald-800 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30'
+                    : 'bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30'
+                  : 'bg-card text-muted-foreground ring-border hover:bg-accent hover:text-foreground'
               }`}
             >
-              <Icon className="h-3.5 w-3.5" aria-hidden />
+              <Icon className="size-3.5" aria-hidden />
               {label}
             </button>
           )
         })}
         <a
           href={api.evalCaseUrl(session, turn)}
-          className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-zinc-800 dark:hover:text-zinc-200"
+          className="ml-auto inline-flex items-center gap-1 rounded text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           title="导出为评测案例（case.toml），放进 evals/cases/ 后可用 log-agent eval run 回归"
         >
-          <Download className="h-3.5 w-3.5" aria-hidden />
+          <Download className="size-3.5" aria-hidden />
           导出评测案例
         </a>
       </div>
       {feedback?.rating === 'wrong' && !editing && (
-        <p className="flex flex-wrap items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+        <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>{feedback.comment ? `纠正：${feedback.comment}` : '已标记为根因不对'}</span>
           <button
             type="button"
-            className="underline underline-offset-2 hover:text-foreground"
+            className="rounded underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => {
               setComment(feedback.comment ?? '')
               setEditing(true)
@@ -109,15 +110,15 @@ export function TurnFeedbackBar({
           <button
             type="button"
             disabled={save.isPending}
-            className="underline underline-offset-2 hover:text-foreground disabled:opacity-60"
+            className="rounded underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             onClick={() => save.mutate({ rating: null, text: '' })}
           >
             撤销标记
           </button>
         </p>
       )}
-      {editing && (
-        <form onSubmit={submit} className="space-y-2">
+      <Collapse open={editing} lazy>
+        <form onSubmit={submit} className="space-y-2 pt-0.5">
           <label htmlFor={`fb-${turn}`} className="sr-only">
             真正的根因是什么
           </label>
@@ -128,36 +129,29 @@ export function TurnFeedbackBar({
             rows={2}
             maxLength={2000}
             placeholder="真正的根因是什么？会作为历史案例提供给之后的同类排查（可留空）"
-            className="w-full resize-y rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-200 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-brand-900"
+            className={textareaClass('resize-y')}
           />
           <div className="flex justify-end gap-2">
             {feedback?.rating === 'wrong' && (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="xs"
                 disabled={save.isPending}
                 onClick={() => save.mutate({ rating: null, text: '' })}
-                className="mr-auto rounded-md px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 disabled:opacity-60 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                className="mr-auto text-muted-foreground"
               >
                 撤销标记
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              onClick={() => setEditing(false)}
-              className="rounded-md px-2.5 py-1 text-xs text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            >
+            <Button variant="ghost" size="xs" onClick={() => setEditing(false)}>
               取消
-            </button>
-            <button
-              type="submit"
-              disabled={save.isPending}
-              className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
-            >
+            </Button>
+            <Button type="submit" variant="primary" size="xs" disabled={save.isPending}>
               保存纠正
-            </button>
+            </Button>
           </div>
         </form>
-      )}
+      </Collapse>
     </div>
   )
 }

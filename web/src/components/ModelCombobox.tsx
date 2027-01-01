@@ -1,6 +1,7 @@
 import { Check, ChevronDown } from 'lucide-react'
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { Presence, usePresenceProps } from './Presence'
 
 /** 和服务端一致：不带 provider 前缀的按 openai 处理 */
 function normalizeModel(value: string) {
@@ -140,6 +141,7 @@ export function ModelCombobox({
     : undefined
 
   const showMenu = open && (loading || filtered.length > 0) && pos !== null
+  const dropUp = pos?.bottom !== undefined
 
   return (
     <div className={`relative ${wrapperClassName}`}>
@@ -167,57 +169,104 @@ export function ModelCombobox({
         placeholder={defaultModel ? `默认 ${defaultModel}` : 'provider:model'}
         autoComplete="off"
         spellCheck={false}
-        className={`${className} pr-9 font-mono ${unknown ? 'border-red-400! focus:ring-red-500/10! dark:border-red-700!' : ''}`}
+        className={`${className} pr-9 font-mono ${unknown ? 'border-red-400! focus-visible:ring-red-500/20! dark:border-red-700!' : ''}`}
       />
       <ChevronDown
-        className={`pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70 transition-transform ${open ? 'rotate-180' : ''}`}
+        className={`pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground/70 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
         aria-hidden
       />
-      {showMenu &&
-        createPortal(
-          <ul
-            ref={listRef}
-            id={listId}
-            role="listbox"
-            style={menuStyle}
-            onMouseDown={(e) => e.preventDefault()}
-            className="fixed z-[70] animate-menu-in overflow-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg motion-reduce:animate-none"
-          >
-            {filtered.map((m, i) => {
-              const selected = m === value
-              return (
-                <li
-                  key={m}
-                  id={`${listId}-${i}`}
-                  role="option"
-                  aria-selected={selected}
-                  // mousedown 先于 input blur，避免列表在点击前就被关掉
-                  onMouseDown={(e) => {
-                    e.preventDefault()
-                    choose(m)
-                  }}
-                  onMouseEnter={() => setActive(i)}
-                  className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 font-mono text-[13px] ${
-                    i === active ? 'bg-accent' : ''
-                  } ${selected ? 'text-brand-strong' : 'text-foreground/85'}`}
-                >
-                  <span className="truncate">{m}</span>
-                  <span className="flex shrink-0 items-center gap-1.5">
-                    {m === defaultModel && <span className="font-sans text-xs text-muted-foreground">默认</span>}
-                    {selected && <Check className="h-3.5 w-3.5" aria-hidden />}
-                  </span>
-                </li>
-              )
-            })}
-            {loading && !filtered.length && <li className="px-2.5 py-1.5 text-xs text-muted-foreground/70">正在读取模型列表…</li>}
-          </ul>,
-          document.body,
+      <Presence>
+        {showMenu && (
+          <ModelMenu
+            listRef={listRef}
+            listId={listId}
+            menuStyle={menuStyle}
+            dropUp={dropUp}
+            filtered={filtered}
+            value={value}
+            active={active}
+            defaultModel={defaultModel}
+            loading={loading}
+            onChoose={choose}
+            onHover={setActive}
+          />
         )}
+      </Presence>
       {unknown && (
         <p id={errorId} className="mt-1 text-xs text-red-600 dark:text-red-400">
           模型列表里没有「{value.trim()}」，请从下拉列表中选择{defaultModel ? '，或清空使用默认模型' : ''}
         </p>
       )}
     </div>
+  )
+}
+
+function ModelMenu({
+  listRef,
+  listId,
+  menuStyle,
+  dropUp,
+  filtered,
+  value,
+  active,
+  defaultModel,
+  loading,
+  onChoose,
+  onHover,
+}: {
+  listRef: RefObject<HTMLUListElement | null>
+  listId: string
+  menuStyle?: CSSProperties
+  dropUp: boolean
+  filtered: string[]
+  value: string
+  active: number
+  defaultModel?: string
+  loading?: boolean
+  onChoose: (model: string) => void
+  onHover: (index: number) => void
+}) {
+  const presence = usePresenceProps()
+  return createPortal(
+    <ul
+      {...presence}
+      ref={listRef}
+      id={listId}
+      role="listbox"
+      style={menuStyle}
+      onMouseDown={(e) => e.preventDefault()}
+      className={`fixed z-[70] overflow-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg motion-reduce:animate-none ${
+        dropUp ? 'origin-bottom animate-menu-in-up' : 'origin-top animate-menu-in'
+      }`}
+    >
+      {filtered.map((m, i) => {
+        const selected = m === value
+        return (
+          <li
+            key={m}
+            id={`${listId}-${i}`}
+            role="option"
+            aria-selected={selected}
+            // mousedown 先于 input blur，避免列表在点击前就被关掉
+            onMouseDown={(e) => {
+              e.preventDefault()
+              onChoose(m)
+            }}
+            onMouseEnter={() => onHover(i)}
+            className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 font-mono text-[13px] transition-colors ${
+              i === active ? 'bg-accent' : ''
+            } ${selected ? 'text-brand-strong' : 'text-foreground/85'}`}
+          >
+            <span className="truncate">{m}</span>
+            <span className="flex shrink-0 items-center gap-1.5">
+              {m === defaultModel && <span className="font-sans text-xs text-muted-foreground">默认</span>}
+              {selected && <Check className="size-3.5" aria-hidden />}
+            </span>
+          </li>
+        )
+      })}
+      {loading && !filtered.length && <li className="px-2.5 py-1.5 text-xs text-muted-foreground/70">正在读取模型列表…</li>}
+    </ul>,
+    document.body,
   )
 }

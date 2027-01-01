@@ -7,10 +7,9 @@ import type { MemoryCandidate, MemoryItem, MemoryKind } from '../lib/types'
 import { useToast } from './Feedback'
 import { ListMotion } from './ListMotion'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './Menu'
-import { Button, ErrorBox, Spinner } from './ui'
+import { Badge, Button, ErrorBox, Spinner, textareaClass } from './ui'
 
-export const MEMORY_FIELD =
-  'w-full rounded-lg border border-input bg-background px-3 py-2 text-sm leading-6 outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40'
+export const MEMORY_FIELD = textareaClass()
 export const KIND_TONE: Record<MemoryKind, Tone> = { preference: 'blue', term: 'green', fact: 'amber' }
 
 export const KIND_SHORT: Record<MemoryKind, string> = { preference: '偏好', term: '术语', fact: '事实' }
@@ -20,19 +19,11 @@ export const KIND_HINT: Record<MemoryKind, string> = {
   fact: '项目和环境的固定信息',
 }
 
-const KIND_BADGE: Record<MemoryKind, string> = {
-  preference: 'bg-brand-soft text-brand-strong',
-  term: 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
-  fact: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
-}
-
 export function KindBadge({ kind }: { kind: MemoryKind }) {
   return (
-    <span
-      className={`mt-0.5 inline-flex h-5 shrink-0 items-center self-start whitespace-nowrap rounded px-1.5 text-xs font-medium leading-none ${KIND_BADGE[kind]}`}
-    >
+    <Badge tone={KIND_TONE[kind]} size="xs" className="mt-0.5 shrink-0 self-start">
       {KIND_SHORT[kind]}
-    </span>
+    </Badge>
   )
 }
 
@@ -144,11 +135,7 @@ export function CandidateRow({ candidate, className = '' }: { candidate: MemoryC
         {!similar && (
           <div className="flex shrink-0 items-center gap-1.5">
             <Button variant="primary" size="sm" disabled={busy || (editing && !text.trim())} onClick={() => accept.mutate({})}>
-              {accept.isPending ? (
-                <Spinner className="size-3 border-current/30 border-t-current" />
-              ) : (
-                <Check className="size-3.5" aria-hidden />
-              )}
+              {accept.isPending ? <Spinner className="size-3" /> : <Check className="size-3.5" aria-hidden />}
               {editing ? '保存并记住' : '记住'}
             </Button>
             <Button
@@ -168,10 +155,13 @@ export function CandidateRow({ candidate, className = '' }: { candidate: MemoryC
             <DropdownMenu>
               <DropdownMenuTrigger
                 disabled={busy}
-                className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-[13px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50"
+                className="group inline-flex h-8 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-[13px] outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50"
               >
                 忽略
-                <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
+                <ChevronDown
+                  className="size-3.5 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180"
+                  aria-hidden
+                />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
                 <DropdownMenuItem onSelect={() => reject.mutate(false)}>90 天内不再提示</DropdownMenuItem>

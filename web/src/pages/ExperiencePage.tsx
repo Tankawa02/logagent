@@ -25,7 +25,7 @@ import { useConfirm, useToast } from '../components/Feedback'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../components/Menu'
 import { ScopeMenu } from '../components/ScopeMenu'
 import { ListMotion } from '../components/ListMotion'
-import { Button, Collapse, EmptyState, ErrorBox, ListSkeleton, Spinner } from '../components/ui'
+import { Badge, Button, Collapse, EmptyState, ErrorBox, ListSkeleton, Spinner } from '../components/ui'
 import { PageScaffold } from '../components/TopBar'
 import { api } from '../lib/api'
 import { formatDay } from '../lib/day'
@@ -109,17 +109,13 @@ function AddExperience({ index, onClose }: { index: ExperienceIndex; onClose: ()
 }
 
 function StatusPill({ entry }: { entry: ExperienceItem }) {
-  if (entry.status === 'promoted')
-    return <span className="rounded-full bg-brand-soft px-2 py-0.5 text-xs font-medium text-brand-strong">已升级为技能</span>
-  if (entry.status === 'retired') return <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">已归档</span>
+  if (entry.status === 'promoted') return <Badge tone="blue">已升级为技能</Badge>
+  if (entry.status === 'retired') return <Badge tone="gray">已归档</Badge>
   if (entry.status === 'active' && entry.promotable)
     return (
-      <span
-        className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
-        title={`可以用 log-agent experience promote ${entry.id} 写成技能`}
-      >
+      <Badge tone="green" title={`可以用 log-agent experience promote ${entry.id} 写成技能`}>
         可升级为技能
-      </span>
+      </Badge>
     )
   return null
 }
@@ -202,7 +198,7 @@ function ExperienceCard({ entry }: { entry: ExperienceItem }) {
               取消
             </Button>
             <Button type="submit" variant="primary" disabled={busy || !draft.title.trim() || !draft.strategy.trim()}>
-              {update.isPending && <Spinner className="size-3 border-current/30 border-t-current" />}
+              {update.isPending && <Spinner className="size-3" />}
               保存
             </Button>
           </div>
@@ -219,12 +215,14 @@ function ExperienceCard({ entry }: { entry: ExperienceItem }) {
       >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className={`break-words text-[15px] font-medium leading-6 ${archived ? 'text-muted-foreground' : 'text-foreground'}`}>
+            <h3
+              className={`text-[15px] font-medium leading-6 [overflow-wrap:anywhere] ${archived ? 'text-muted-foreground' : 'text-foreground'}`}
+            >
               {entry.title}
             </h3>
             <StatusPill entry={entry} />
           </div>
-          <p className="mt-1 break-words text-[13px] text-muted-foreground">
+          <p className="mt-1 text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">
             <span className="font-medium text-foreground/80">适用：</span>
             {entry.trigger || '通用'}
           </p>
@@ -286,11 +284,13 @@ function ExperienceCard({ entry }: { entry: ExperienceItem }) {
         </div>
       </div>
 
-      <p className={`mt-3 whitespace-pre-wrap break-words text-sm leading-6 ${archived ? 'text-muted-foreground' : 'text-foreground/90'}`}>
+      <p
+        className={`mt-3 whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere] ${archived ? 'text-muted-foreground' : 'text-foreground/90'}`}
+      >
         {entry.strategy}
       </p>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3 text-xs text-muted-foreground">
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3 text-xs tabular-nums text-muted-foreground">
         <span className="rounded bg-muted px-1.5 py-0.5 text-foreground/80" title={entry.project ?? '对所有项目生效'}>
           {entry.scope}
         </span>
@@ -405,7 +405,9 @@ export function ExperiencePage() {
         <>
           <ReflectionStatus index={data} />
 
-          {formOpen && <AddExperience index={data} onClose={() => setFormOpen(false)} />}
+          <Collapse open={formOpen} lazy>
+            <AddExperience index={data} onClose={() => setFormOpen(false)} />
+          </Collapse>
 
           <ListMotion order={[candidates, active, archived].map((list) => list.map((e) => e.id).join()).join('|')} className="space-y-6">
             {candidates.length > 0 && (
@@ -416,9 +418,9 @@ export function ExperiencePage() {
                   className="flex items-center gap-2 text-sm font-semibold text-foreground"
                 >
                   待确认
-                  <span className="rounded-full bg-amber-100 px-2 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                  <Badge tone="amber" size="xs" className="tabular-nums">
                     {candidates.length}
-                  </span>
+                  </Badge>
                 </h2>
                 <ul className="space-y-3">
                   {candidates.map((entry) => (
@@ -460,7 +462,7 @@ export function ExperiencePage() {
                   onClick={() => setArchivedOpen((o) => !o)}
                   className="inline-flex items-center gap-1.5 rounded-sm text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
                 >
-                  <ChevronDown className={`size-4 transition-transform ${archivedOpen ? '' : '-rotate-90'}`} aria-hidden />
+                  <ChevronDown className={`size-4 transition-transform duration-200 ${archivedOpen ? '' : '-rotate-90'}`} aria-hidden />
                   已归档与已升级 ({archived.length})
                 </button>
                 <Collapse open={archivedOpen} lazy>

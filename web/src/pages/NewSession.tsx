@@ -18,12 +18,13 @@ import { SignalBand } from '../components/SignalBand'
 import { SourcePicker, type SourceValidity } from '../components/SourcePicker'
 import { StatusDot } from '../components/StatusDot'
 import { browserTimezone, FIELD, FIELD_OK, TimeField, TimePresets } from '../components/TimeField'
-import { TopBar } from '../components/TopBar'
-import { buttonClass, Collapse, ErrorBox, Spinner } from '../components/ui'
+import { TopBar, TopBarTitle } from '../components/TopBar'
+import { buttonClass, Collapse, ErrorBox, Notice, Spinner } from '../components/ui'
 import { api } from '../lib/api'
 import { clearDraft, EMPTY_DRAFT, readDraft, writeDraft } from '../lib/draft'
 import { sessionLogSkills, sessionMcpServers } from '../lib/format'
 import { defaultLogSourceTab, isQueriedLog, logSourceProblem, logSourceProblemTab, type LogSourceTab } from '../lib/log-source'
+import { scrollBehavior } from '../lib/motion'
 import { setPendingQuestion } from '../lib/pending'
 import { isComposingEvent, PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
 import { trackSpotlight } from '../lib/spotlight'
@@ -200,7 +201,7 @@ export function NewSession({ from }: { from?: string }) {
     if (block.tab) setChosenTab(block.tab)
     requestAnimationFrame(() => {
       const el = document.getElementById(id)
-      el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      el?.scrollIntoView({ block: 'center', behavior: scrollBehavior() })
       el?.focus({ preventScroll: true })
     })
   }
@@ -231,8 +232,7 @@ export function NewSession({ from }: { from?: string }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <TopBar>
-        <h1 className="sr-only">新建分析</h1>
-        <span className="text-sm text-muted-foreground">新建分析</span>
+        <TopBarTitle>新建分析</TopBarTitle>
       </TopBar>
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
         <div className="group/canvas relative isolate mx-auto max-w-3xl px-4 pb-12 pt-8 sm:px-6 sm:pt-12">
@@ -248,15 +248,18 @@ export function NewSession({ from }: { from?: string }) {
             <div className="ambient-glow inset-0 animate-breathe" />
           </div>
 
-          <div className="stagger text-center">
+          {/* 预留状态胶囊高度，避免 meta 异步返回后把标题整块下推并打乱 stagger */}
+          <div className="mb-4 flex min-h-7 justify-center">
             {meta.data && (
-              <p className="mx-auto mb-4 inline-flex h-7 items-center gap-2 rounded-full border border-border bg-card/80 px-3 text-xs text-muted-foreground shadow-card backdrop-blur-sm">
+              <p className="inline-flex h-7 animate-fade-in items-center gap-2 rounded-full border border-border bg-card/80 px-3 text-xs text-muted-foreground shadow-card backdrop-blur-sm">
                 <StatusDot tone={canChat ? 'green' : 'amber'} live={canChat} />
                 <span className="font-medium text-foreground">{canChat ? '已就绪' : '只读'}</span>
                 <span className="h-3 w-px bg-border" aria-hidden />
                 <span className="num">v{meta.data.version}</span>
               </p>
             )}
+          </div>
+          <div className="stagger text-center">
             <h2 className="text-balance font-heading text-3xl font-semibold tracking-tight text-foreground sm:text-[2.5rem] sm:leading-[1.15]">
               要排查什么问题？
             </h2>
@@ -266,16 +269,13 @@ export function NewSession({ from }: { from?: string }) {
           </div>
 
           {meta.data && !canChat && (
-            <div
-              role="status"
-              className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
-            >
-              <span>还不能提问：没有配置 API Key（或服务以 --read-only 启动）。</span>
+            <Notice tone="amber" className="mt-6 flex flex-wrap items-center justify-between gap-3">
+              <span role="status">还不能提问：没有配置 API Key（或服务以 --read-only 启动）。</span>
               <Link to="/settings" className={buttonClass('secondary', 'xs', 'border-amber-200 dark:border-amber-500/30')}>
                 去设置
                 <ArrowRight className="size-3.5" aria-hidden />
               </Link>
-            </div>
+            </Notice>
           )}
 
           {from && source.isLoading && (
@@ -310,7 +310,7 @@ export function NewSession({ from }: { from?: string }) {
               className="block w-full resize-none rounded-t-2xl bg-transparent px-5 pb-2 pt-5 text-base leading-7 text-foreground outline-none placeholder:text-muted-foreground"
             />
 
-            <div className="border-t border-border px-5 py-4">
+            <div className="border-t border-border px-4 py-4 sm:px-5">
               <LogSourcePicker
                 value={logSource}
                 onLogs={setLogs}
@@ -323,12 +323,12 @@ export function NewSession({ from }: { from?: string }) {
                 ready={!sourceProblem}
               />
             </div>
-            <div className="border-t border-border px-5 py-4">
+            <div className="border-t border-border px-4 py-4 sm:px-5">
               <SourcePicker kind="code" values={code} onChange={setCode} onValidity={setCodeValidity} recent={recent.code} />
             </div>
 
             <Collapse open={advanced} id="advanced-settings">
-              <div className="grid gap-3 border-t border-border px-4 py-4 sm:grid-cols-2">
+              <div className="grid gap-3 border-t border-border px-4 py-4 sm:grid-cols-2 sm:px-5">
                 <div className="space-y-1.5 sm:col-span-2">
                   <label htmlFor="model-input" className="block text-xs font-medium text-muted-foreground">
                     模型
@@ -402,7 +402,7 @@ export function NewSession({ from }: { from?: string }) {
               </div>
             </Collapse>
 
-            <div className="flex items-center gap-3 border-t border-border px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-2.5 sm:px-5">
               <button
                 type="button"
                 onClick={() => setAdvanced((v) => !v)}
@@ -421,7 +421,10 @@ export function NewSession({ from }: { from?: string }) {
                 <span className="max-w-40 truncate">{model || defaultModel || '模型与时间范围'}</span>
                 {extras.length > 0 && <span className="hidden min-w-0 truncate sm:inline">· {extras.join(' · ')}</span>}
                 {timeInvalid ? <span className="shrink-0">· 时间有误</span> : modelUnknown && <span className="shrink-0">· 模型无效</span>}
-                <ChevronDown className={`size-3.5 shrink-0 transition-transform ${advanced ? 'rotate-180' : ''}`} aria-hidden />
+                <ChevronDown
+                  className={`size-3.5 shrink-0 transition-transform duration-200 ${advanced ? 'rotate-180' : ''}`}
+                  aria-hidden
+                />
               </button>
 
               <div className="ml-auto flex min-w-0 items-center gap-3">
@@ -454,10 +457,10 @@ export function NewSession({ from }: { from?: string }) {
                 >
                   开始分析
                   {create.isPending ? (
-                    <Spinner className="border-current/30 border-t-current" />
+                    <Spinner />
                   ) : (
                     <CornerDownLeft
-                      className="size-3.5 opacity-70 transition-transform duration-200 group-hover:translate-y-0.5"
+                      className="size-3.5 opacity-70 transition-transform duration-200 group-hover:translate-y-0.5 motion-reduce:group-hover:translate-y-0"
                       aria-hidden
                     />
                   )}
@@ -511,7 +514,7 @@ export function NewSession({ from }: { from?: string }) {
                       <span className="flex items-center justify-between gap-2 text-sm font-medium text-foreground">
                         {tag}
                         <ArrowUpRight
-                          className="size-3.5 -translate-x-1 translate-y-1 text-brand-strong opacity-0 transition-[opacity,translate] duration-200 group-hover:translate-x-0 group-hover:translate-y-0 group-hover:opacity-100"
+                          className="size-3.5 -translate-x-1 translate-y-1 text-brand-strong opacity-0 transition-[opacity,translate] duration-200 group-hover:translate-x-0 group-hover:translate-y-0 group-hover:opacity-100 motion-reduce:translate-x-0 motion-reduce:translate-y-0"
                           aria-hidden
                         />
                       </span>

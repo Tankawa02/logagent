@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react'
 import { mcpWithSkill, type LogSourceSelection, type LogSourceTab } from '../lib/log-source'
 import { LogSkillPicker } from './LogSkillPicker'
 import { McpPicker } from './McpPicker'
+import { SegmentThumb } from './SegmentThumb'
 import { SourcePicker, type SourceValidity } from './SourcePicker'
 
 const TABS: { key: LogSourceTab; label: string; icon: LucideIcon }[] = [
@@ -59,7 +60,8 @@ export function LogSourcePicker({
             任选其一
           </span>
         </div>
-        <div role="tablist" aria-label="日志来源类型" onKeyDown={onKeyDown} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
+        <div role="tablist" aria-label="日志来源类型" onKeyDown={onKeyDown} className="relative flex gap-0.5 rounded-lg bg-muted p-0.5">
+          <SegmentThumb active={tab} className="rounded-md" />
           {TABS.map(({ key, label, icon: Icon }) => {
             const active = key === tab
             return (
@@ -68,12 +70,13 @@ export function LogSourcePicker({
                 id={logSourceTabId(key)}
                 type="button"
                 role="tab"
+                data-segment={key}
                 aria-selected={active}
                 aria-controls={`log-source-panel-${key}`}
                 tabIndex={active ? 0 : -1}
                 onClick={() => onTab(key)}
-                className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                  active ? 'bg-card text-foreground shadow-card' : 'text-muted-foreground hover:text-foreground'
+                className={`relative inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 <Icon className="size-3.5" aria-hidden />

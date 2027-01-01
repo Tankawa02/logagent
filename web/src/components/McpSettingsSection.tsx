@@ -1,16 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown, CircleAlert, Eye, EyeOff, KeyRound, Pencil, PlugZap, Plus, Shield, ShieldOff, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { api } from '../lib/api'
 import { useModal } from '../lib/hooks'
 import { invalidateMcpSecrets, invalidateMcpServers } from '../lib/query-keys'
 import type { McpConfigResponse, McpServer, McpServerPayload, McpTestResult, McpTransport } from '../lib/types'
 import { useConfirm, useToast } from './Feedback'
-import { Presence } from './Presence'
-import { Badge, Button, Collapse, ErrorBox, Spinner, Switch } from './ui'
+import { Presence, usePresenceProps } from './Presence'
+import { SegmentThumb } from './SegmentThumb'
+import { Badge, Button, Collapse, ErrorBox, inputClass, Spinner, Switch } from './ui'
 
-const FIELD =
-  'h-9 w-full rounded-lg border border-input bg-background px-3 text-[13px] text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground'
+const FIELD = inputClass('md')
 
 const TRANSPORT_LABELS: Record<McpTransport, string> = {
   stdio: 'stdio',
@@ -112,14 +113,14 @@ export function McpSettingsSection() {
   return (
     <section id="mcp" aria-labelledby="mcp-title" className="scroll-mt-14 rounded-xl border border-border bg-card lg:scroll-mt-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
-        <div>
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 id="mcp-title" className="text-sm font-semibold text-foreground">
               MCP 数据源
             </h2>
             <Badge tone="gray">即时生效</Badge>
           </div>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
             接入通用 MCP 服务（stdio / Streamable HTTP / SSE），免下载直连远程日志、指标、文档或其他数据源
           </p>
         </div>
@@ -192,9 +193,9 @@ export function McpSettingsSection() {
                             <p className="truncate font-mono text-xs text-muted-foreground" title={srv.target_preview}>
                               {srv.target_preview || '—'}
                             </p>
-                            {srv.description && <p className="text-xs text-muted-foreground">{srv.description}</p>}
+                            {srv.description && <p className="text-xs leading-5 text-muted-foreground">{srv.description}</p>}
                             {(srv.allow_tools.length > 0 || srv.deny_tools.length > 0) && (
-                              <p className="font-mono text-[11px] text-muted-foreground">
+                              <p className="font-mono text-[11px] leading-4 text-muted-foreground [overflow-wrap:anywhere]">
                                 {srv.allow_tools.length > 0 && `allow: ${srv.allow_tools.join(', ')}`}
                                 {srv.allow_tools.length > 0 && srv.deny_tools.length > 0 && ' · '}
                                 {srv.deny_tools.length > 0 && `deny: ${srv.deny_tools.join(', ')}`}
@@ -426,18 +427,18 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
         <KeyRound className="size-3.5 text-muted-foreground" aria-hidden />
         <h3 className="text-[13px] font-medium text-foreground">MCP 密钥（credentials.toml）</h3>
       </div>
-      <p className="mt-1 text-xs text-muted-foreground">
-        单独保存在 <code className="font-mono">{data.credentials_path}</code>（权限 0600），从不回传原文。在服务配置的{' '}
-        <code className="font-mono">env</code> / <code className="font-mono">headers</code> / <code className="font-mono">url</code> 中用{' '}
-        <code className="font-mono">{'${变量名}'}</code> 引用；同名环境变量优先。
+      <p className="mt-1 text-xs leading-5 text-muted-foreground">
+        单独保存在 <code className="font-mono [overflow-wrap:anywhere]">{data.credentials_path}</code>（权限
+        0600），从不回传原文。在服务配置的 <code className="font-mono">env</code> / <code className="font-mono">headers</code> /{' '}
+        <code className="font-mono">url</code> 中用 <code className="font-mono">{'${变量名}'}</code> 引用；同名环境变量优先。
       </p>
 
       {data.secrets.length > 0 && (
         <ul className="mt-3 divide-y divide-border rounded-lg border border-border bg-background/50">
           {data.secrets.map((sec) => (
             <li key={sec.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <code className="font-mono font-medium text-foreground">{sec.name}</code>
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <code className="font-mono font-medium text-foreground [overflow-wrap:anywhere]">{sec.name}</code>
                 <span className="font-mono text-muted-foreground">{sec.masked}</span>
                 {sec.overridden_by_env && <Badge tone="gray">环境变量优先</Badge>}
               </div>
@@ -466,7 +467,7 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
           className={`${FIELD} font-mono`}
           aria-label="MCP 密钥变量名"
         />
-        <div className="relative">
+        <div className="relative min-w-0">
           <input
             type={visible ? 'text' : 'password'}
             value={value}
@@ -490,6 +491,7 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
         <Button
           type="button"
           variant="secondary"
+          size="md"
           disabled={!name.trim() || !value.trim() || saveSecret.isPending}
           onClick={() => saveSecret.mutate({ secretName: name.trim(), secretValue: value })}
         >
@@ -754,12 +756,14 @@ function McpServerModal({
     if (!save.isPending && canSubmit) save.mutate()
   }
 
+  const presence = usePresenceProps()
   const canSubmit =
     name.trim() !== '' &&
     (transport === 'stdio' ? command.trim() !== '' : url.trim() !== '' || Boolean(server?.url_redacted && !urlTouched))
 
-  return (
+  return createPortal(
     <div
+      {...presence}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 backdrop-blur-[2px] animate-backdrop-in motion-reduce:animate-none sm:p-4"
       onMouseDown={onClose}
     >
@@ -772,18 +776,18 @@ function McpServerModal({
         onKeyDown={onKeyDown}
         onSubmit={onSubmit}
         onMouseDown={(e) => e.stopPropagation()}
-        className="flex max-h-[86dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl animate-dialog-in motion-reduce:animate-none"
+        className="flex max-h-[86dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl outline-none animate-dialog-in motion-reduce:animate-none"
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4">
-          <div>
-            <h2 id="mcp-modal-title" className="text-base font-semibold text-foreground">
+          <div className="min-w-0">
+            <h2 id="mcp-modal-title" className="truncate text-base font-semibold text-foreground">
               {mode === 'create' ? '添加 MCP 服务' : `编辑 MCP 服务 · ${server?.name}`}
             </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
+            <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
               保存到用户级 <code className="font-mono">~/.log-agent/config.toml</code>，支持先测试连接再保存。
             </p>
           </div>
-          <Button variant="ghost" size="icon-sm" type="button" onClick={onClose} aria-label="关闭">
+          <Button variant="ghost" size="icon-sm" className="text-muted-foreground" type="button" onClick={onClose} aria-label="关闭">
             <X className="size-4" aria-hidden />
           </Button>
         </div>
@@ -803,14 +807,17 @@ function McpServerModal({
             </label>
             <div className="space-y-1">
               <span className="block text-xs font-medium text-foreground">传输协议</span>
-              <div className="grid grid-cols-3 gap-1 rounded-lg border border-input bg-muted/40 p-0.5">
+              <div className="relative grid grid-cols-3 gap-0.5 rounded-lg bg-muted p-0.5">
+                <SegmentThumb active={transport} className="rounded-md" />
                 {(['stdio', 'http', 'sse'] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
+                    data-segment={t}
+                    aria-pressed={transport === t}
                     onClick={() => setTransport(t)}
-                    className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
-                      transport === t ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
+                    className={`relative rounded-md px-2 py-1.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                      transport === t ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     {t === 'stdio' ? 'stdio' : t.toUpperCase()}
@@ -962,13 +969,14 @@ function McpServerModal({
               取消
             </Button>
             <Button type="submit" variant="primary" disabled={!canSubmit || save.isPending}>
-              {save.isPending && <Spinner className="border-white/40 border-t-white" />}
+              {save.isPending && <Spinner />}
               保存
             </Button>
           </div>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -1003,14 +1011,14 @@ function KvEditor({
                 aria-label={`${label}键名`}
                 onChange={(e) => onChange(rows.map((r) => (r.id === row.id ? { ...r, key: e.target.value } : r)))}
                 placeholder="键名"
-                className={`${FIELD} h-8 font-mono text-xs`}
+                className={inputClass('sm', 'font-mono text-xs')}
               />
               <input
                 value={row.value}
                 aria-label={`${label}值`}
                 onChange={(e) => onChange(rows.map((r) => (r.id === row.id ? { ...r, value: e.target.value, masked: undefined } : r)))}
                 placeholder={row.masked ? `已保存（${row.masked}），留空保留原值` : '值或 ${VAR_NAME}'}
-                className={`${FIELD} h-8 font-mono text-xs`}
+                className={inputClass('sm', 'font-mono text-xs')}
               />
               <button
                 type="button"

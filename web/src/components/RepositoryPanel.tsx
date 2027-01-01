@@ -9,10 +9,9 @@ import { hasEmbeddedCredentials, refLabel } from '../lib/repositories'
 import { isComposingEvent } from '../lib/shortcuts'
 import type { RepositorySnapshot } from '../lib/types'
 import { useConfirm, useToast } from './Feedback'
-import { Button, EmptyState, ErrorBox, Spinner } from './ui'
+import { Button, Collapse, EmptyState, ErrorBox, inputClass, Spinner } from './ui'
 
-const FIELD =
-  'h-9 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40'
+const FIELD = inputClass('md', 'min-w-0 flex-1')
 
 function enter(event: KeyboardEvent<HTMLInputElement>, submit: () => void) {
   if (event.key !== 'Enter' || isComposingEvent(event)) return
@@ -61,11 +60,11 @@ function SwitchBranch({
             <option key={name} value={name} />
           ))}
         </datalist>
-        <Button variant="primary" onClick={submit} disabled={disabled || !typed.trim()}>
+        <Button variant="primary" size="md" onClick={submit} disabled={disabled || !typed.trim()}>
           {legacy ? '重新导入' : '切换'}
         </Button>
         {!legacy && (
-          <Button onClick={() => onSwitch({ ref: '' })} disabled={disabled}>
+          <Button size="md" onClick={() => onSwitch({ ref: '' })} disabled={disabled}>
             默认分支
           </Button>
         )}
@@ -249,7 +248,7 @@ export function RepositoryPanel({
             disabled={list.isFetching || busy}
             title="刷新本地清单"
           >
-            <RefreshCw className={list.isFetching ? 'size-3.5 animate-spin' : 'size-3.5'} />
+            <RefreshCw className={list.isFetching ? 'motion-essential size-3.5 animate-spin' : 'size-3.5'} />
             刷新
           </Button>
           {!readOnly && (
@@ -294,7 +293,7 @@ export function RepositoryPanel({
           const locked = protectedVersion(item)
           return (
             <div key={item.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 text-xs">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 tabular-nums text-muted-foreground">
                 <span className="inline-flex max-w-52 items-center gap-1 text-foreground" title={refLabel(item)}>
                   <GitBranch className="size-3.5 shrink-0" />
                   <span className="truncate">{refLabel(item)}</span>
@@ -345,15 +344,15 @@ export function RepositoryPanel({
         return (
           <section key={head.key} className="rounded-xl border border-border bg-card px-3 pb-1 pt-3 sm:px-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand-strong">
                   <FolderGit2 className="size-4" />
                 </span>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <h3 title={head.project} className="truncate text-sm font-semibold">
                     {head.project}
                   </h3>
-                  <p className="text-xs text-muted-foreground">{head.host || '旧版快照 · 地址未知'}</p>
+                  <p className="truncate text-xs text-muted-foreground">{head.host || '旧版快照 · 地址未知'}</p>
                 </div>
               </div>
               {!readOnly && (
@@ -365,7 +364,10 @@ export function RepositoryPanel({
                     onClick={() => setSwitching(switching === head.id ? '' : head.id)}
                   >
                     {head.host ? '切换分支' : '补充地址'}
-                    <ChevronDown className="size-3.5" />
+                    <ChevronDown
+                      className={`size-3.5 transition-transform duration-200 ${switching === head.id ? 'rotate-180' : ''}`}
+                      aria-hidden
+                    />
                   </Button>
                   {head.host && (
                     <Button size="xs" disabled={busy} onClick={() => action.mutate({ kind: 'sync', item: head, body: {} })}>
@@ -377,9 +379,9 @@ export function RepositoryPanel({
               )}
             </div>
             {renderVersion(head)}
-            {switching === head.id && (
+            <Collapse open={switching === head.id} lazy>
               <SwitchBranch item={head} disabled={busy} onSwitch={(body) => action.mutate({ kind: 'sync', item: head, body })} />
-            )}
+            </Collapse>
             {history.length > 0 && (
               <div className="border-t border-border/70 py-1">
                 <Button
@@ -391,9 +393,11 @@ export function RepositoryPanel({
                 >
                   <History className="size-3.5" />
                   历史版本 · {history.length}
-                  <ChevronDown className={'size-3.5 ' + (open ? 'rotate-180' : '')} />
+                  <ChevronDown className={`size-3.5 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} aria-hidden />
                 </Button>
-                {open && history.map(renderVersion)}
+                <Collapse open={open} lazy>
+                  {history.map(renderVersion)}
+                </Collapse>
               </div>
             )}
           </section>
