@@ -14,7 +14,7 @@ import random
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, time
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -27,9 +27,10 @@ from .timefilter import (
     WindowTracker,
     default_timezone,
     default_window,
+    epoch_delta,
     find_timestamp,
+    local_datetime,
     parse_window,
-    utc_stamp,
 )
 from .tooloutput import ToolOutput, _err, _hint, _ok
 
@@ -245,7 +246,7 @@ def _compile_optional(pattern: str, regex: bool, ignore_case: bool) -> tuple[re.
 
 def _stamp_epoch(stamp: datetime | time) -> tuple[float, bool]:
     if isinstance(stamp, datetime):
-        return utc_stamp(stamp).timestamp(), False
+        return epoch_delta(stamp) // timedelta(seconds=1), False
     # time-only：映射到当天秒数
     return stamp.hour * 3600 + stamp.minute * 60 + stamp.second + stamp.microsecond / 1e6, True
 
@@ -257,8 +258,8 @@ def _format_bucket_label(epoch: float, width: int, time_only: bool) -> str:
         m, s = divmod(rem, 60)
         return f"{h:02d}:{m:02d}" if width >= 60 and s == 0 else f"{h:02d}:{m:02d}:{s:02d}"
     tz = default_timezone()
-    dt = datetime.fromtimestamp(epoch, tz=UTC).astimezone(tz)
-    return dt.strftime("%Y-%m-%d %H:%M") if width >= 60 else dt.strftime("%Y-%m-%d %H:%M:%S")
+    dt = local_datetime(timedelta(seconds=epoch), tz)
+    return dt.replace(tzinfo=None).isoformat(sep=" ", timespec="minutes" if width >= 60 else "seconds")
 
 
 def aggregate_logs(

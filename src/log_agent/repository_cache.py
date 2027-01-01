@@ -10,9 +10,10 @@ import shutil
 import sqlite3
 import stat
 import time
+import uuid
 from collections import defaultdict
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -314,6 +315,47 @@ def _remove_readonly(function, filename, error) -> None:
         raise error[1]
 
 
+def _stage_cleanup(root: Path, db: sqlite3.Connection, paths: list[Path]) -> list[Path]:
+    """在写锁内移走整批快照。失败时先恢复原目录，再让外层事务回滚。"""
+    db.execute("CREATE TABLE IF NOT EXISTS cleanup_retry (name TEXT PRIMARY KEY)")
+    # 只重试上次删除失败且在索引登记过的目录，不能按前缀扫掉其他进程正在使用的目录。
+    retries = [
+        root / name for (name,) in db.execute("SELECT name FROM cleanup_retry")
+        if re.fullmatch(r"\.cleanup-[0-9a-f]{32}", name)
+    ]
+    db.execute("DELETE FROM cleanup_retry")
+    trash = root / f".cleanup-{uuid.uuid4().hex}"
+    with ExitStack() as rollback:
+        trash.mkdir(mode=0o700)
+        rollback.callback(trash.rmdir)
+        for path in paths:
+            if _linked(path) or path.resolve().parent != root:
+                raise CacheConflict("快照路径已变化，无法清理")
+            staged = path.rename(trash / path.name)
+            rollback.callback(staged.rename, path)
+            db.execute("DELETE FROM snapshots WHERE name = ?", (path.name,))
+        # 先确认提交成功，再撤销回滚动作。某个目录恢复失败也会尝试恢复其他目录。
+        db.commit()
+        rollback.pop_all()
+    return [trash, *retries]
+
+
+def _purge_cleanup(root: Path, batches: list[Path]) -> None:
+    failed = []
+    for batch in batches:
+        if _linked(batch):
+            raise CacheConflict("暂存目录路径已变化，无法清理")
+        try:
+            shutil.rmtree(batch, onerror=_remove_readonly if os.name == "nt" else None)
+        except OSError:
+            if batch.exists():
+                failed.append(batch.name)
+    if failed:
+        with _index(root, write=True) as db:
+            db.executemany("INSERT OR IGNORE INTO cleanup_retry VALUES (?)", [(name,) for name in failed])
+        raise RepositoryError("快照已移出清单，部分文件未能删除，下次清理时会重试")
+
+
 def clean_snapshots(
     ids: list[str],
     db_path: Path | None = None,
@@ -341,10 +383,6 @@ def clean_snapshots(
             raise CacheConflict("有分析会话正在使用所选快照，请等运行结束后再清理")
         if not force and selected.intersection(refs):
             raise CacheConflict("会话或历史报告仍在使用所选快照，不能清理")
-        for key in selected:
-            path = Path(snapshots[key].path)
-            if _linked(path) or path.resolve().parent != root:
-                raise CacheConflict("快照路径已变化，无法清理")
-            shutil.rmtree(path, onerror=_remove_readonly if os.name == "nt" else None)
-            db.execute("DELETE FROM snapshots WHERE name = ?", (key,))
-        return sum(snapshots[i].size for i in selected)
+        batches = _stage_cleanup(root, db, [Path(snapshots[key].path) for key in selected])
+    _purge_cleanup(root, batches)
+    return sum(snapshots[i].size for i in selected)

@@ -23,7 +23,7 @@ from typing import Any
 from ..logfile import open_log
 from ..logformat import is_stack_line, level_and_body, line_record
 from ..redact import redact_log
-from ..timefilter import find_timestamp
+from ..timefilter import epoch_delta, find_timestamp, local_datetime
 from ..tools import _error_signature
 
 # 展示用桶宽候选（秒）：从 1 秒到 1 天，挑第一个让桶数不超过目标值的
@@ -55,12 +55,9 @@ class FileScan:
     time_only: bool
 
 
-def _epoch(stamp: datetime | time, tz: tzinfo, anchor: date = _TIME_ONLY_DATE) -> tuple[int, bool]:
-    if isinstance(stamp, time):
-        value = datetime.combine(anchor, stamp.replace(tzinfo=None), tzinfo=tz)
-        return int(value.timestamp()), True
-    value = stamp if stamp.tzinfo is not None else stamp.replace(tzinfo=tz)
-    return int(value.timestamp()), False
+def _epoch(stamp: datetime, tz: tzinfo) -> int:
+    # 直接向下取整，避免负秒向零取整和 9999 年末的浮点舍入。
+    return epoch_delta(stamp, tz) // timedelta(seconds=1)
 
 
 def scan_file(path: str | Path, tz: tzinfo, encoding: str | None = None) -> FileScan:
@@ -86,8 +83,8 @@ def _scan(log, source: str, tz: tzinfo) -> FileScan:
         pending = list(seconds.items())
         seconds.clear()
         for epoch, bucket in pending:
-            wall = datetime.fromtimestamp(epoch, UTC).replace(tzinfo=None) + offset
-            key = int(wall.replace(tzinfo=tz).timestamp())
+            wall = local_datetime(timedelta(seconds=epoch) + offset, UTC).replace(tzinfo=None)
+            key = _epoch(wall, tz)
             existing = seconds.get(key)
             if existing is None:
                 seconds[key] = bucket
@@ -116,13 +113,11 @@ def _scan(log, source: str, tz: tzinfo) -> FileScan:
             if only:
                 wall = datetime.combine(anchor, stamp).replace(tzinfo=None)
                 if previous and previous - wall > timedelta(hours=12):
-                    wall += timedelta(days=1)
+                    wall = wall + timedelta(days=1) if anchor < date.max else datetime.max
                 elif previous and wall - previous > timedelta(hours=12):
-                    wall -= timedelta(days=1)
-                anchor = wall.date()
-                current, _ = _epoch(wall, UTC if time_only else tz)
+                    wall = wall - timedelta(days=1) if anchor > date.min else datetime.min
             else:
-                wall = (stamp if stamp.tzinfo is None else stamp.astimezone(tz)).replace(tzinfo=None)
+                wall = stamp if stamp.tzinfo is None else local_datetime(epoch_delta(stamp), tz).replace(tzinfo=None)
                 if time_only and previous is not None:
                     offset = wall.date() - previous.date()
                     gap = datetime.combine(previous.date(), wall.time()) - previous
@@ -131,10 +126,10 @@ def _scan(log, source: str, tz: tzinfo) -> FileScan:
                     elif gap > timedelta(hours=12):
                         offset += timedelta(days=1)
                     rebase(offset)
-                anchor = wall.date()
-                current, _ = _epoch(stamp, tz)
+            anchor = wall.date()
             previous = wall
             time_only = time_only and only
+            current = _epoch(wall, UTC if time_only else tz)
             timestamped += 1
         elif not parsed:
             continue  # 堆栈续行、多行 SQL：属于上一条日志，不单独计数
@@ -213,8 +208,8 @@ def build_timeline(
     start, end = min(all_seconds), max(all_seconds)
     width = pick_width(end - start + 1, target_buckets)
     # 按会话时区对齐桶边界：分钟 / 小时 / 天桶从整点开始，界面刻度才好读
-    offset = int(datetime.fromtimestamp(start, tz).utcoffset().total_seconds()) if width >= 60 else 0
-    origin = (start + offset) // width * width - offset
+    offset = int(local_datetime(timedelta(seconds=start), tz).utcoffset().total_seconds()) if width >= 60 else 0
+    origin = max(_epoch(datetime.min, tz), (start + offset) // width * width - offset)
     count = (end - origin) // width + 1
 
     buckets: list[dict[str, Any]] = [
@@ -273,7 +268,7 @@ def build_timeline(
 
 
 def _iso(epoch: int, tz: tzinfo) -> str:
-    return datetime.fromtimestamp(epoch, tz).isoformat()
+    return local_datetime(timedelta(seconds=epoch), tz).isoformat()
 
 
 def _tz_name(tz: tzinfo) -> str:

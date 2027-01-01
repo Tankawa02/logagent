@@ -49,6 +49,49 @@ def test_upper_bound_includes_whole_precision() -> None:
     assert parse_bound("2026-06-09T14:05:30", upper=False).value == datetime(2026, 6, 9, 14, 5, 30)
 
 
+@pytest.mark.parametrize("raw", [
+    "9999-12-31", "9999-12-31 23:59", "9999-12-31 23:59:59", "9999-12-31 23:59:59.999999",
+])
+def test_upper_bound_and_out_of_order_tolerance_at_calendar_end(raw):
+    window = parse_window(None, raw)
+    assert window.until.value == datetime.max
+    assert window.contains(datetime.max)
+    assert not window.past_end(datetime.max)
+    assert not parse_window(None, "9999-12-31 23:58").past_end(datetime.max)
+
+
+def test_extreme_offsets_keep_their_order_and_clock_time():
+    early = "0001-01-01T00:00:00+08:00"
+    late = "9999-12-31T23:59:59-08:00"
+    window = parse_window("0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z")
+    assert not window.contains(find_timestamp(early)[1])
+    assert not window.contains(find_timestamp(late)[1])
+    assert window.past_end(find_timestamp(late)[1])
+    assert WindowTracker(parse_window(early, late)).accept(early)
+    assert WindowTracker(parse_window("16:00", "16:00")).accept(early)
+    assert WindowTracker(parse_window("07:59", "07:59")).accept(late)
+    with timefilter.override_timezone("+08:00"):
+        assert WindowTracker(parse_window(early, None)).accept("0001-01-01 00:00:00 INFO local")
+
+
+def test_invalid_json_clock_or_date_does_not_hide_other_fields():
+    assert find_timestamp('{"time":"0000-01-01T00:00:00Z"}') is None
+    assert find_timestamp('{"time":"24:01:02"}') is None
+    found = find_timestamp('{"timestamp":"0000-01-01T00:00:00Z","time":"2026-01-01T01:02:03Z"}')
+    assert found[1] == datetime(2026, 1, 1, 1, 2, 3, tzinfo=UTC)
+
+
+def test_extreme_dates_in_aggregate_and_trace(tmp_path):
+    log = tmp_path / "edge.log"
+    log.write_text("2026-01-01 12:00:00 INFO T42 normal\n"
+                   "0001-01-01 00:00:00+08:00 ERROR T42 early\n"
+                   "9999-12-31 23:59:59-08:00 ERROR T42 late\n", encoding="utf-8")
+    result = tools.aggregate_logs(str(log), mode="time_series")
+    assert result.status == "ok" and result.meta["extracted"] == 3
+    trace = tools.trace_request([str(log)], "T42")
+    assert trace.index("early") < trace.index("normal") < trace.index("late")
+
+
 @pytest.mark.parametrize("bad", ["yesterday", "14", "2026-06-09 25:00"])
 def test_parse_bound_rejects_garbage(bad: str) -> None:
     with pytest.raises(ValueError, match="无法识别"):
