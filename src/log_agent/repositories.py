@@ -1,10 +1,11 @@
-"""把用户指定的远程仓库导入本地。只在用户添加来源时联网，会话只保存快照路径。"""
+"""按需查询远程分支、导入源码。会话只保存本地快照路径。"""
 
 from __future__ import annotations
 
 import hashlib
 import os
 import re
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -22,7 +23,6 @@ from .archives import (
     ArchiveError,
     _extract_into,
 )
-from .inputs import data_dir
 
 MAX_FILES = 50_000
 GIT_DEPTH = 100
@@ -39,6 +39,14 @@ class Repository:
     project: str
     ssh: bool
     ref: str
+
+    @property
+    def key(self) -> str:
+        return hashlib.sha256(f"{self.host}/{self.project}".encode()).hexdigest()[:12]
+
+    def snapshot_name(self, method: str, digest: str) -> str:
+        name = self.project.split("/")[-1][:60]
+        return f"{name}-{self.key}-{method}-{digest[:12]}"
 
     @property
     def git_url(self) -> str:
@@ -90,14 +98,47 @@ def parse_repository(value: str) -> Repository:
     return Repository(host, "/".join(parts), scheme != "https://", ref)
 
 
-def _clone(repo: Repository, dest: Path) -> str:
-    """仅克隆时使用现有凭据。检出前检查大小，检出时禁用全局过滤器、子模块、钩子和软链。"""
+def _git_env(repo: Repository) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(
         GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="", SSH_ASKPASS="", GCM_INTERACTIVE="never",
         GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10",
         GIT_ALLOW_PROTOCOL="ssh" if repo.ssh else "https", GIT_LFS_SKIP_SMUDGE="1",
     )
+    return env
+
+
+def remote_branches(repo: Repository) -> list[str]:
+    """直接查询远端，浅克隆的本地分支列表并不完整。"""
+    try:
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as output:
+            subprocess.run(
+                ["git", "-c", "http.followRedirects=false", "ls-remote", "--heads", "--", repo.git_url],
+                cwd=tmp, env=_git_env(repo), stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL,
+                check=True, timeout=20,
+            )
+            output.seek(0)
+            names = []
+            for line in output:
+                _, sep, name = line.rstrip().partition(b"\trefs/heads/")
+                if not sep or not name.isascii():
+                    continue
+                ref = name.decode("ascii")
+                try:
+                    parse_repository(f"{repo.git_url}#{ref}")
+                except RepositoryError:
+                    continue
+                names.append(ref)
+                if len(names) >= 500:
+                    break
+            return names
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RepositoryError("无法读取远程分支，可手动输入分支或标签名。") from exc
+
+
+def _clone(repo: Repository, dest: Path) -> str:
+    """仅克隆时使用现有凭据。检出前检查大小，检出时禁用全局过滤器、子模块、钩子和软链。"""
+    env = _git_env(repo)
 
     def run(cwd: Path, *args: str, output=subprocess.DEVNULL) -> bytes:
         result = subprocess.run(
@@ -175,9 +216,11 @@ def _unpack(archive: Path, dest: Path) -> Path:
 
 
 def import_repository(value: str, *, root: Path | None = None) -> ImportedRepository:
+    from .repository_cache import cache_root, publish
+
     repo = parse_repository(value)
     try:
-        root = (root or data_dir() / "repositories").expanduser().resolve()
+        root = cache_root(root)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         # 同一版本共用路径。分支推进时创建新快照，不能原地 pull 改写旧会话的证据。
         with tempfile.TemporaryDirectory(dir=root, prefix=".import-", ignore_cleanup_errors=True) as tmp:
@@ -192,14 +235,7 @@ def import_repository(value: str, *, root: Path | None = None) -> ImportedReposi
                 method = "zip"
 
             source.chmod(0o700)
-            name = repo.project.split("/")[-1][:60]
-            key = hashlib.sha256(f"{repo.host}/{repo.project}".encode()).hexdigest()[:12]
-            target = root / f"{name}-{key}-{method}-{digest[:12]}"
-            try:
-                source.rename(target)
-            except OSError:
-                if target.is_symlink() or not target.is_dir():
-                    raise
+            target = publish(root, source, repo, method, digest)
             return ImportedRepository(target, method)
-    except OSError as exc:
+    except (OSError, sqlite3.Error) as exc:
         raise RepositoryError("无法在本地保存仓库，请检查目录权限和可用空间") from exc

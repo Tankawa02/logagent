@@ -17,6 +17,7 @@ import './styles.css'
 const ExperiencePage = lazy(() => import('./pages/ExperiencePage').then((m) => ({ default: m.ExperiencePage })))
 const MemoryPage = lazy(() => import('./pages/MemoryPage').then((m) => ({ default: m.MemoryPage })))
 const NewSession = lazy(() => import('./pages/NewSession').then((m) => ({ default: m.NewSession })))
+const RepositoriesPage = lazy(() => import('./pages/RepositoriesPage').then((m) => ({ default: m.RepositoriesPage })))
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 const SkillsPage = lazy(() => import('./pages/SkillsPage').then((m) => ({ default: m.SkillsPage })))
 const TraceDetail = lazy(() => import('./pages/TraceDetail').then((m) => ({ default: m.TraceDetail })))
@@ -143,6 +144,8 @@ const traceDetailRoute = createRoute({
 
 const skillsRoute = createRoute({ getParentRoute: () => ownerRoute, path: '/skills', component: SkillsPage })
 
+const repositoriesRoute = createRoute({ getParentRoute: () => ownerRoute, path: '/repositories', component: RepositoriesPage })
+
 const memoryRoute = createRoute({ getParentRoute: () => ownerRoute, path: '/memory', component: MemoryPage })
 
 const experienceRoute = createRoute({ getParentRoute: () => ownerRoute, path: '/experience', component: ExperiencePage })
@@ -180,6 +183,7 @@ const router = createRouter({
       sessionRoute,
       traceRoute,
       traceDetailRoute,
+      repositoriesRoute,
       skillsRoute,
       memoryRoute,
       experienceRoute,

@@ -149,8 +149,10 @@ class SessionStore:
     def touch(self, name: str, logs: list[str], code: list[str], model: str, settings: dict | None = None,
               *, reserved: bool = False) -> None:
         """登记会话（首次）或更新它当前使用的日志/源码/模型。"""
+        from .repository_cache import guard_session_sources
+
         now = _now()
-        with self.conn:
+        with guard_session_sources(self.conn, code, logs), self.conn:
             if reserved:
                 updated = self.conn.execute(
                     "UPDATE log_agent_sessions SET logs = ?, code = ?, model = ?, updated_at = ? WHERE name = ?",

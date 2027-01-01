@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from log_agent import repositories as repos
+from log_agent import repository_cache as cache
 from log_agent.gittools import recent_changes
 
 URL = "https://github.com/example/checkout"
@@ -103,7 +104,7 @@ def _archive(name="checkout-main/service.py", content="print(1)"):
     return buffer.getvalue()
 
 
-def _fallback(monkeypatch, data, status=200):
+def _fallback(monkeypatch, data, status=200, *, ref="HEAD"):
     def unavailable(repo, dest):
         dest.mkdir()
         (dest / "partial").write_text("discard")
@@ -111,7 +112,7 @@ def _fallback(monkeypatch, data, status=200):
 
     @contextmanager
     def stream(method, url, **kwargs):
-        assert url == "https://codeload.github.com/example/checkout/zip/HEAD"
+        assert url == f"https://codeload.github.com/example/checkout/zip/{ref}"
         assert not kwargs["follow_redirects"] and "Authorization" not in kwargs["headers"]
         yield httpx.Response(status, request=httpx.Request(method, url), stream=httpx.ByteStream(data))
 
@@ -125,11 +126,27 @@ def test_zip_fallback_registers_only_the_unwrapped_source_tree(tmp_path, monkeyp
     assert source.method == "zip"
     assert {p.name for p in source.path.iterdir()} == {"service.py", "__init__.py"}
     assert repos.import_repository(URL, root=tmp_path) == source
-    assert list(tmp_path.iterdir()) == [source.path]
+    assert [p for p in tmp_path.iterdir() if p.is_dir()] == [source.path]
     _fallback(monkeypatch, _archive(content="print(2)"))
     updated = repos.import_repository(URL, root=tmp_path)
     assert updated.path != source.path
     assert (source.path / "service.py").read_text() == "print(1)"
+
+
+def test_switch_and_update_without_git(monkeypatch):
+    _fallback(monkeypatch, _archive())
+    original = repos.import_repository(URL)
+    _fallback(monkeypatch, _archive(content="release 1"), ref="release/v2")
+    switched = cache.sync_snapshot(original.path.name, "release/v2")
+    assert cache.sync_snapshot(switched.path.name) == switched
+    _fallback(monkeypatch, _archive(content="release 2"), ref="release/v2")
+    updated = cache.sync_snapshot(switched.path.name)
+    assert (switched.path / "service.py").read_text() == "release 1"
+    assert (updated.path / "service.py").read_text() == "release 2"
+    items = cache.list_snapshots()
+    assert [item.ref for item in items] == ["release/v2", "release/v2", ""]
+    assert all(item.method == "zip" for item in items)
+    assert items[0].id == updated.path.name and items[0].current
 
 
 @pytest.mark.parametrize(("data", "status", "error"), [

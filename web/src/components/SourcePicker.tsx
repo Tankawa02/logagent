@@ -1,13 +1,15 @@
-import { useQueries } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleAlert, CircleCheck, Download, FolderGit2, FolderOpen, History, Plus, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { api } from '../lib/api'
 import { LOG_UPLOAD_ACCEPT, LOG_UPLOAD_MAX_BYTES } from '../lib/attachments'
 import { baseName, distinctNames } from '../lib/format'
+import { hasEmbeddedCredentials, selectSnapshot, snapshotLabel } from '../lib/repositories'
 import type { FsGlob } from '../lib/types'
 import { useToast } from './Feedback'
 import { FileBrowser } from './FileBrowser'
 import { Presence } from './Presence'
+import { RepositoryPanel } from './RepositoryPanel'
 import { Button, Spinner } from './ui'
 
 function parentOf(path: string): string {
@@ -64,6 +66,8 @@ export function SourcePicker({
   recent?: string[]
 }) {
   const [browsing, setBrowsing] = useState(false)
+  const [managing, setManaging] = useState(false)
+  const client = useQueryClient()
   const [uploading, setUploading] = useState(false)
   const [importError, setImportError] = useState<string | null>(null)
   const [fetching, setFetching] = useState(false)
@@ -75,6 +79,11 @@ export function SourcePicker({
   const suggestionNames = distinctNames(suggestions)
   const [typed, setTyped] = useState('')
   const isLog = kind === 'log'
+  const catalog = useQuery({
+    queryKey: ['repositories'],
+    queryFn: api.repositories,
+    enabled: !isLog && values.some((p) => !repositories.has(p) && /-(git|zip)-[0-9a-f]{12}$/.test(p)),
+  })
   const remote = !isLog && isRepository(typed.trim())
   const repositoryIssue = fetching ? '正在拉取源码…' : remote ? '请先拉取仓库或清空地址' : undefined
   const label = isLog ? '日志文件' : '源码目录'
@@ -144,7 +153,7 @@ export function SourcePicker({
   async function fetchRepository() {
     const url = typed.trim()
     if (fetching) return
-    if (url.includes('?') || /:\/\/[^/]*@/.test(url.replace(/^ssh:\/\/git@/i, 'ssh://'))) {
+    if (hasEmbeddedCredentials(url)) {
       setImportError('请移除仓库地址中的凭据和查询参数，在运行 log-agent 的机器上配置 Git 凭据。')
       return
     }
@@ -152,6 +161,7 @@ export function SourcePicker({
     setImportError(null)
     try {
       const { path, method } = await api.importRepository(url)
+      void client.invalidateQueries({ queryKey: ['repositories'] })
       setRepositories((previous) => new Map(previous).set(path, { url, method }))
       add([path])
       setTyped('')
@@ -213,6 +223,16 @@ export function SourcePicker({
             {label}
           </label>
           <span className="rounded bg-muted px-1.5 text-xs text-muted-foreground">可选</span>
+          <Button
+            className="ml-auto text-brand-strong"
+            size="xs"
+            variant="ghost"
+            aria-expanded={managing}
+            disabled={remote || fetching}
+            onClick={() => setManaging(!managing)}
+          >
+            {managing ? '收起仓库' : '仓库管理'}
+          </Button>
         </div>
       )}
 
@@ -221,7 +241,8 @@ export function SourcePicker({
           {values.map((value, i) => {
             const status = statuses[i]
             const bad = status.state === 'error'
-            const repo = repositories.get(value)
+            const saved = !isLog && catalog.data?.items.find((i) => i.path === value)
+            const repo = repositories.get(value) ?? (saved && { url: snapshotLabel(saved), method: saved.method })
             return (
               <li key={value}>
                 <div
@@ -367,6 +388,20 @@ export function SourcePicker({
         </p>
       )}
 
+      {!isLog && managing && !remote && (
+        <div className="mt-2 max-h-96 overflow-y-auto rounded-xl border border-border bg-muted/30 p-3">
+          <RepositoryPanel
+            compact
+            selected={values}
+            onUse={(item, group) => {
+              const url = snapshotLabel(item)
+              setRepositories((previous) => new Map(previous).set(item.path, { url, method: item.method }))
+              onChange(selectSnapshot(values, item, group))
+              setManaging(false)
+            }}
+          />
+        </div>
+      )}
       {remote ? (
         <p role="status" className="mt-2 text-xs text-muted-foreground">
           {fetching ? '正在拉取源码，Git 不可用时会尝试下载公开 ZIP…' : '支持 HTTPS / SSH，可在地址末尾加 #分支或标签。请勿粘贴令牌。'}
