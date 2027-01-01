@@ -1,3 +1,5 @@
+import { memo } from 'react'
+
 /** 示意用的日志量曲线：平稳 → 一处错误尖峰 → 恢复。纯装饰，不代表真实数据 */
 const COUNT = 72
 const SPIKE = 50
@@ -9,7 +11,7 @@ const BARS = Array.from({ length: COUNT }, (_, i) => {
   return { height: Math.min(1, wave + spike * 0.62) * HEIGHT, error: spike > 0.25 }
 })
 
-function Bars({ className, errorClass }: { className: string; errorClass: string }) {
+const Bars = memo(function Bars({ className, errorClass }: { className: string; errorClass: string }) {
   return (
     <svg viewBox={`0 0 ${COUNT * 10} ${HEIGHT}`} preserveAspectRatio="none" className="absolute inset-0 size-full">
       {BARS.map((bar, i) => (
@@ -25,12 +27,12 @@ function Bars({ className, errorClass }: { className: string; errorClass: string
       ))}
     </svg>
   )
-}
+})
 
 const LIT = { className: 'fill-primary/70', errorClass: 'fill-red-500' }
 
 /** 首页输入框上沿的「日志信号带」：光从左到右扫过，柱子依次亮起；系统要求减少动态效果时改为原地明暗 */
-export function SignalBand({ className = '' }: { className?: string }) {
+export const SignalBand = memo(function SignalBand({ className = '' }: { className?: string }) {
   return (
     <div
       aria-hidden
@@ -51,4 +53,4 @@ export function SignalBand({ className = '' }: { className?: string }) {
       </div>
     </div>
   )
-}
+})

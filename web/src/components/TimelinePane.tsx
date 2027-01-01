@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { BarChart3, MessageSquarePlus, PlugZap, SlidersHorizontal, X } from 'lucide-react'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, scopeKey, type Scope } from '../lib/api'
 import { baseName, formatRange, formatWidth, shortRange, shortStamp } from '../lib/format'
 import { bucketAt } from '../lib/time-jump'
@@ -68,7 +68,6 @@ export function TimelinePane({
   /** undefined：还没手动选过，跟随回答里点的时间点或错误最多的时段；null：用户关掉了详情 */
   const [picked, setPicked] = useState<number | null | undefined>(undefined)
   const [mode, setMode] = useState<TimelineMode>('all')
-  const [hover, setHover] = useState<number | null>(null)
   const [pickedFor, setPickedFor] = useState(at)
   if (pickedFor !== at) {
     setPickedFor(at)
@@ -76,17 +75,23 @@ export function TimelinePane({
   }
   const timeline = useQuery({
     queryKey: [...scopeKey(scope), 'timeline', buckets],
-    queryFn: () => api.timeline(scope, buckets!),
+    queryFn: ({ signal }) => api.timeline(scope, buckets!, signal),
     enabled: buckets !== null,
     staleTime: 60_000,
   })
   const data = timeline.data
   const focused = useMemo(() => (data && at ? bucketAt(data.buckets, at) : null), [data, at])
-  const selected = picked !== undefined ? picked : (focused ?? (data ? peakBucket(data) : null))
+  const rawSelected = picked !== undefined ? picked : (focused ?? (data ? peakBucket(data) : null))
+  const selected = rawSelected !== null && data && rawSelected >= 0 && rawSelected < data.buckets.length ? rawSelected : null
   const setSelected = setPicked
   const bucket = selected !== null ? data?.buckets[selected] : undefined
+  const multiDay = useMemo(() => (data ? spansDays(data) : false), [data])
   const noFiles = Boolean(data && data.files.length === 0)
   const hasBuckets = Boolean(data && data.buckets.length > 0)
+  const closeDetail = useCallback(() => setPicked(null), [])
+  const askBucket = useCallback(() => {
+    if (bucket && data) onAsk(spikeQuestion(bucket, data))
+  }, [bucket, data, onAsk])
 
   return (
     <div ref={root} className="flex h-full min-h-0 flex-col">
@@ -127,7 +132,6 @@ export function TimelinePane({
               onChange={(v) => {
                 setBuckets(Number(v))
                 setSelected(null)
-                setHover(null)
               }}
               options={BUCKET_CHOICES.map((n) => ({ value: String(n), label: `约 ${n} 格` }))}
             />
@@ -165,37 +169,14 @@ export function TimelinePane({
         )}
         {data && !noFiles && (
           <>
-            {!!data.spikes.length && (
-              <div className="flex flex-wrap items-center gap-1.5 px-4 pt-3">
-                <span className="micro-label mr-0.5">错误尖峰</span>
-                {data.spikes.slice(0, SPIKE_CHIPS).map((i) => {
-                  const b = data.buckets[i]
-                  return (
-                    <button
-                      key={i}
-                      type="button"
-                      aria-pressed={selected === i}
-                      aria-label={`${formatRange(b.start, b.end, data.time_only)}，${b.error} 条错误`}
-                      onClick={() => setSelected(i)}
-                      onMouseEnter={() => setHover(i)}
-                      onMouseLeave={() => setHover(null)}
-                      className={`num inline-flex h-6 items-center gap-1.5 rounded-md border px-1.5 text-[11px] transition-[background-color,box-shadow,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                        selected === i
-                          ? 'border-rose-500/40 bg-rose-500/20 text-rose-800 ring-1 ring-rose-400/60 dark:bg-rose-500/25 dark:text-rose-200'
-                          : 'border-rose-500/25 bg-rose-500/8 text-rose-700 hover:bg-rose-500/15 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/20'
-                      }`}
-                    >
-                      {shortStamp(b.start, data.bucket_seconds, spansDays(data))}
-                      <span className="opacity-70">×{b.error}</span>
-                    </button>
-                  )
-                })}
-                {data.spikes.length > SPIKE_CHIPS && (
-                  <span className="text-[11px] text-muted-foreground">还有 {data.spikes.length - SPIKE_CHIPS} 处，见图上标记</span>
-                )}
-              </div>
-            )}
-            <TimelineChart data={data} mode={mode} selected={selected} hover={hover} onHover={setHover} onSelect={setSelected} />
+            <TimelineInteractiveSection
+              key={buckets ?? 120}
+              data={data}
+              mode={mode}
+              multiDay={multiDay}
+              selected={selected}
+              onSelect={setSelected}
+            />
             {data.files.some((f) => f.error) && (
               <div className="space-y-2 px-4 pb-3">
                 {data.files
@@ -209,10 +190,11 @@ export function TimelinePane({
               <BucketDetail
                 bucket={bucket}
                 data={data}
+                multiDay={multiDay}
                 canAsk={canAsk}
                 onOpen={onOpen}
-                onAsk={() => onAsk(spikeQuestion(bucket, data))}
-                onClose={() => setSelected(null)}
+                onAsk={askBucket}
+                onClose={closeDetail}
               />
             )}
             {!bucket && hasBuckets && (
@@ -225,9 +207,63 @@ export function TimelinePane({
   )
 }
 
-function BucketDetail({
+/** 悬停态局限在尖峰标签与柱状图内部，鼠标滑过柱子时不触发头部和 BucketDetail 重渲染 */
+function TimelineInteractiveSection({
+  data,
+  mode,
+  multiDay,
+  selected,
+  onSelect,
+}: {
+  data: Timeline
+  mode: TimelineMode
+  multiDay: boolean
+  selected: number | null
+  onSelect: (index: number) => void
+}) {
+  const [hover, setHover] = useState<number | null>(null)
+  return (
+    <>
+      {!!data.spikes.length && (
+        <div className="flex flex-wrap items-center gap-1.5 px-4 pt-3">
+          <span className="micro-label mr-0.5">错误尖峰</span>
+          {data.spikes.slice(0, SPIKE_CHIPS).map((i) => {
+            const b = data.buckets[i]
+            if (!b) return null
+            return (
+              <button
+                key={i}
+                type="button"
+                aria-pressed={selected === i}
+                aria-label={`${formatRange(b.start, b.end, data.time_only)}，${b.error} 条错误`}
+                onClick={() => onSelect(i)}
+                onMouseEnter={() => setHover(i)}
+                onMouseLeave={() => setHover(null)}
+                className={`num inline-flex h-6 items-center gap-1.5 rounded-md border px-1.5 text-[11px] transition-[background-color,box-shadow,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  selected === i
+                    ? 'border-rose-500/40 bg-rose-500/20 text-rose-800 ring-1 ring-rose-400/60 dark:bg-rose-500/25 dark:text-rose-200'
+                    : 'border-rose-500/25 bg-rose-500/8 text-rose-700 hover:bg-rose-500/15 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/20'
+                }`}
+              >
+                {shortStamp(b.start, data.bucket_seconds, multiDay)}
+                <span className="opacity-70">×{b.error}</span>
+              </button>
+            )
+          })}
+          {data.spikes.length > SPIKE_CHIPS && (
+            <span className="text-[11px] text-muted-foreground">还有 {data.spikes.length - SPIKE_CHIPS} 处，见图上标记</span>
+          )}
+        </div>
+      )}
+      <TimelineChart data={data} mode={mode} selected={selected} hover={hover} onHover={setHover} onSelect={onSelect} />
+    </>
+  )
+}
+
+const BucketDetail = memo(function BucketDetail({
   bucket,
   data,
+  multiDay,
   canAsk,
   onOpen,
   onAsk,
@@ -235,6 +271,7 @@ function BucketDetail({
 }: {
   bucket: Bucket
   data: Timeline
+  multiDay: boolean
   canAsk: boolean
   onOpen: (target: SourceTarget) => void
   onAsk: () => void
@@ -251,7 +288,7 @@ function BucketDetail({
     >
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border/60 bg-muted/40 py-1.5 pl-3 pr-1.5">
         <span className="num text-xs font-medium text-foreground" title={range}>
-          {shortRange(bucket.start, bucket.end, data.bucket_seconds, spansDays(data))}
+          {shortRange(bucket.start, bucket.end, data.bucket_seconds, multiDay)}
         </span>
         {bucket.spike && (
           <Badge dot tone="red">
@@ -310,4 +347,4 @@ function BucketDetail({
       {bucket.error === 0 && <p className="px-3 py-2.5 text-xs text-muted-foreground">该时段没有 ERROR / FATAL 日志。</p>}
     </section>
   )
-}
+})

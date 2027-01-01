@@ -86,12 +86,20 @@ export function TimelineChart({
   const readout = hover ?? (kbFocus ? selected : null)
   const announced = kbFocus && selected !== null ? buckets[selected] : null
 
-  function indexAt(event: MouseEvent<HTMLElement>) {
+  function indexAt(event: MouseEvent<HTMLElement>): number | null {
+    if (width <= 0 || slot <= 0) return null
     const x = event.clientX - event.currentTarget.getBoundingClientRect().left
     return Math.max(0, Math.min(n - 1, Math.floor(x / slot)))
   }
 
   function onKey(event: KeyboardEvent) {
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      setKbFocus(true)
+      onHover(null)
+      onSelect(event.key === 'Home' ? 0 : n - 1)
+      return
+    }
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
     event.preventDefault()
     setKbFocus(true)
@@ -112,18 +120,30 @@ export function TimelineChart({
 
       <div
         ref={ref}
-        role="img"
+        role="slider"
         aria-label="错误时间线，点击柱子或使用左右方向键查看该时段详情"
+        aria-valuemin={1}
+        aria-valuemax={n}
+        aria-valuenow={selected !== null ? selected + 1 : undefined}
+        aria-valuetext={
+          selected !== null && buckets[selected]
+            ? `${formatRange(buckets[selected].start, buckets[selected].end, data.time_only)}，ERROR ${buckets[selected].error}，WARN ${buckets[selected].warn}`
+            : undefined
+        }
         tabIndex={0}
         onKeyDown={onKey}
         onBlur={() => setKbFocus(false)}
         onMouseMove={(e) => {
           const index = indexAt(e)
+          if (index === null) return
           if (kbFocus) setKbFocus(false)
           if (index !== hover) onHover(index)
         }}
         onMouseLeave={() => onHover(null)}
-        onClick={(e) => onSelect(indexAt(e))}
+        onClick={(e) => {
+          const index = indexAt(e)
+          if (index !== null) onSelect(index)
+        }}
         className="relative w-full cursor-pointer select-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
         style={{ height: HEADROOM + PLOT + AXIS }}
       >

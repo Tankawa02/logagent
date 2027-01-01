@@ -1,7 +1,10 @@
+import { formatBytes } from './format'
+import { randomId } from './id'
 import type { AttachmentMeta } from './types'
 
 /** 和服务端 web/attachments.py 的上限保持一致；服务端仍会再校验一遍 */
 export const MAX_ATTACHMENTS = 6
+export const TOTAL_ATTACHMENTS_MAX_BYTES = 16 * 1024 * 1024
 const IMAGE_MAX_BYTES = 5 * 1024 * 1024
 const TEXT_MAX_BYTES = 2 * 1024 * 1024
 export const LOG_UPLOAD_MAX_BYTES = 64 * 1024 * 1024
@@ -127,12 +130,16 @@ async function shrinkImage(file: File): Promise<Blob> {
     const context = canvas.getContext('2d')
     if (!context) return file
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    // 截图优先保持 PNG（文字更清晰），还是太大时退到高质量 JPEG
+    // 截图优先保持 PNG（文字更清晰），还是太大时垫白底退到高质量 JPEG，避免透明区域变黑
     if (file.type === 'image/png') {
       const png = await canvasBlob(canvas, 'image/png')
-      if (png.size <= IMAGE_KEEP_BYTES * 2) return png
+      if (png.size <= IMAGE_KEEP_BYTES * 2) return scale === 1 && png.size >= file.size ? file : png
+      context.globalCompositeOperation = 'destination-over'
+      context.fillStyle = '#ffffff'
+      context.fillRect(0, 0, canvas.width, canvas.height)
     }
-    return await canvasBlob(canvas, 'image/jpeg', 0.9)
+    const jpeg = await canvasBlob(canvas, 'image/jpeg', 0.9)
+    return scale === 1 && jpeg.size >= file.size ? file : jpeg
   } finally {
     bitmap.close()
   }
@@ -147,7 +154,7 @@ function pastedName(file: File, index: number): string {
 }
 
 export async function readAttachment(file: File, index = 0): Promise<PendingAttachment> {
-  const id = `att-${crypto.randomUUID()}`
+  const id = randomId('att')
   const name = pastedName(file, index)
   if (IMAGE_TYPES.has(file.type)) {
     let blob: Blob
@@ -185,11 +192,7 @@ export async function readAttachment(file: File, index = 0): Promise<PendingAtta
   return { id, name, kind: 'text', mime: file.type || 'text/plain', size: file.size, data: dataUrl.split(',', 2)[1] ?? '' }
 }
 
-export function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
+export const formatSize = formatBytes
 
 export function toDisplay({ name, kind, size, truncated, preview }: PendingAttachment): DisplayAttachment {
   return { name, kind, size, truncated, preview }

@@ -36,16 +36,16 @@ export function FinishingStatus({ phase }: { phase: FinishPhase }) {
   const seconds = useElapsed(phase)
 
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="animate-menu-in rounded-2xl border border-brand-200/70 bg-brand-50/60 px-4 py-3 dark:border-brand-900/60 dark:bg-brand-950/30"
-    >
+    <div className="animate-menu-in rounded-2xl border border-brand-200/70 bg-brand-50/60 px-4 py-3 dark:border-brand-900/60 dark:bg-brand-950/30">
       <div className="flex items-center gap-2.5">
         <Spinner />
         <p className="min-w-0 flex-1 text-sm font-medium text-zinc-900 dark:text-zinc-100">
-          还没结束 · 正在{step.label}
-          <span className="ml-1.5 font-normal tabular-nums text-zinc-500 dark:text-zinc-400">{seconds} 秒</span>
+          <span role="status" aria-live="polite">
+            还没结束 · 正在{step.label}
+          </span>
+          <span aria-hidden className="ml-1.5 font-normal tabular-nums text-zinc-500 dark:text-zinc-400">
+            {seconds} 秒
+          </span>
         </p>
       </div>
       <p className="mt-1 pl-[26px] text-xs text-zinc-600 dark:text-zinc-400">{step.hint}</p>

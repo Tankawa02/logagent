@@ -1,29 +1,50 @@
 import { fetchServerSentEvents, type ConnectConnectionAdapter } from '@tanstack/ai-react'
 import { api, CSRF_HEADERS } from './api'
+import { randomId } from './id'
 
 type Chunk = ReturnType<ConnectConnectionAdapter['connect']> extends AsyncIterable<infer C> ? C : never
 
-/** 读服务端的 SSE：`data: {json}` 一条一个事件，`: keep-alive` 之类的注释行忽略 */
+function parseEventBlock(block: string): Chunk | null {
+  const data = block
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => line.slice(5).trimStart())
+    .join('\n')
+  if (!data) return null
+  try {
+    return JSON.parse(data) as Chunk
+  } catch {
+    return null
+  }
+}
+
+/** 读服务端的 SSE：`data: {json}` 一条一个事件，`: keep-alive` 之类的注释行忽略（兼容 CRLF 与尾部事件） */
 async function* readServerSentEvents(response: Response): AsyncGenerator<Chunk> {
   if (!response.body) return
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
-  while (true) {
-    const { value, done } = await reader.read()
-    if (done) break
-    buffer += value
-    let boundary = buffer.indexOf('\n\n')
-    while (boundary !== -1) {
-      const block = buffer.slice(0, boundary)
-      buffer = buffer.slice(boundary + 2)
-      const data = block
-        .split('\n')
-        .filter((line) => line.startsWith('data:'))
-        .map((line) => line.slice(5).trimStart())
-        .join('\n')
-      if (data) yield JSON.parse(data) as Chunk
-      boundary = buffer.indexOf('\n\n')
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += value.replaceAll('\r\n', '\n')
+      let boundary = buffer.indexOf('\n\n')
+      while (boundary !== -1) {
+        const block = buffer.slice(0, boundary)
+        buffer = buffer.slice(boundary + 2)
+        const parsed = parseEventBlock(block)
+        if (parsed) yield parsed
+        boundary = buffer.indexOf('\n\n')
+      }
     }
+    const tail = buffer.trim()
+    if (tail) {
+      const parsed = parseEventBlock(tail)
+      if (parsed) yield parsed
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
   }
 }
 
@@ -35,7 +56,7 @@ export interface LiveChatConnection extends ConnectConnectionAdapter {
 }
 
 function newRunId() {
-  return `run-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`
+  return randomId('run', true)
 }
 
 /**
@@ -57,7 +78,7 @@ export function liveChatConnection(session: string): LiveChatConnection {
         // run_id 由浏览器先定好：请求还没到服务端时点停止，服务端也知道要停的是哪一轮
         runId = runContext?.runId ?? newRunId()
         // threadId 缺省时和 TanStack 自己的行为一致：随机生成
-        const threadId = runContext?.threadId ?? `thread-${crypto.randomUUID()}`
+        const threadId = runContext?.threadId ?? randomId('thread')
         return post.connect(messages, data, abortSignal, { ...runContext, threadId, runId })
       }
       resume = false
@@ -67,7 +88,7 @@ export function liveChatConnection(session: string): LiveChatConnection {
           headers: { Accept: 'text/event-stream' },
           signal: abortSignal,
         })
-        if (!response.ok) throw new Error(response.status === 404 ? '这一轮已经结束' : `${response.status} ${response.statusText}`)
+        if (!response.ok) throw new Error(response.status === 404 ? '这一轮已经结束' : `${response.status} ${response.statusText}`.trim())
         yield* readServerSentEvents(response)
       })()
     },

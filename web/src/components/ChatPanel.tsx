@@ -18,9 +18,11 @@ import {
   X,
 } from 'lucide-react'
 import {
+  forwardRef,
   memo,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -37,6 +39,7 @@ import {
   DEFAULT_ATTACHMENT_QUESTION,
   LOG_UPLOAD_MAX_BYTES,
   MAX_ATTACHMENTS,
+  TOTAL_ATTACHMENTS_MAX_BYTES,
   readAttachment,
   shouldUploadAsSessionLog,
   toDisplay,
@@ -47,12 +50,14 @@ import {
 import { followUpsFor } from '../lib/follow-ups'
 import { ASSESSMENT, CHECK_STATUS, formatDayTime, formatGenerated, visibleReport } from '../lib/format'
 import { useCopy, useStickToBottom } from '../lib/hooks'
+import { randomId } from '../lib/id'
 import { liveChatConnection } from '../lib/live-chat'
 import { takePendingQuestion } from '../lib/pending'
-import { PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
+import { invalidateSessionSources } from '../lib/query-keys'
+import { isComposingEvent, PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
 import { useSmoothText } from '../lib/smooth-text'
 import { createThoughtStore } from '../lib/thought'
-import type { LiveRun, SourceTarget, TurnBrief } from '../lib/types'
+import type { LiveRun, SessionMemory, SourceTarget, TurnBrief } from '../lib/types'
 import { ActivityTimeline, type ToolActivity } from './ActivityTimeline'
 import { AttachmentList, AttachmentTray } from './ChatAttachments'
 import { useToast } from './Feedback'
@@ -118,7 +123,15 @@ function historyMessages(turns: TurnBrief[]): UIMessage[] {
   ])
 }
 
-export function ChatPanel({
+type QueuedQuestion = { text: string; files: PendingAttachment[]; paused?: boolean }
+
+interface ChatComposerHandle {
+  fillInput: (text: string) => void
+  focus: () => void
+  restoreQueued: (item: QueuedQuestion) => boolean
+}
+
+export const ChatPanel = memo(function ChatPanel({
   session,
   turns,
   live,
@@ -141,31 +154,25 @@ export function ChatPanel({
   /** 本轮开始的时刻；切回来接上时用服务端记的，不从零重新计时 */
   const [startedAt, setStartedAt] = useState<number | null>(null)
   const [serverError, setServerError] = useState<string | null>(null)
-  const [input, setInput] = useState('')
   // 重答时问题文字可以完全相同。用本次用户消息的 id 绑定存档，不按文本或最后一条回答猜轮号。
   const activeQuestion = useRef('')
+  // 同步防连点锁：在 React 提交 isLoading=true 前挡住同帧二次触发
+  const submittingRef = useRef(false)
   const [saved, setSaved] = useState<Record<string, Pick<TurnBrief, 'turn' | 'status'>>>({})
   const [stopping, setStopping] = useState(false)
   const [phase, setPhase] = useState<FinishPhase | null>(null)
   /** 分析进行中提的问题（输入框回车 / 时间线「问这一段」）先排队，只有本轮成功存档后才能自动发出 */
-  const [queued, setQueued] = useState<{ text: string; files: PendingAttachment[]; paused?: boolean } | null>(null)
-  /** 已选好、还没发出的附件（图片、日志片段、配置等） */
-  const [files, setFiles] = useState<PendingAttachment[]>([])
-  const [fileError, setFileError] = useState<string | null>(null)
-  const [readingFiles, setReadingFiles] = useState(0)
-  const [dragging, setDragging] = useState(false)
+  const [queued, setQueued] = useState<QueuedQuestion | null>(null)
   /** 本页发出的问题带了哪些附件（含图片预览），按消息 id 记；历史轮次从会话存档里取 */
   const [sentFiles, setSentFiles] = useState<Record<string, DisplayAttachment[]>>({})
-  const fileInput = useRef<HTMLInputElement>(null)
-  /** 在输入框里按 ↑ / ↓ 翻看之前问过的问题时，当前停在第几个 */
-  const [historyIndex, setHistoryIndex] = useState<number | null>(null)
   const [retrying, setRetrying] = useState(false)
-  const [notifyPermission, setNotifyPermission] = useState(() =>
+  const [notifyPermission, setNotifyPermission] = useState<NotificationPermission | 'unsupported'>(() =>
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
   )
   const root = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
-  const textarea = useRef<HTMLTextAreaElement>(null)
+  const composer = useRef<ChatComposerHandle>(null)
+  const titleNotice = useRef<{ base: string; cleanup: () => void } | null>(null)
   // 滚动条的位置始终留着（scrollbar-gutter），输入框右侧让出同样的宽度，才能和消息列左右对齐
   const [gutter, setGutter] = useState(0)
   useLayoutEffect(() => {
@@ -174,8 +181,15 @@ export function ChatPanel({
   }, [])
   const client = useQueryClient()
   const toast = useToast()
-  const memoryKey = ['memory', 'session', session]
-  const memory = useQuery({ queryKey: memoryKey, queryFn: () => api.sessionMemory(session) })
+  const memoryKey = useMemo(() => ['memory', 'session', session] as const, [session])
+  const memory = useQuery({ queryKey: memoryKey, queryFn: ({ signal }) => api.sessionMemory(session, signal) })
+
+  useEffect(
+    () => () => {
+      titleNotice.current?.cleanup()
+    },
+    [],
+  )
 
   // 服务端还标着「进行中」、但历史里已经有这一轮（刚存档、还没收尾）时不再接，否则同一轮会出现两遍
   const liveTurn = live?.saved_turn ?? live?.turn
@@ -209,6 +223,7 @@ export function ChatPanel({
     connection,
     threadId: session,
     initialMessages,
+    queue: 'drop',
     onCustomEvent: (name, value) => {
       const data = (value ?? {}) as Record<string, any>
       if (name === 'log_agent.draft') {
@@ -286,11 +301,12 @@ export function ChatPanel({
   function submit(text: string, retry?: { extra: string }, attached: PendingAttachment[] = []): boolean {
     const question = text.trim() || (attached.length > 0 ? DEFAULT_ATTACHMENT_QUESTION : '')
     if (!question) return false
-    if (isLoading) {
+    if (isLoading || submittingRef.current) {
       if (queued !== null || retry) return false
       setQueued({ text: question, files: attached })
       return true
     }
+    submittingRef.current = true
     setTools([])
     thoughts.reset()
     setStartedAt(Date.now())
@@ -299,137 +315,24 @@ export function ChatPanel({
     setRetrying(false)
     scrollToBottom('auto')
     // 附件只随这一次请求上传（不放进消息本身），否则之后每次追问都会把整段历史里的图片重新传一遍
-    const id = `user-${crypto.randomUUID()}`
+    const id = randomId('user')
     activeQuestion.current = id
     if (attached.length > 0) setSentFiles((map) => ({ ...map, [id]: attached.map(toDisplay) }))
     const body: Record<string, unknown> = {}
     // 重答：问题原样存档，服务端在发给模型的消息前加上「重新核实」和补充要求
     if (retry) body.retry = retry
     if (attached.length > 0) body.attachments = attached.map(toUpload)
-    void sendMessage({ content: question, id }, Object.keys(body).length > 0 ? { body } : undefined)
+    Promise.resolve(sendMessage({ content: question, id }, Object.keys(body).length > 0 ? { body } : undefined)).catch(() => {
+      submittingRef.current = false
+    })
     return true
-  }
-
-  async function addFiles(list: FileList | File[]) {
-    const incoming = Array.from(list)
-    if (incoming.length === 0) return
-
-    const toUploadLogs: File[] = []
-    const toInline: File[] = []
-    for (const file of incoming) {
-      if (shouldUploadAsSessionLog(file)) toUploadLogs.push(file)
-      else toInline.push(file)
-    }
-
-    const errors: string[] = []
-    if (toUploadLogs.length > 0) {
-      if (isLoading) {
-        errors.push('分析正在进行，请等本轮结束后再上传日志文件或压缩包')
-      } else {
-        setReadingFiles((n) => n + toUploadLogs.length)
-        let totalExtracted = 0
-        let totalAdded = 0
-        let hasArchive = false
-        let skippedBin = 0
-        try {
-          for (const file of toUploadLogs) {
-            if (file.size === 0) {
-              errors.push(`「${file.name}」是空文件`)
-              continue
-            }
-            if (file.size > LOG_UPLOAD_MAX_BYTES) {
-              errors.push(`「${file.name}」超过 ${LOG_UPLOAD_MAX_BYTES / (1024 * 1024)} MB 上限`)
-              continue
-            }
-            try {
-              const res = await api.uploadSessionLog(session, file)
-              totalExtracted += res.upload.extracted
-              totalAdded += res.added
-              if (res.upload.archive) hasArchive = true
-              skippedBin += res.upload.skipped_binary
-            } catch (err) {
-              errors.push(err instanceof Error ? err.message : `上传「${file.name}」失败`)
-            }
-          }
-          if (totalExtracted > 0) {
-            void client.invalidateQueries({ queryKey: ['owner', session, 'session'] })
-            void client.invalidateQueries({ queryKey: ['owner', session, 'timeline'] })
-            void client.invalidateQueries({ queryKey: ['sessions'] })
-            const skipNote = skippedBin > 0 ? `（跳过 ${skippedBin} 个二进制文件）` : ''
-            if (totalAdded > 0) {
-              toast(
-                hasArchive
-                  ? `已解压并加入 ${totalAdded} 个日志文件到本会话来源${skipNote}，可直接提问排查`
-                  : `已上传并加入 ${totalAdded} 个日志文件到本会话来源`,
-              )
-            } else {
-              toast('上传的日志已在当前会话来源中', 'info')
-            }
-          }
-        } finally {
-          setReadingFiles((n) => n - toUploadLogs.length)
-        }
-      }
-    }
-
-    if (toInline.length > 0) {
-      const room = MAX_ATTACHMENTS - files.length - readingFiles
-      if (room <= 0) {
-        errors.push(`一次最多附 ${MAX_ATTACHMENTS} 个文件`)
-      } else {
-        const accepted = toInline.slice(0, room)
-        if (toInline.length > room) {
-          errors.push(`一次最多附 ${MAX_ATTACHMENTS} 个文件，多出的没有添加`)
-        }
-        setReadingFiles((n) => n + accepted.length)
-        const results = await Promise.allSettled(accepted.map((file, index) => readAttachment(file, index)))
-        setReadingFiles((n) => n - accepted.length)
-        const ok = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
-        const failed = results.flatMap((r) =>
-          r.status === 'rejected' ? [r.reason instanceof AttachmentReadError ? r.reason.message : '有文件读取失败'] : [],
-        )
-        if (ok.length > 0) setFiles((current) => [...current, ...ok].slice(0, MAX_ATTACHMENTS))
-        errors.push(...failed)
-      }
-    }
-    setFileError(errors.length > 0 ? errors.join('；') : null)
-  }
-
-  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
-    const pasted = Array.from(event.clipboardData.files)
-    if (pasted.length === 0) return
-    // 只有文件（截图）时拦下默认行为；同时带文字的照常粘贴文字
-    if (!event.clipboardData.getData('text/plain')) event.preventDefault()
-    void addFiles(pasted)
-  }
-
-  function hasFiles(event: DragEvent) {
-    return Array.from(event.dataTransfer.types).includes('Files')
-  }
-
-  function onDragOver(event: DragEvent<HTMLFormElement>) {
-    if (!hasFiles(event)) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
-    if (!dragging) setDragging(true)
-  }
-
-  function onDragLeave(event: DragEvent<HTMLFormElement>) {
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
-  }
-
-  function onDrop(event: DragEvent<HTMLFormElement>) {
-    if (!hasFiles(event)) return
-    event.preventDefault()
-    setDragging(false)
-    void addFiles(event.dataTransfer.files)
-    textarea.current?.focus()
   }
 
   // 接回切走前还没跑完的那一轮；延迟一拍，StrictMode 的二次挂载只会真正接一次
   useEffect(() => {
     if (resumeQuestion === null) return
     const timer = setTimeout(() => {
+      submittingRef.current = true
       setTools([])
       thoughts.reset()
       setStartedAt(live?.started ? live.started * 1000 : Date.now())
@@ -437,7 +340,9 @@ export function ChatPanel({
       setServerError(null)
       activeQuestion.current = initialMessages.at(-1)!.id
       connection.resumeNext(live?.run_id)
-      void reload()
+      Promise.resolve(reload()).catch(() => {
+        submittingRef.current = false
+      })
     }, 0)
     return () => clearTimeout(timer)
   }, [session]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -448,6 +353,7 @@ export function ChatPanel({
       wasLoading.current = true
       return
     }
+    submittingRef.current = false
     setStopping(false)
     setPhase(null)
     if (!wasLoading.current) return
@@ -468,19 +374,25 @@ export function ChatPanel({
     )
     // 焦点还在对话区（或哪儿都不在）时放回输入框，方便直接追问；用户正在面板里看东西就不打扰
     const active = document.activeElement
-    if (!active || active === document.body || root.current?.contains(active)) textarea.current?.focus({ preventScroll: true })
+    if (!active || active === document.body || root.current?.contains(active)) composer.current?.focus()
   }, [isLoading]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 切到别的标签页等结果时，靠标签页标题（以及已授权的桌面通知）提示跑完了
   function notifyFinished(label: string) {
     if (!document.hidden) return
-    const original = document.title
-    document.title = `${label} · ${original}`
+    const base = titleNotice.current?.base ?? document.title
+    titleNotice.current?.cleanup()
+    document.title = `${label} · ${base}`
     const restore = () => {
       if (document.hidden) return
-      document.title = original
-      document.removeEventListener('visibilitychange', restore)
+      cleanup()
     }
+    const cleanup = () => {
+      document.title = base
+      document.removeEventListener('visibilitychange', restore)
+      if (titleNotice.current?.cleanup === cleanup) titleNotice.current = null
+    }
+    titleNotice.current = { base, cleanup }
     document.addEventListener('visibilitychange', restore)
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       new Notification(`log-agent ${label}`, { body: lastQuestion || undefined, tag: `log-agent-${session}` })
@@ -503,7 +415,11 @@ export function ChatPanel({
   }
 
   useEffect(() => {
-    if (ask) submit(ask.text)
+    if (!ask) return
+    if (!submit(ask.text)) {
+      composer.current?.fillInput(ask.text)
+      toast('已有一条追问在排队，问题已填入输入框', 'info')
+    }
   }, [ask?.nonce]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 新建分析页交接过来的第一个问题；延迟一拍，StrictMode 的二次挂载只会真正发一次
@@ -515,66 +431,25 @@ export function ChatPanel({
     return () => clearTimeout(timer)
   }, [session]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const { atBottom, scrollToBottom } = useStickToBottom(scroller, [messages, tools.length, isLoading, phase, memory.data?.pending.length], {
-    active: isLoading,
-  })
+  const { atBottom, scrollToBottom } = useStickToBottom(
+    scroller,
+    [messages.length, tools.length, isLoading, phase, memory.data?.pending.length],
+    {
+      active: isLoading,
+    },
+  )
 
-  function onSubmit(event: FormEvent) {
-    event.preventDefault()
-    if (readingFiles > 0) return
-    if (submit(input, undefined, files)) {
-      setInput('')
-      setFiles([])
-      setFileError(null)
-      setHistoryIndex(null)
-    }
-  }
+  const fillInput = useCallback((text: string) => {
+    composer.current?.fillInput(text)
+  }, [])
 
-  function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return
-    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-      browseHistory(event)
-      return
-    }
-    if (event.key !== 'Enter' || event.shiftKey) return
-    onSubmit(event)
-  }
-
-  // 输入框为空（或正停在某条历史上没改过）时，↑ / ↓ 翻看之前问过的问题，像终端一样
-  function browseHistory(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey || questions.length === 0) return
-    const browsing = historyIndex !== null && input === questions[historyIndex]
-    if (input !== '' && !browsing) return
-    if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      const next = browsing ? Math.max(0, historyIndex! - 1) : questions.length - 1
-      setHistoryIndex(next)
-      setInput(questions[next])
-    } else if (browsing) {
-      event.preventDefault()
-      const next = historyIndex! + 1
-      setHistoryIndex(next < questions.length ? next : null)
-      setInput(next < questions.length ? questions[next] : '')
-    }
-  }
-
-  function fillInput(text: string) {
-    setInput(text)
-    setHistoryIndex(null)
-    requestAnimationFrame(() => {
-      const el = textarea.current
-      if (!el) return
-      el.focus()
-      el.setSelectionRange(text.length, text.length)
-    })
-  }
-
-  // 追问随最近一轮的存档一起返回；和报告面板共用同一份查询缓存
-  const latestTurn = turns.at(-1)?.turn
+  // 追问随最近一轮的存档一起返回；和报告面板共用同一份查询缓存，结合刚收到的 saved 轮号避免短暂闪烁旧追问
+  const latestSavedTurn = saved[activeQuestion.current]?.turn ?? 0
+  const latestTurn = Math.max(turns.at(-1)?.turn ?? 0, latestSavedTurn) || undefined
   const ownerScope = useMemo(() => ({ kind: 'owner' as const, name: session }), [session])
   const latestPayload = useQuery({
     queryKey: [...scopeKey(ownerScope), 'turn', latestTurn],
-    queryFn: () => api.turn(ownerScope, latestTurn!),
+    queryFn: ({ signal }) => api.turn(ownerScope, latestTurn!, signal),
     enabled: latestTurn !== undefined && !isLoading,
   })
   const followUps = useMemo(() => followUpsFor(latestPayload.data), [latestPayload.data])
@@ -636,11 +511,12 @@ export function ChatPanel({
                 </p>
               </div>
             )}
-            {messages.map((message, index) => {
+            {messages.flatMap((message, index) => {
               const text = message.parts.map((p) => (p.type === 'text' ? p.content : '')).join('')
               const historicTurn = (message.metadata as { turn?: number } | undefined)?.turn
               const persisted = index > 0 ? saved[messages[index - 1].id] : undefined
               const turn = historicTurn ?? persisted?.turn
+              const isLast = message === lastAssistant && index > lastUserIndex
               const node =
                 message.role === 'user' ? (
                   <div
@@ -663,23 +539,23 @@ export function ChatPanel({
                     historic={historicTurn !== undefined}
                     savedStatus={persisted?.status}
                     // 进入收尾阶段说明正文已经写完，光标和「正在回答」就该停了
-                    streaming={isLoading && !phase && message === lastAssistant && index > lastUserIndex}
+                    streaming={isLoading && !phase && isLast}
                     onOpen={onOpen}
                     onShowTurn={onShowTurn}
                     turn={turn}
-                    onRetry={message === lastAssistant && index > lastUserIndex && !isLoading && lastQuestion ? toggleRetry : undefined}
-                    retrying={retrying}
+                    onRetry={isLast && !isLoading && lastQuestion ? toggleRetry : undefined}
+                    retrying={isLast && retrying}
                   />
                 )
               if (index === lastUserIndex && showActivity) {
                 return [
                   node,
-                  <div key="activity" className="mt-6 animate-message-in">
+                  <div key={`activity-${message.id}`} className="mt-6 animate-message-in">
                     <ActivityTimeline tools={tools} thoughts={thoughts} startedAt={startedAt} running={isLoading} answering={answering} />
                   </div>,
                 ]
               }
-              return node
+              return [node]
             })}
             {retrying && !isLoading && lastQuestion && (
               <RetryForm question={lastQuestion} onCancel={() => setRetrying(false)} onRetry={(extra) => submit(lastQuestion, { extra })} />
@@ -757,206 +633,496 @@ export function ChatPanel({
         )}
       </div>
 
-      <div
-        style={{ paddingRight: gutter }}
-        className="bg-gradient-to-t from-paper via-paper to-transparent pb-4 pt-2 dark:from-paper-dark dark:via-paper-dark"
-      >
-        <div className="mx-auto max-w-3xl space-y-2 px-4 sm:px-6">
-          {queued !== null && (
-            <div
-              role="status"
-              className="flex items-center gap-2 rounded-2xl border border-brand-200 bg-brand-50 py-1.5 pl-3 pr-1.5 text-xs text-brand-800 dark:border-brand-900 dark:bg-brand-950/40 dark:text-brand-200"
+      <ChatComposer
+        ref={composer}
+        session={session}
+        ownerScope={ownerScope}
+        gutter={gutter}
+        isLoading={isLoading}
+        stopping={stopping}
+        phase={phase}
+        queued={queued}
+        questions={questions}
+        memory={memory.data}
+        notifyPermission={notifyPermission}
+        onSubmit={submit}
+        onStop={requestStop}
+        onEnableNotifications={enableNotifications}
+        onSendQueued={() => {
+          if (queued && submit(queued.text, undefined, queued.files)) setQueued(null)
+        }}
+        onEditQueued={() => {
+          if (queued && composer.current?.restoreQueued(queued)) setQueued(null)
+        }}
+        onCancelQueued={() => setQueued(null)}
+      />
+    </div>
+  )
+})
+
+/** 将高频输入的打字、附件与拖拽状态隔离在独立组件里，避免每次击键重渲染整段历史对话 */
+const ChatComposer = forwardRef<
+  ChatComposerHandle,
+  {
+    session: string
+    ownerScope: { kind: 'owner'; name: string }
+    gutter: number
+    isLoading: boolean
+    stopping: boolean
+    phase: FinishPhase | null
+    queued: QueuedQuestion | null
+    questions: string[]
+    memory?: SessionMemory
+    notifyPermission: NotificationPermission | 'unsupported'
+    onSubmit: (text: string, retry?: { extra: string }, attached?: PendingAttachment[]) => boolean
+    onStop: () => void
+    onEnableNotifications: () => void
+    onSendQueued: () => void
+    onEditQueued: () => void
+    onCancelQueued: () => void
+  }
+>(function ChatComposer(
+  {
+    session,
+    ownerScope,
+    gutter,
+    isLoading,
+    stopping,
+    phase,
+    queued,
+    questions,
+    memory,
+    notifyPermission,
+    onSubmit,
+    onStop,
+    onEnableNotifications,
+    onSendQueued,
+    onEditQueued,
+    onCancelQueued,
+  },
+  ref,
+) {
+  const [input, setInput] = useState('')
+  const [files, setFiles] = useState<PendingAttachment[]>([])
+  const [fileError, setFileError] = useState<string | null>(null)
+  const [readingFiles, setReadingFiles] = useState(0)
+  const [dragging, setDragging] = useState(false)
+  const [historyIndex, setHistoryIndex] = useState<number | null>(null)
+  const filesRef = useRef<PendingAttachment[]>(files)
+  filesRef.current = files
+  const readingRef = useRef(0)
+  const errorSeqRef = useRef(0)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const textarea = useRef<HTMLTextAreaElement>(null)
+  const client = useQueryClient()
+  const toast = useToast()
+
+  const fillInput = useCallback((text: string) => {
+    setInput(text)
+    setHistoryIndex(null)
+    requestAnimationFrame(() => {
+      const el = textarea.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(text.length, text.length)
+    })
+  }, [])
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      fillInput,
+      focus: () => textarea.current?.focus({ preventScroll: true }),
+      restoreQueued: (item) => {
+        const currentFiles = filesRef.current
+        if (item.files.length + currentFiles.length + readingRef.current > MAX_ATTACHMENTS) {
+          setFileError(`合并后附件超过 ${MAX_ATTACHMENTS} 个，请先移除部分附件`)
+          return false
+        }
+        const totalBytes = [...item.files, ...currentFiles].reduce((sum, f) => sum + f.size, 0)
+        if (totalBytes > TOTAL_ATTACHMENTS_MAX_BYTES) {
+          setFileError(`合并后附件总大小超过 ${TOTAL_ATTACHMENTS_MAX_BYTES / (1024 * 1024)} MB，请先移除部分附件`)
+          return false
+        }
+        if (item.files.length > 0) setFiles((current) => [...item.files, ...current].slice(0, MAX_ATTACHMENTS))
+        fillInput(input.trim() ? `${item.text}\n${input}` : item.text)
+        return true
+      },
+    }),
+    [fillInput, input],
+  )
+
+  async function addFiles(list: FileList | File[]) {
+    const incoming = Array.from(list)
+    if (incoming.length === 0) return
+
+    const seq = ++errorSeqRef.current
+    const toUploadLogs: File[] = []
+    const toInline: File[] = []
+    for (const file of incoming) {
+      if (shouldUploadAsSessionLog(file)) toUploadLogs.push(file)
+      else toInline.push(file)
+    }
+
+    const errors: string[] = []
+
+    const inlineWork = async () => {
+      if (toInline.length === 0) return
+      const room = MAX_ATTACHMENTS - filesRef.current.length - readingRef.current
+      if (room <= 0) {
+        errors.push(`一次最多附 ${MAX_ATTACHMENTS} 个文件`)
+        return
+      }
+      const accepted = toInline.slice(0, room)
+      if (toInline.length > room) {
+        errors.push(`一次最多附 ${MAX_ATTACHMENTS} 个文件，多出的没有添加`)
+      }
+      readingRef.current += accepted.length
+      setReadingFiles(readingRef.current)
+      let results: PromiseSettledResult<PendingAttachment>[]
+      try {
+        results = await Promise.allSettled(accepted.map((file, index) => readAttachment(file, index)))
+      } finally {
+        readingRef.current = Math.max(0, readingRef.current - accepted.length)
+        setReadingFiles(readingRef.current)
+      }
+      const ok = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
+      const failed = results.flatMap((r) =>
+        r.status === 'rejected' ? [r.reason instanceof AttachmentReadError ? r.reason.message : '有文件读取失败'] : [],
+      )
+      errors.push(...failed)
+      if (ok.length > 0) {
+        let total = filesRef.current.reduce((sum, f) => sum + f.size, 0)
+        const kept: PendingAttachment[] = []
+        for (const item of ok) {
+          if (total + item.size > TOTAL_ATTACHMENTS_MAX_BYTES) {
+            errors.push(`附件总大小不能超过 ${TOTAL_ATTACHMENTS_MAX_BYTES / (1024 * 1024)} MB，「${item.name}」未添加`)
+            continue
+          }
+          total += item.size
+          kept.push(item)
+        }
+        if (kept.length > 0) setFiles((current) => [...current, ...kept].slice(0, MAX_ATTACHMENTS))
+      }
+    }
+
+    const logUploadWork = async () => {
+      if (toUploadLogs.length === 0) return
+      if (isLoading) {
+        errors.push('分析正在进行，请等本轮结束后再上传日志文件或压缩包')
+        return
+      }
+      readingRef.current += toUploadLogs.length
+      setReadingFiles(readingRef.current)
+      let totalExtracted = 0
+      let totalAdded = 0
+      let hasArchive = false
+      let skippedBin = 0
+      try {
+        for (const file of toUploadLogs) {
+          if (file.size === 0) {
+            errors.push(`「${file.name}」是空文件`)
+            continue
+          }
+          if (file.size > LOG_UPLOAD_MAX_BYTES) {
+            errors.push(`「${file.name}」超过 ${LOG_UPLOAD_MAX_BYTES / (1024 * 1024)} MB 上限`)
+            continue
+          }
+          try {
+            const res = await api.uploadSessionLog(session, file)
+            totalExtracted += res.upload.extracted
+            totalAdded += res.added
+            if (res.upload.archive) hasArchive = true
+            skippedBin += res.upload.skipped_binary
+          } catch (err) {
+            errors.push(err instanceof Error ? err.message : `上传「${file.name}」失败`)
+          }
+        }
+        if (totalExtracted > 0) {
+          invalidateSessionSources(client, ownerScope)
+          const skipNote = skippedBin > 0 ? `（跳过 ${skippedBin} 个二进制文件）` : ''
+          if (totalAdded > 0) {
+            toast(
+              hasArchive
+                ? `已解压并加入 ${totalAdded} 个日志文件到本会话来源${skipNote}，可直接提问排查`
+                : `已上传并加入 ${totalAdded} 个日志文件到本会话来源`,
+            )
+          } else {
+            toast('上传的日志已在当前会话来源中', 'info')
+          }
+        }
+      } finally {
+        readingRef.current = Math.max(0, readingRef.current - toUploadLogs.length)
+        setReadingFiles(readingRef.current)
+      }
+    }
+
+    await Promise.all([inlineWork(), logUploadWork()])
+    if (errors.length > 0) {
+      setFileError(errors.join('；'))
+    } else if (errorSeqRef.current === seq) {
+      setFileError(null)
+    }
+  }
+
+  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const pasted = Array.from(event.clipboardData.files)
+    if (pasted.length === 0) return
+    // 只有文件（截图）时拦下默认行为；同时带文字的照常粘贴文字
+    if (!event.clipboardData.getData('text/plain')) event.preventDefault()
+    void addFiles(pasted)
+  }
+
+  function hasFiles(event: DragEvent) {
+    return Array.from(event.dataTransfer.types).includes('Files')
+  }
+
+  function onDragOver(event: DragEvent<HTMLFormElement>) {
+    if (!hasFiles(event)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    if (!dragging) setDragging(true)
+  }
+
+  function onDragLeave(event: DragEvent<HTMLFormElement>) {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+  }
+
+  function onDrop(event: DragEvent<HTMLFormElement>) {
+    if (!hasFiles(event)) return
+    event.preventDefault()
+    setDragging(false)
+    void addFiles(event.dataTransfer.files)
+    textarea.current?.focus()
+  }
+
+  function handleFormSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (readingFiles > 0) return
+    if (onSubmit(input, undefined, files)) {
+      setInput('')
+      setFiles([])
+      setFileError(null)
+      setHistoryIndex(null)
+    }
+  }
+
+  function browseHistory(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey || questions.length === 0) return
+    const browsing = historyIndex !== null && input === questions[historyIndex]
+    if (input !== '' && !browsing) return
+    if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      const next = browsing ? Math.max(0, historyIndex! - 1) : questions.length - 1
+      setHistoryIndex(next)
+      setInput(questions[next])
+    } else if (browsing) {
+      event.preventDefault()
+      const next = historyIndex! + 1
+      setHistoryIndex(next < questions.length ? next : null)
+      setInput(next < questions.length ? questions[next] : '')
+    }
+  }
+
+  function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (isComposingEvent(event)) return
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      browseHistory(event)
+      return
+    }
+    if (event.key !== 'Enter' || event.shiftKey) return
+    handleFormSubmit(event)
+  }
+
+  return (
+    <div
+      style={{ paddingRight: gutter }}
+      className="bg-gradient-to-t from-paper via-paper to-transparent pb-4 pt-2 dark:from-paper-dark dark:via-paper-dark"
+    >
+      <div className="mx-auto max-w-3xl space-y-2 px-4 sm:px-6">
+        {queued !== null && (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-2xl border border-brand-200 bg-brand-50 py-1.5 pl-3 pr-1.5 text-xs text-brand-800 dark:border-brand-900 dark:bg-brand-950/40 dark:text-brand-200"
+          >
+            <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span className="min-w-0 flex-1 truncate" title={queued.text}>
+              {queued.paused ? '已暂停，未发送：' : '本轮成功后自动提问：'}
+              {queued.text}
+              {queued.files.length > 0 ? `（附 ${queued.files.length} 个文件）` : ''}
+            </span>
+            {queued.paused && !isLoading && (
+              <button
+                type="button"
+                className="shrink-0 rounded-lg px-2 py-1 font-medium hover:bg-brand-100 dark:hover:bg-brand-900/50"
+                onClick={onSendQueued}
+              >
+                仍然发送
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onEditQueued}
+              className="shrink-0 rounded-lg px-2 py-1 font-medium hover:bg-brand-100 dark:hover:bg-brand-900/50"
             >
-              <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span className="min-w-0 flex-1 truncate" title={queued.text}>
-                {queued.paused ? '已暂停，未发送：' : '本轮成功后自动提问：'}
-                {queued.text}
-                {queued.files.length > 0 ? `（附 ${queued.files.length} 个文件）` : ''}
-              </span>
-              {queued.paused && !isLoading && (
+              改一下
+            </button>
+            <button
+              type="button"
+              onClick={onCancelQueued}
+              aria-label="取消排队的问题"
+              className="shrink-0 rounded-lg p-1 hover:bg-brand-100 dark:hover:bg-brand-900/50"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          </div>
+        )}
+        {fileError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-2xl border border-red-200 bg-red-50 py-1.5 pl-3 pr-1.5 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+          >
+            <span className="min-w-0 flex-1 py-0.5 leading-relaxed">{fileError}</span>
+            <button
+              type="button"
+              onClick={() => setFileError(null)}
+              aria-label="关闭提示"
+              className="shrink-0 rounded-lg p-1 hover:bg-red-100 dark:hover:bg-red-900/50"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          </div>
+        )}
+        <form
+          onSubmit={handleFormSubmit}
+          onDragOver={onDragOver}
+          onDragLeave={onDragLeave}
+          onDrop={onDrop}
+          className={`relative rounded-3xl border bg-card p-2 shadow-composer transition-[border-color,box-shadow] duration-300 focus-within:border-primary/50 focus-within:shadow-composer-active focus-within:ring-4 focus-within:ring-primary/10 ${
+            dragging ? 'border-primary ring-4 ring-primary/15' : 'border-input hover:border-primary/30'
+          }`}
+        >
+          {dragging && (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-1 z-10 flex items-center justify-center gap-2 rounded-[1.35rem] border-2 border-dashed border-brand-300 bg-brand-50/90 text-sm font-medium text-brand-800 dark:border-brand-700 dark:bg-brand-950/80 dark:text-brand-200"
+            >
+              <Upload className="h-4 w-4" />
+              松开即可添加附件或解压日志包
+            </div>
+          )}
+          <AttachmentTray items={files} onRemove={(id) => setFiles((current) => current.filter((f) => f.id !== id))} />
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            accept={ACCEPT}
+            tabIndex={-1}
+            aria-hidden
+            className="sr-only"
+            onChange={(e) => {
+              if (e.target.files) void addFiles(e.target.files)
+              e.target.value = ''
+            }}
+          />
+          <label htmlFor="chat-input" className="sr-only">
+            追问
+          </label>
+          <textarea
+            id="chat-input"
+            ref={textarea}
+            value={input}
+            onChange={(e) => {
+              setInput(e.target.value)
+              setHistoryIndex(null)
+            }}
+            onKeyDown={onKey}
+            onPaste={onPaste}
+            rows={1}
+            {...{ [PRIMARY_INPUT_ATTR]: '' }}
+            placeholder={
+              !isLoading
+                ? '继续追问…'
+                : queued !== null
+                  ? queued.paused
+                    ? '有一条追问已暂停'
+                    : '已有一个问题在排队，本轮成功后发送'
+                  : phase
+                    ? '正在收尾…现在输入的问题会在成功后自动发送'
+                    : '分析进行中…现在输入的问题会在本轮成功后自动发送'
+            }
+            className="block max-h-48 min-h-10 w-full resize-none bg-transparent px-3 py-2 text-[15px] leading-relaxed outline-none [field-sizing:content] placeholder:text-zinc-400"
+          />
+          <div className="flex items-center justify-between gap-2 pl-1">
+            <div className="flex min-w-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                disabled={files.length + readingFiles >= MAX_ATTACHMENTS}
+                aria-label="添加图片或文件"
+                title={
+                  files.length + readingFiles >= MAX_ATTACHMENTS
+                    ? `一次最多附 ${MAX_ATTACHMENTS} 个文件`
+                    : '添加图片、文本附件，或上传 .zip / .tar.gz / .gz 及大日志文件（也可直接粘贴或拖进来）'
+                }
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-40 disabled:hover:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              >
+                {readingFiles > 0 ? <Spinner /> : <Paperclip className="h-4 w-4" aria-hidden />}
+              </button>
+              {memory && <MemoryStatus memory={memory} />}
+            </div>
+            <div className="flex shrink-0 items-center gap-3">
+              {isLoading ? (
                 <button
                   type="button"
-                  className="shrink-0 rounded-lg px-2 py-1 font-medium hover:bg-brand-100 dark:hover:bg-brand-900/50"
-                  onClick={() => {
-                    if (submit(queued.text, undefined, queued.files)) setQueued(null)
-                  }}
+                  onClick={onStop}
+                  disabled={stopping}
+                  aria-label={stopping ? '正在停止' : '停止'}
+                  title={stopping ? '正在停止，等当前步骤结束后保存已输出的部分' : '停止本轮'}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-[color,background-color,transform] duration-150 hover:opacity-90 active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-60"
                 >
-                  仍然发送
+                  {stopping ? <Spinner /> : <Square className="h-3.5 w-3.5 fill-current" />}
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={(!input.trim() && files.length === 0) || readingFiles > 0}
+                  title={readingFiles > 0 ? '正在读取附件…' : input.trim() || files.length > 0 ? '发送' : '先输入追问内容或添加附件'}
+                  aria-label="发送"
+                  className="flex h-9 w-9 group/send shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_1px_2px_rgb(0_0_0/0.12)] transition-[color,background-color,transform] duration-150 hover:bg-primary/90 active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
+                >
+                  <ArrowUp className="h-4 w-4 transition-transform duration-200 group-hover/send:-translate-y-0.5" />
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  const { text, files: queuedFiles } = queued
-                  if (queuedFiles.length + files.length + readingFiles > MAX_ATTACHMENTS) {
-                    setFileError(`合并后附件超过 ${MAX_ATTACHMENTS} 个，请先移除部分附件`)
-                    return
-                  }
-                  setQueued(null)
-                  if (queuedFiles.length > 0) setFiles((current) => [...queuedFiles, ...current].slice(0, MAX_ATTACHMENTS))
-                  fillInput(input.trim() ? `${text}\n${input}` : text)
-                }}
-                className="shrink-0 rounded-lg px-2 py-1 font-medium hover:bg-brand-100 dark:hover:bg-brand-900/50"
-              >
-                改一下
-              </button>
-              <button
-                type="button"
-                onClick={() => setQueued(null)}
-                aria-label="取消排队的问题"
-                className="shrink-0 rounded-lg p-1 hover:bg-brand-100 dark:hover:bg-brand-900/50"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden />
-              </button>
             </div>
+          </div>
+        </form>
+        {/* 一直占一行：空闲时是按键提示，分析中换成「离开也不会中断」，切换时输入框不跳 */}
+        <p className="flex min-h-4 flex-wrap items-center justify-center text-center text-xs text-muted-foreground">
+          {stopping ? (
+            '正在停止，当前步骤结束后会保存已输出的部分。'
+          ) : isLoading ? (
+            '离开页面不会中断分析，回来可接着看。'
+          ) : (
+            <span className="pointer-coarse:hidden">
+              Enter 发送 · Shift+Enter 换行{!input && questions.length > 0 ? ' · ↑ 上一问' : ' · 可粘贴截图'}
+            </span>
           )}
-          {fileError && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-2xl border border-red-200 bg-red-50 py-1.5 pl-3 pr-1.5 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+          {isLoading && !stopping && notifyPermission === 'default' && (
+            <button
+              type="button"
+              onClick={onEnableNotifications}
+              className="ml-1.5 inline-flex items-center gap-1 font-medium text-brand-700 hover:underline dark:text-brand-300"
             >
-              <span className="min-w-0 flex-1 py-0.5 leading-relaxed">{fileError}</span>
-              <button
-                type="button"
-                onClick={() => setFileError(null)}
-                aria-label="关闭提示"
-                className="shrink-0 rounded-lg p-1 hover:bg-red-100 dark:hover:bg-red-900/50"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden />
-              </button>
-            </div>
+              <Bell className="h-3 w-3" aria-hidden />
+              完成时通知我
+            </button>
           )}
-          <form
-            onSubmit={onSubmit}
-            onDragOver={onDragOver}
-            onDragLeave={onDragLeave}
-            onDrop={onDrop}
-            className={`relative rounded-3xl border bg-card p-2 shadow-composer transition-[border-color,box-shadow] duration-300 focus-within:border-primary/50 focus-within:shadow-composer-active focus-within:ring-4 focus-within:ring-primary/10 ${
-              dragging ? 'border-primary ring-4 ring-primary/15' : 'border-input hover:border-primary/30'
-            }`}
-          >
-            {dragging && (
-              <div
-                aria-hidden
-                className="pointer-events-none absolute inset-1 z-10 flex items-center justify-center gap-2 rounded-[1.35rem] border-2 border-dashed border-brand-300 bg-brand-50/90 text-sm font-medium text-brand-800 dark:border-brand-700 dark:bg-brand-950/80 dark:text-brand-200"
-              >
-                <Upload className="h-4 w-4" />
-                松开即可添加附件或解压日志包
-              </div>
-            )}
-            <AttachmentTray items={files} onRemove={(id) => setFiles((current) => current.filter((f) => f.id !== id))} />
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              accept={ACCEPT}
-              tabIndex={-1}
-              aria-hidden
-              className="sr-only"
-              onChange={(e) => {
-                if (e.target.files) void addFiles(e.target.files)
-                e.target.value = ''
-              }}
-            />
-            <label htmlFor="chat-input" className="sr-only">
-              追问
-            </label>
-            <textarea
-              id="chat-input"
-              ref={textarea}
-              value={input}
-              onChange={(e) => {
-                setInput(e.target.value)
-                setHistoryIndex(null)
-              }}
-              onKeyDown={onKey}
-              onPaste={onPaste}
-              rows={1}
-              {...{ [PRIMARY_INPUT_ATTR]: '' }}
-              placeholder={
-                !isLoading
-                  ? '继续追问…'
-                  : queued !== null
-                    ? queued.paused
-                      ? '有一条追问已暂停'
-                      : '已有一个问题在排队，本轮成功后发送'
-                    : phase
-                      ? '正在收尾…现在输入的问题会在成功后自动发送'
-                      : '分析进行中…现在输入的问题会在本轮成功后自动发送'
-              }
-              className="block max-h-48 min-h-10 w-full resize-none bg-transparent px-3 py-2 text-[15px] leading-relaxed outline-none [field-sizing:content] placeholder:text-zinc-400"
-            />
-            <div className="flex items-center justify-between gap-2 pl-1">
-              <div className="flex min-w-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => fileInput.current?.click()}
-                  disabled={files.length + readingFiles >= MAX_ATTACHMENTS}
-                  aria-label="添加图片或文件"
-                  title={
-                    files.length + readingFiles >= MAX_ATTACHMENTS
-                      ? `一次最多附 ${MAX_ATTACHMENTS} 个文件`
-                      : '添加图片、文本附件，或上传 .zip / .tar.gz / .gz 及大日志文件（也可直接粘贴或拖进来）'
-                  }
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-40 disabled:hover:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-                >
-                  {readingFiles > 0 ? <Spinner /> : <Paperclip className="h-4 w-4" aria-hidden />}
-                </button>
-                {memory.data && <MemoryStatus memory={memory.data} />}
-              </div>
-              <div className="flex shrink-0 items-center gap-3">
-                {isLoading ? (
-                  <button
-                    type="button"
-                    onClick={requestStop}
-                    disabled={stopping}
-                    aria-label={stopping ? '正在停止' : '停止'}
-                    title={stopping ? '正在停止，等当前步骤结束后保存已输出的部分' : '停止本轮'}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-[color,background-color,transform] duration-150 hover:opacity-90 active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-60"
-                  >
-                    {stopping ? <Spinner /> : <Square className="h-3.5 w-3.5 fill-current" />}
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={(!input.trim() && files.length === 0) || readingFiles > 0}
-                    title={readingFiles > 0 ? '正在读取附件…' : input.trim() || files.length > 0 ? '发送' : '先输入追问内容或添加附件'}
-                    aria-label="发送"
-                    className="flex h-9 w-9 group/send shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_1px_2px_rgb(0_0_0/0.12)] transition-[color,background-color,transform] duration-150 hover:bg-primary/90 active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
-                  >
-                    <ArrowUp className="h-4 w-4 transition-transform duration-200 group-hover/send:-translate-y-0.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-          </form>
-          {/* 一直占一行：空闲时是按键提示，分析中换成「离开也不会中断」，切换时输入框不跳 */}
-          <p className="flex min-h-4 flex-wrap items-center justify-center text-center text-xs text-muted-foreground">
-            {stopping ? (
-              '正在停止，当前步骤结束后会保存已输出的部分。'
-            ) : isLoading ? (
-              '离开页面不会中断分析，回来可接着看。'
-            ) : (
-              <span className="pointer-coarse:hidden">
-                Enter 发送 · Shift+Enter 换行{!input && questions.length > 0 ? ' · ↑ 上一问' : ' · 可粘贴截图'}
-              </span>
-            )}
-            {isLoading && !stopping && notifyPermission === 'default' && (
-              <button
-                type="button"
-                onClick={enableNotifications}
-                className="ml-1.5 inline-flex items-center gap-1 font-medium text-brand-700 hover:underline dark:text-brand-300"
-              >
-                <Bell className="h-3 w-3" aria-hidden />
-                完成时通知我
-              </button>
-            )}
-          </p>
-        </div>
+        </p>
       </div>
     </div>
   )
-}
+})
 
 // memo：流式输出时只有正在写的那条回答需要重新渲染，历史回答的 props 都不变
 const AssistantMessage = memo(function AssistantMessage({
@@ -1081,8 +1247,11 @@ const AssistantMessage = memo(function AssistantMessage({
 
 function RetryForm({ question, onRetry, onCancel }: { question: string; onRetry: (extra: string) => void; onCancel: () => void }) {
   const [extra, setExtra] = useState('')
+  const [submitted, setSubmitted] = useState(false)
   function send(event?: { preventDefault: () => void }) {
     event?.preventDefault()
+    if (submitted) return
+    setSubmitted(true)
     onRetry(extra.trim())
   }
   return (
@@ -1101,7 +1270,7 @@ function RetryForm({ question, onRetry, onCancel }: { question: string; onRetry:
         value={extra}
         onChange={(e) => setExtra(e.target.value)}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || e.keyCode === 229) return
+          if (isComposingEvent(e)) return
           if (e.key === 'Escape') {
             e.preventDefault()
             onCancel()
@@ -1113,10 +1282,10 @@ function RetryForm({ question, onRetry, onCancel }: { question: string; onRetry:
         className="block w-full resize-none rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-4 focus:ring-ring/15"
       />
       <div className="flex justify-end gap-2">
-        <Button variant="ghost" size="sm" onClick={onCancel}>
+        <Button variant="ghost" size="sm" onClick={onCancel} disabled={submitted}>
           取消
         </Button>
-        <Button type="submit" variant="primary" size="sm">
+        <Button type="submit" variant="primary" size="sm" disabled={submitted}>
           <RotateCcw className="h-3.5 w-3.5" aria-hidden />
           重新回答
         </Button>

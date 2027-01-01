@@ -12,7 +12,7 @@ import {
   Wrench,
   type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
   ASSESSMENT,
@@ -29,6 +29,7 @@ import {
   visibleReport,
 } from '../lib/format'
 import { useCopy } from '../lib/hooks'
+import { findTimes, useTimeJump } from '../lib/time-jump'
 import type { Evidence, EvidenceCheck, EvidenceItem, EvidenceRepair, Issue, SimilarCase, SourceTarget, TurnPayload } from '../lib/types'
 import { Markdown } from './Markdown'
 import { Badge, Collapse } from './ui'
@@ -59,7 +60,7 @@ export function evidenceTargets(payload: TurnPayload | undefined | null): (Sourc
   )
 }
 
-export function ReportView({
+export const ReportView = memo(function ReportView({
   payload,
   activeEvidence,
   onOpen,
@@ -210,7 +211,7 @@ export function ReportView({
       )}
     </div>
   )
-}
+})
 
 function IssueCard({
   issue,
@@ -406,8 +407,40 @@ const INLINE_CODE = /`([^`\n]+)`/g
 const TOKEN =
   /([\w$-]+(?:\.[\w$-]+)*\.[A-Za-z]{1,6}:\d+(?:-\d+)?|日志[:：]\d+(?:-\d+)?|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\(\)|[A-Za-z_][\w.]*\s?(?:==|!=|=)\s?[\w.-]+|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b)/g
 
-function renderToken(raw: string, key: string, onOpen?: (target: SourceTarget) => void) {
+function renderToken(raw: string, key: string, onOpen?: (target: SourceTarget) => void, onTime?: ((at: string) => void) | null) {
   const trimmed = raw.trim()
+  const times = findTimes(trimmed)
+  if (times.length === 1 && times[0].text === trimmed) {
+    if (onTime) {
+      const jump = () => onTime(times[0].value)
+      return (
+        <span
+          key={key}
+          role="button"
+          tabIndex={0}
+          onClick={jump}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              jump()
+            }
+          }}
+          title={`在时间线中定位 ${times[0].value.replace('T', ' ')}`}
+          className="mx-0.5 cursor-pointer rounded-sm font-mono text-[0.85em] text-inherit underline decoration-dotted decoration-brand-400 underline-offset-[3px] hover:bg-brand-50 hover:text-brand-700 focus-visible:outline-2 focus-visible:outline-brand-500 dark:hover:bg-brand-950/50 dark:hover:text-brand-300"
+        >
+          {trimmed}
+        </span>
+      )
+    }
+    return (
+      <code
+        key={key}
+        className="mx-0.5 rounded bg-zinc-100 px-1 py-px font-mono text-[0.85em] text-zinc-800 [box-decoration-break:clone] [overflow-wrap:anywhere] dark:bg-zinc-800 dark:text-zinc-200"
+      >
+        {raw}
+      </code>
+    )
+  }
   if (onOpen) {
     const match = CITATION.exec(trimmed)
     if (match && match[1] !== '日志') {
@@ -466,13 +499,15 @@ function renderToken(raw: string, key: string, onOpen?: (target: SourceTarget) =
 }
 
 function RichText({ text, onOpen }: { text: string; onOpen?: (target: SourceTarget) => void }) {
+  const onTime = useTimeJump()
+  const jump = onOpen ? onTime : null
   const segments = text.split(INLINE_CODE)
   return (
     <>
       {segments.map((seg, i) => {
-        if (i % 2 === 1) return renderToken(seg, `c-${i}`, onOpen)
+        if (i % 2 === 1) return renderToken(seg, `c-${i}`, onOpen, jump)
         const parts = seg.split(TOKEN)
-        return parts.map((part, j) => (j % 2 === 1 ? renderToken(part, `t-${i}-${j}`, onOpen) : part))
+        return parts.map((part, j) => (j % 2 === 1 ? renderToken(part, `t-${i}-${j}`, onOpen, jump) : part))
       })}
     </>
   )
@@ -626,17 +661,14 @@ function Section({ title, icon: Icon, children }: { title: string; icon?: Lucide
 
 function Collapsible({ title, children }: { title: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
-  const [mounted, setMounted] = useState(false)
-  const toggle = () => {
-    setMounted(true)
-    setOpen((v) => !v)
-  }
+  const panelId = useId()
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card">
       <button
         type="button"
         aria-expanded={open}
-        onClick={toggle}
+        aria-controls={panelId}
+        onClick={() => setOpen((v) => !v)}
         className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-sm font-medium text-foreground/90 transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <span>{title}</span>
@@ -648,7 +680,9 @@ function Collapsible({ title, children }: { title: string; children: ReactNode }
           />
         </span>
       </button>
-      <Collapse open={open}>{mounted && <div className="border-t border-border px-3 py-3">{children}</div>}</Collapse>
+      <Collapse id={panelId} open={open} lazy>
+        <div className="border-t border-border px-3 py-3">{children}</div>
+      </Collapse>
     </div>
   )
 }

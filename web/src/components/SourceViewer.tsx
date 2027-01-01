@@ -1,14 +1,42 @@
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp, PlugZap, Search, WrapText, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, scopeKey, type Scope } from '../lib/api'
 import { parseMcpSource, parseMcpToolName, splitPath } from '../lib/format'
 import { useCopy } from '../lib/hooks'
+import { isComposingEvent } from '../lib/shortcuts'
 import type { SourceTarget, ToolCall } from '../lib/types'
 import { Badge, Button, Card, CardHeader, Empty, ErrorBox, Spinner } from './ui'
 
 const STEP = 50
 const MAX_CONTEXT = 200 // Keep in sync with web/sources.py.
+
+function useSourceSearch<T>(matches: T[]) {
+  const [finding, setFinding] = useState(false)
+  const [needle, setNeedle] = useState('')
+  const [cursor, setCursor] = useState(0)
+  const safeCursor = matches.length ? Math.min(cursor, matches.length - 1) : 0
+  return {
+    finding,
+    setFinding,
+    needle,
+    safeCursor,
+    currentMatchValue: matches.length ? matches[safeCursor] : undefined,
+    onChange: (value: string) => {
+      setNeedle(value)
+      setCursor(0)
+    },
+    onStep: (delta: number) => {
+      if (!matches.length) return
+      setCursor((c) => (Math.min(c, matches.length - 1) + delta + matches.length) % matches.length)
+    },
+    onClose: () => {
+      setFinding(false)
+      setNeedle('')
+      setCursor(0)
+    },
+  }
+}
 
 export function SourceViewer({
   scope,
@@ -21,29 +49,23 @@ export function SourceViewer({
   turn?: number
   toolCalls?: ToolCall[]
 }) {
-  const [before, setBefore] = useState(15)
-  const [after, setAfter] = useState(15)
+  const key = target ? `${target.source}:${target.start}-${target.end}` : ''
+  // 将上下文范围与当前 key 绑定，同文件切换行号时首帧即恢复默认 15 行，不发多余请求
+  const [ctx, setCtx] = useState({ key, before: 15, after: 15 })
+  const before = ctx.key === key ? ctx.before : 15
+  const after = ctx.key === key ? ctx.after : 15
   const { state, copy } = useCopy()
   const [wrap, setWrap] = useState(true)
-  const [finding, setFinding] = useState(false)
-  const [needle, setNeedle] = useState('')
-  const [cursor, setCursor] = useState(0)
   const highlight = useRef<HTMLDivElement | null>(null)
   const currentMatch = useRef<HTMLDivElement | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  const prependAnchor = useRef<{ first: number; scrollHeight: number } | null>(null)
 
   const mcp = target ? parseMcpSource(target.source) : null
 
-  // 换一处引用时上下文恢复默认范围
-  const key = target ? `${target.source}:${target.start}-${target.end}` : ''
-  useEffect(() => {
-    setBefore(15)
-    setAfter(15)
-  }, [key])
-
   const query = useQuery({
     queryKey: [...scopeKey(scope), 'source', turn, key, before, after],
-    queryFn: () => api.source(scope, target!.source, target!.start, target!.end, before, after, turn),
+    queryFn: ({ signal }) => api.source(scope, target!.source, target!.start, target!.end, before, after, turn, signal),
     staleTime: 0,
     gcTime: 0,
     enabled: !!target && !mcp,
@@ -51,6 +73,16 @@ export function SourceViewer({
     placeholderData: (prev) => (prev?.line_start === target?.start && prev?.line_end === target?.end ? prev : undefined),
     retry: false,
   })
+
+  // 向上加载更多行后补偿 scrollTop，避免当前阅读位置向上跳走
+  const dataFirst = query.data?.first
+  useLayoutEffect(() => {
+    const anchor = prependAnchor.current
+    const box = scroller.current
+    if (!anchor || !box || dataFirst === undefined || dataFirst >= anchor.first) return
+    box.scrollTop += box.scrollHeight - anchor.scrollHeight
+    prependAnchor.current = null
+  }, [dataFirst])
 
   // 只在切换引用时滚动到高亮行；加载更多上下文时保持当前位置
   const scrolledFor = useRef('')
@@ -68,19 +100,29 @@ export function SourceViewer({
     }
   }, [query.data, query.isPlaceholderData, key])
 
+  const [needleInput, setNeedleInput] = useState('')
   const lines = query.data?.lines
   const matches = useMemo(() => {
-    const q = needle.trim().toLowerCase()
+    const q = needleInput.trim().toLowerCase()
     if (!q || !lines) return []
     return lines.filter((l) => l.text.toLowerCase().includes(q)).map((l) => l.n)
-  }, [needle, lines])
+  }, [needleInput, lines])
+  const search = useSourceSearch(matches)
+  const onNeedleChange = (value: string) => {
+    setNeedleInput(value)
+    search.onChange(value)
+  }
+  const onSearchClose = () => {
+    setNeedleInput('')
+    search.onClose()
+  }
 
   useEffect(() => {
     const line = currentMatch.current
     const box = scroller.current
     if (!matches.length || !line || !box) return
     box.scrollTo({ top: line.offsetTop - box.clientHeight / 2, behavior: 'smooth' })
-  }, [matches, cursor])
+  }, [matches, search.safeCursor])
 
   if (!target) {
     return (
@@ -128,11 +170,11 @@ export function SourceViewer({
       >
         <button
           type="button"
-          onClick={() => setFinding((v) => !v)}
-          aria-pressed={finding}
+          onClick={() => search.setFinding((v) => !v)}
+          aria-pressed={search.finding}
           aria-label="在原文中查找"
           title="在已加载的原文中查找"
-          className={`rounded-lg p-1.5 transition-colors ${finding ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50' : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'}`}
+          className={`rounded-lg p-1.5 transition-colors ${search.finding ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50' : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'}`}
         >
           <Search className="h-3.5 w-3.5" aria-hidden />
         </button>
@@ -150,20 +192,14 @@ export function SourceViewer({
           {state === 'copied' ? '已复制' : state === 'failed' ? '复制失败，请手动选中' : '复制引用'}
         </Button>
       </CardHeader>
-      {finding && (
+      {search.finding && (
         <FindBar
-          needle={needle}
+          needle={search.needle}
           count={matches.length}
-          cursor={cursor}
-          onChange={(v) => {
-            setNeedle(v)
-            setCursor(0)
-          }}
-          onStep={(delta) => setCursor((c) => (c + delta + matches.length) % matches.length)}
-          onClose={() => {
-            setFinding(false)
-            setNeedle('')
-          }}
+          cursor={search.safeCursor}
+          onChange={onNeedleChange}
+          onStep={search.onStep}
+          onClose={onSearchClose}
         />
       )}
       {query.error && (
@@ -175,14 +211,17 @@ export function SourceViewer({
         <div ref={scroller} className="relative min-h-0 flex-1 overflow-auto">
           {data.first > 1 && before < MAX_CONTEXT && (
             <LoadMore
-              onClick={() => setBefore((v) => Math.min(v + STEP, MAX_CONTEXT))}
+              onClick={() => {
+                if (scroller.current) prependAnchor.current = { first: data.first, scrollHeight: scroller.current.scrollHeight }
+                setCtx({ key, before: Math.min(before + STEP, MAX_CONTEXT), after })
+              }}
               label={`向上加载 ${STEP} 行（从第 ${data.first} 行起）`}
             />
           )}
           <div className={`font-mono text-xs leading-5 ${wrap ? '' : 'w-max min-w-full'}`}>
             {data.lines.map(({ n, text }) => {
               const marked = n >= data.line_start && n <= data.line_end
-              const current = matches[cursor] === n
+              const current = search.currentMatchValue === n
               return (
                 <div
                   // 换一条证据时重新挂载被引用的行，让定位动画再播一次
@@ -201,14 +240,14 @@ export function SourceViewer({
                   <span
                     className={`px-3 text-zinc-800 dark:text-zinc-200 ${wrap ? 'whitespace-pre-wrap break-words [overflow-wrap:anywhere]' : 'whitespace-pre'}`}
                   >
-                    {text ? <Highlighted text={text} needle={needle} /> : ' '}
+                    {text ? <Highlighted text={text} needle={search.needle} /> : ' '}
                   </span>
                 </div>
               )
             })}
           </div>
           {data.has_more && after < MAX_CONTEXT && (
-            <LoadMore onClick={() => setAfter((v) => Math.min(v + STEP, MAX_CONTEXT))} label={`向下加载 ${STEP} 行`} />
+            <LoadMore onClick={() => setCtx({ key, before, after: Math.min(after + STEP, MAX_CONTEXT) })} label={`向下加载 ${STEP} 行`} />
           )}
           <p className="border-t border-zinc-100 px-3 py-1.5 text-xs text-zinc-500 dark:text-zinc-400 dark:border-zinc-800">
             {data.path}
@@ -253,9 +292,7 @@ function McpSourceView({
 }) {
   const { state, copy } = useCopy()
   const [wrap, setWrap] = useState(true)
-  const [finding, setFinding] = useState(false)
-  const [needle, setNeedle] = useState('')
-  const [cursor, setCursor] = useState(0)
+  const [needleInput, setNeedleInput] = useState('')
   const scroller = useRef<HTMLDivElement>(null)
   const firstExcerptHit = useRef<HTMLDivElement | null>(null)
   const currentMatch = useRef<HTMLDivElement | null>(null)
@@ -298,7 +335,7 @@ function McpSourceView({
   )
 
   const matches = useMemo(() => {
-    const q = needle.trim().toLowerCase()
+    const q = needleInput.trim().toLowerCase()
     if (!q) return []
     const out: string[] = []
     for (const block of parsedCalls) {
@@ -307,7 +344,16 @@ function McpSourceView({
       }
     }
     return out
-  }, [needle, parsedCalls])
+  }, [needleInput, parsedCalls])
+  const search = useSourceSearch(matches)
+  const onNeedleChange = (value: string) => {
+    setNeedleInput(value)
+    search.onChange(value)
+  }
+  const onSearchClose = () => {
+    setNeedleInput('')
+    search.onClose()
+  }
 
   const targetKey = `${target.source}:${target.excerpt ?? ''}`
   const scrolledFor = useRef('')
@@ -326,7 +372,7 @@ function McpSourceView({
     const box = scroller.current
     if (!matches.length || !node || !box) return
     box.scrollTo({ top: Math.max(0, node.offsetTop - box.clientHeight / 2), behavior: 'smooth' })
-  }, [matches, cursor])
+  }, [matches, search.safeCursor])
 
   const label = mcp.tool ? `${mcp.server}/${mcp.tool}` : mcp.server
   let assignedFirstHit = false
@@ -349,11 +395,11 @@ function McpSourceView({
           <>
             <button
               type="button"
-              onClick={() => setFinding((v) => !v)}
-              aria-pressed={finding}
+              onClick={() => search.setFinding((v) => !v)}
+              aria-pressed={search.finding}
               aria-label="在原文中查找"
               title="在 MCP 返回原文中查找"
-              className={`rounded-lg p-1.5 transition-colors ${finding ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50' : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'}`}
+              className={`rounded-lg p-1.5 transition-colors ${search.finding ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50' : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'}`}
             >
               <Search className="h-3.5 w-3.5" aria-hidden />
             </button>
@@ -373,20 +419,14 @@ function McpSourceView({
           {state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : '复制引用'}
         </Button>
       </CardHeader>
-      {finding && parsedCalls.length > 0 && (
+      {search.finding && parsedCalls.length > 0 && (
         <FindBar
-          needle={needle}
+          needle={search.needle}
           count={matches.length}
-          cursor={cursor}
-          onChange={(v) => {
-            setNeedle(v)
-            setCursor(0)
-          }}
-          onStep={(delta) => setCursor((c) => (c + delta + matches.length) % matches.length)}
-          onClose={() => {
-            setFinding(false)
-            setNeedle('')
-          }}
+          cursor={search.safeCursor}
+          onChange={onNeedleChange}
+          onStep={search.onStep}
+          onClose={onSearchClose}
         />
       )}
       <div ref={scroller} className="relative min-h-0 flex-1 space-y-3 overflow-auto p-3">
@@ -413,7 +453,7 @@ function McpSourceView({
               <div className="overflow-x-auto rounded-lg border border-border bg-background/70">
                 <div className={`font-mono text-xs leading-5 ${wrap ? '' : 'w-max min-w-full'}`}>
                   {lines.map((line) => {
-                    const isCurrent = matches[cursor] === line.key
+                    const isCurrent = search.currentMatchValue === line.key
                     const setFirstHit = line.hit && !assignedFirstHit
                     if (setFirstHit) assignedFirstHit = true
                     return (
@@ -433,7 +473,7 @@ function McpSourceView({
                         <span
                           className={`px-2.5 text-foreground ${wrap ? 'whitespace-pre-wrap break-words [overflow-wrap:anywhere]' : 'whitespace-pre'}`}
                         >
-                          {line.text ? <Highlighted text={line.text} needle={needle} /> : ' '}
+                          {line.text ? <Highlighted text={line.text} needle={search.needle} /> : ' '}
                         </span>
                       </div>
                     )
@@ -471,21 +511,27 @@ function FindBar({
   const iconBtn =
     'inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35'
   return (
-    <div className="flex items-center gap-1 border-b border-border px-3 py-1.5">
+    <div
+      className="flex items-center gap-1 border-b border-border px-3 py-1.5"
+      onKeyDown={(e) => {
+        if (isComposingEvent(e)) return
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          onClose()
+        }
+      }}
+    >
       <input
         autoFocus
         type="text"
         value={needle}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || e.keyCode === 229) return
+          if (isComposingEvent(e)) return
           if (e.key === 'Enter' && count) {
             e.preventDefault()
             onStep(e.shiftKey ? -1 : 1)
-          } else if (e.key === 'Escape') {
-            e.preventDefault()
-            e.stopPropagation()
-            onClose()
           }
         }}
         placeholder="查找（Enter 下一个，Shift+Enter 上一个）"
