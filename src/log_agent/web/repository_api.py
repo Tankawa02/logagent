@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .. import repositories, repository_cache
+from . import runner
 
 
 class RepositoryRequest(BaseModel):
@@ -27,6 +28,7 @@ class SyncRequest(BaseModel):
 class CleanRequest(BaseModel):
     ids: list[str] = Field(min_length=1)
     old_only: bool = False
+    force: bool = False
 
 
 @contextmanager
@@ -53,7 +55,7 @@ def register(app: FastAPI, *, require_owner: Callable, db_path: Path, read_only:
     @router.get("")
     def index():
         with _errors():
-            items = repository_cache.list_snapshots(db_path)
+            items = repository_cache.list_snapshots(db_path, active_sessions=runner.active_session_names())
             return {"items": [asdict(item) for item in items], "read_only": read_only}
 
     @router.post("", dependencies=[Depends(writable)])
@@ -76,7 +78,13 @@ def register(app: FastAPI, *, require_owner: Callable, db_path: Path, read_only:
     @router.post("/clean", dependencies=[Depends(writable)])
     def clean(body: CleanRequest):
         with _errors():
-            size = repository_cache.clean_snapshots(body.ids, db_path, old_only=body.old_only)
+            size = repository_cache.clean_snapshots(
+                body.ids,
+                db_path,
+                old_only=body.old_only,
+                force=body.force,
+                active_sessions=runner.active_session_names(),
+            )
             return {"freed": size}
 
     app.include_router(router)

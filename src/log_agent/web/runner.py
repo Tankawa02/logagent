@@ -199,6 +199,12 @@ def get_live_run(session: str) -> LiveRun | None:
         return _LIVE_RUNS.get(session)
 
 
+def active_session_names() -> set[str]:
+    """返回当前仍有未结束分析轮次的会话名集合。"""
+    with _LIVE_LOCK:
+        return {name for name, run in _LIVE_RUNS.items() if not run.done}
+
+
 def discard_live_run(session: str, run: LiveRun | None = None) -> None:
     """移除会话的 live run；给了 run 时只在它仍是当前登记的那一轮时才移除。"""
     with _LIVE_LOCK:

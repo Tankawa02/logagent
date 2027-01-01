@@ -218,3 +218,57 @@ def test_web_repository_management_permissions_and_version_changes(remote, monke
     assert http.post(prefix + "/clean", headers=write, json={"ids": [items[0]["id"]], "old_only": True}).status_code == 409
     response = http.post(prefix + "/clean", headers=write, json={"ids": [first.path.name], "old_only": True})
     assert response.json()["freed"] > 0 and not first.path.exists()
+
+
+def test_force_clean_referenced_snapshot_blocks_running_and_batch_old(remote, tmp_path):
+    first = repos.import_repository(URL)
+    db_path = tmp_path / "sessions.db"
+    with closing(sqlite3.connect(db_path)) as conn:
+        store = SessionStore(conn)
+        store.touch("incident-1", [], [str(first.path)], "m")
+        store.rename("incident-1", "支付 504 故障")
+        store.record_turn("incident-1", "?", 0, {"code": [str(first.path)], "logs": []})
+
+    listed = cache.list_snapshots(db_path, active_sessions={"incident-1"})
+    assert len(listed) == 1 and listed[0].sessions == 1 and listed[0].active is True
+    assert listed[0].session_titles == ["支付 504 故障"]
+
+    # 批量清理旧版本不允许搭配 force
+    with pytest.raises(cache.CacheConflict, match="批量清理"):
+        cache.clean_snapshots([first.path.name], db_path, old_only=True, force=True)
+
+    # 正在运行中的会话即使 force=True 也禁止清理
+    with pytest.raises(cache.CacheConflict, match="正在使用"):
+        cache.clean_snapshots([first.path.name], db_path, force=True, active_sessions={"incident-1"})
+    assert first.path.exists()
+
+    # 运行结束后允许单条强制清理，且不删除历史会话记录
+    freed = cache.clean_snapshots([first.path.name], db_path, force=True, active_sessions=set())
+    assert freed > 0 and not first.path.exists()
+    with closing(sqlite3.connect(db_path)) as conn:
+        assert SessionStore(conn).get("incident-1") is not None
+
+
+def test_web_force_clean_endpoint(remote, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from log_agent.web.app import WebConfig, create_app
+
+    first = repos.import_repository(URL)
+    db_path = tmp_path / "sessions.db"
+    with closing(sqlite3.connect(db_path)) as conn:
+        store = SessionStore(conn)
+        store.touch("incident-web", [], [str(first.path)], "m")
+        store.rename("incident-web", "网关超时复盘")
+
+    http = TestClient(create_app(WebConfig(db_path=db_path, token="test", agent_factory=cli._web_agent_factory)))
+    write = {"Authorization": "Bearer test", "X-Log-Agent-Request": "1"}
+
+    listed = http.get("/api/repositories", headers={"Authorization": "Bearer test"}).json()["items"]
+    assert listed[0]["sessions"] == 1 and listed[0]["session_titles"] == ["网关超时复盘"] and listed[0]["active"] is False
+
+    # 非强制仍返回 409
+    assert http.post("/api/repositories/clean", headers=write, json={"ids": [first.path.name], "old_only": False}).status_code == 409
+    # 强制清理成功
+    res = http.post("/api/repositories/clean", headers=write, json={"ids": [first.path.name], "old_only": False, "force": True})
+    assert res.status_code == 200 and res.json()["freed"] > 0 and not first.path.exists()
