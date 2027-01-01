@@ -31,7 +31,7 @@ export function AttachmentTray({ items, onRemove }: { items: PendingAttachment[]
             onClick={() => onRemove(item.id)}
             aria-label={`移除附件 ${item.name}`}
             title="移除"
-            className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-zinc-900 text-white shadow-sm ring-2 ring-white transition-opacity hover:bg-zinc-700 focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 dark:bg-zinc-100 dark:text-zinc-900 dark:ring-zinc-900"
+            className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-zinc-900 text-white shadow-sm ring-2 ring-white transition-opacity hover:bg-zinc-700 focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 [@media(hover:none)]:opacity-100 dark:bg-zinc-100 dark:text-zinc-900 dark:ring-zinc-900"
           >
             <X className="h-3 w-3" aria-hidden />
           </button>

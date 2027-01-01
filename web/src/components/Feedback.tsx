@@ -1,6 +1,6 @@
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { undoDelete, useDeferredDelete } from '../lib/deferred-delete'
+import { pauseDelete, resumeDelete, undoDelete, useDeferredDelete } from '../lib/deferred-delete'
 import { useModal } from '../lib/hooks'
 import { Presence } from './Presence'
 import { Button } from './ui'
@@ -57,16 +57,35 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  // 先标记离开、播完退场动画再真正移除
+  const dismissTimers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map())
+
+  useEffect(() => {
+    const timers = dismissTimers.current
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer))
+      timers.clear()
+    }
+  }, [])
+
+  // 先标记离开、播完退场动画再真正移除（避免重复调度与卸载后泄漏）
   const dismiss = useCallback((id: number) => {
+    if (dismissTimers.current.has(id)) return
     setToasts((list) => list.map((t) => (t.id === id ? { ...t, leaving: true } : t)))
-    setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), 200)
+    const timer = setTimeout(() => {
+      dismissTimers.current.delete(id)
+      setToasts((list) => list.filter((t) => t.id !== id))
+    }, 200)
+    dismissTimers.current.set(id, timer)
   }, [])
 
   const toast = useCallback((message: string, toneOrOptions?: ToastTone | ToastOptions) => {
     const opts: ToastOptions = typeof toneOrOptions === 'string' ? { tone: toneOrOptions } : (toneOrOptions ?? {})
     const id = ++nextId.current
-    setToasts((list) => [...list.slice(-2), { id, message, tone: opts.tone ?? 'success', duration: opts.duration, action: opts.action }])
+    setToasts((list) => {
+      const leaving = list.filter((t) => t.leaving)
+      const active = list.filter((t) => !t.leaving)
+      return [...leaving, ...active.slice(-2), { id, message, tone: opts.tone ?? 'success', duration: opts.duration, action: opts.action }]
+    })
   }, [])
 
   return (
@@ -74,10 +93,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
       <ToastContext.Provider value={toast}>
         {children}
         <Presence>{pending && <ConfirmDialog options={pending} onSettle={settle} />}</Presence>
-        <div
-          aria-live="polite"
-          className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:right-5 sm:items-end"
-        >
+        <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:right-5 sm:items-end">
           {toasts.map((t) => (
             <Presence key={t.id}>{!t.leaving && <Toast item={t} onDismiss={dismiss} />}</Presence>
           ))}
@@ -97,7 +113,7 @@ function ConfirmDialog({ options, onSettle }: { options: ConfirmOptions; onSettl
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[18vh] backdrop-blur-[2px] animate-backdrop-in motion-reduce:animate-none"
-      onClick={cancel}
+      onMouseDown={cancel}
     >
       <div
         ref={dialog}
@@ -107,7 +123,7 @@ function ConfirmDialog({ options, onSettle }: { options: ConfirmOptions; onSettl
         aria-describedby={description ? 'confirm-desc' : undefined}
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
         className="w-full max-w-sm animate-dialog-in rounded-xl border border-border bg-card p-5 text-card-foreground shadow-xl motion-reduce:animate-none"
       >
         <div className="flex gap-3">
@@ -173,7 +189,14 @@ function UndoDeleteToast() {
   return (
     <Presence>
       {pending && (
-        <div role="status" className={TOAST_CARD}>
+        <div
+          role="status"
+          onMouseEnter={pauseDelete}
+          onMouseLeave={resumeDelete}
+          onFocus={pauseDelete}
+          onBlur={resumeDelete}
+          className={TOAST_CARD}
+        >
           <ToastIcon tone="success" />
           <span className="flex min-w-0 flex-1" title={pending.label}>
             <span className="shrink-0">已删除「</span>

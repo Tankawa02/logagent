@@ -30,7 +30,7 @@ export function findTimes(text: string): TimeMatch[] {
   return out
 }
 
-/** 找出时间点所在的时间线格子；带日期时按完整时间比较，只有时分秒时按当天时刻比较 */
+/** 找出时间点所在的时间线格子；带日期时按完整时间比较，只有时分秒时按当天时刻比较（兼容跨午夜格子） */
 export function bucketAt(buckets: Bucket[], at: string): number | null {
   const withDate = at.includes('T')
   const key = (iso: string) => (withDate ? iso.slice(0, 19) : (iso.split('T')[1] ?? '').slice(0, 8))
@@ -38,7 +38,12 @@ export function bucketAt(buckets: Bucket[], at: string): number | null {
     const b = buckets[i]
     const start = key(b.start)
     const end = key(b.end)
-    if (at >= start && (at < end || (i === buckets.length - 1 && at <= end))) return i
+    const isLast = i === buckets.length - 1
+    if (!withDate && start > end) {
+      if (at >= start || at < end || (isLast && at <= end)) return i
+    } else if (at >= start && (at < end || (isLast && at <= end))) {
+      return i
+    }
   }
   return null
 }

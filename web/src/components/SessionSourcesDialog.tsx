@@ -5,7 +5,8 @@ import { api } from '../lib/api'
 import { sessionLogSkills, sessionMcpServers } from '../lib/format'
 import { useModal } from '../lib/hooks'
 import { defaultLogSourceTab, logSourceProblem, type LogSourceTab } from '../lib/log-source'
-import { checkBound, checkRange, type BoundCheck } from '../lib/time-input'
+import { invalidateSessionSources } from '../lib/query-keys'
+import { checkRange, checkTimeWindow } from '../lib/time-input'
 import type { SessionDetail } from '../lib/types'
 import { useToast } from './Feedback'
 import { LogSourcePicker } from './LogSourcePicker'
@@ -48,20 +49,13 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
         baseline: baseline.trim() || undefined,
       }),
     onSuccess: (updated) => {
-      void client.invalidateQueries({ queryKey: ['owner', info.name, 'session'] })
-      void client.invalidateQueries({ queryKey: ['owner', info.name, 'timeline'] })
-      void client.invalidateQueries({ queryKey: ['sessions'] })
+      invalidateSessionSources(client, { kind: 'owner', name: info.name })
       toast(updated.pending_change ? '已更新，下一次提问时会告知 agent；已生成的报告保持原设置' : '已更新来源与范围')
       onClose()
     },
   })
 
-  const sinceCheck = checkBound(since, false)
-  const untilRaw = checkBound(until, true)
-  const untilCheck: BoundCheck | null =
-    untilRaw?.ok && sinceCheck?.ok && sinceCheck.order !== null && untilRaw.order !== null && untilRaw.order < sinceCheck.order
-      ? { ok: false, error: '结束时间早于开始时间' }
-      : untilRaw
+  const { sinceCheck, untilCheck } = checkTimeWindow(since, until)
   const baselineCheck = checkRange(baseline)
   const sourceProblem = logSourceProblem(logSource, logSkills.data?.skills) || codeValidity.repositoryIssue
   const blocker = sourceProblem
@@ -82,7 +76,7 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-3 backdrop-blur-[2px] animate-backdrop-in motion-reduce:animate-none sm:p-4"
-      onClick={onClose}
+      onMouseDown={onClose}
     >
       <form
         ref={dialog}
@@ -93,7 +87,7 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
         tabIndex={-1}
         onKeyDown={onKeyDown}
         onSubmit={onSubmit}
-        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
         className="flex max-h-[86dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl animate-dialog-in motion-reduce:animate-none"
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4">

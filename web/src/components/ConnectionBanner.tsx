@@ -13,13 +13,13 @@ function subscribeOnline(listener: () => void) {
 }
 
 /**
- * 侧边栏底部的小圆点太不显眼：已经连上过的后端之后探测失败（或浏览器断网）时，
+ * 侧边栏底部的小圆点太不显眼：后端探测失败（含首屏连接失败或中途断开）或浏览器断网时，
  * 在主区顶部给一条明确的提示，恢复后自动消失。
  */
 export function ConnectionBanner() {
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine)
   const meta = useQuery({ queryKey: ['meta'], queryFn: api.meta, refetchInterval: 30_000, refetchIntervalInBackground: false })
-  const lost = !online || (meta.isRefetchError && !!meta.data)
+  const lost = !online || meta.isError
   if (!lost) return null
 
   return (

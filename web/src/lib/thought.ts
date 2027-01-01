@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { visibleReport } from './format'
 
 export interface Thoughts {
   /** 推理模型的思考过程；接口不返回思考内容的模型一直是空的 */
@@ -10,19 +11,29 @@ export interface Thoughts {
 export interface ThoughtStore {
   subscribe: (listener: () => void) => () => void
   get: () => Thoughts
+  /** 展开思考详情时保留最近一段非空思考/旁白，避免清空瞬间面板收起再展开 */
+  getDetail: () => string
   apply: (field: keyof Thoughts, reset: boolean, delta: string) => void
   reset: () => void
 }
 
 const EMPTY: Thoughts = { thinking: '', draft: '' }
+const DETAIL_CHARS = 4000
 
 /** 实时文字独立订阅，避免每个 delta 触发整棵 ChatPanel 重渲染 */
 export function createThoughtStore(): ThoughtStore {
   let value = EMPTY
+  let lastDetail = ''
   const listeners = new Set<() => void>()
-  const set = (next: Thoughts) => {
-    if (next.thinking === value.thinking && next.draft === value.draft) return
+  const set = (next: Thoughts, clearDetail = false) => {
+    if (next.thinking === value.thinking && next.draft === value.draft && (!clearDetail || lastDetail === '')) return
     value = next
+    if (clearDetail) {
+      lastDetail = ''
+    } else {
+      const live = (next.thinking || visibleReport(next.draft)).slice(-DETAIL_CHARS)
+      if (live) lastDetail = live
+    }
     for (const listener of listeners) listener()
   }
   return {
@@ -31,8 +42,9 @@ export function createThoughtStore(): ThoughtStore {
       return () => listeners.delete(listener)
     },
     get: () => value,
+    getDetail: () => lastDetail,
     apply: (field, reset, delta) => set({ ...value, [field]: reset ? '' : value[field] + delta }),
-    reset: () => set(EMPTY),
+    reset: () => set(EMPTY, true),
   }
 }
 

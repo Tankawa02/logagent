@@ -1,19 +1,18 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, Outlet, redirect, RouterProvider, useNavigate } from '@tanstack/react-router'
-import { lazy, StrictMode, Suspense, useCallback } from 'react'
+import { Component, lazy, StrictMode, Suspense, useCallback, useMemo, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { FeedbackProvider } from './components/Feedback'
 import { NotFound } from './components/NotFound'
-import { AppShell } from './components/AppShell'
 import { PageSkeleton, ShellSkeleton } from './components/ui'
 import { api, ApiError } from './lib/api'
 import { validateWorkspaceSearch, type WorkspaceSearch } from './lib/workspace-search'
 import { AuthRequired } from './pages/AuthRequired'
-import '@fontsource-variable/geist'
-import '@fontsource-variable/geist-mono'
+import './fonts.css'
 import './styles.css'
 
-// 每个页面一个 chunk：分享页只加载只读 Workspace，管理页不拖慢首屏
+// 每个页面一个 chunk：分享页只加载只读 Workspace，AppShell 和管理页都不拖慢首屏
+const AppShell = lazy(() => import('./components/AppShell').then((m) => ({ default: m.AppShell })))
 const ExperiencePage = lazy(() => import('./pages/ExperiencePage').then((m) => ({ default: m.ExperiencePage })))
 const MemoryPage = lazy(() => import('./pages/MemoryPage').then((m) => ({ default: m.MemoryPage })))
 const NewSession = lazy(() => import('./pages/NewSession').then((m) => ({ default: m.NewSession })))
@@ -26,6 +25,46 @@ const Workspace = lazy(() => import('./pages/Workspace').then((m) => ({ default:
 
 function PageFallback() {
   return <PageSkeleton />
+}
+
+class AppErrorBoundary extends Component<{ children: ReactNode }, { error: unknown }> {
+  state: { error: unknown } = { error: null }
+
+  static getDerivedStateFromError(error: unknown) {
+    return { error }
+  }
+
+  render() {
+    if (!this.state.error) return this.props.children
+    const message = this.state.error instanceof Error ? this.state.error.message : String(this.state.error)
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-background px-4">
+        <div role="alert" className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-center shadow-card">
+          <h1 className="text-lg font-semibold text-foreground">页面出现异常</h1>
+          <p className="mt-2 break-words text-sm text-muted-foreground">{message || '发生了未预期的渲染错误。'}</p>
+          <div className="mt-5 flex justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex items-center rounded-lg bg-primary px-3.5 py-1.5 text-sm font-medium text-primary-foreground shadow-xs hover:bg-primary/90"
+            >
+              刷新页面
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ error: null })
+                window.location.assign('/')
+              }}
+              className="inline-flex items-center rounded-lg border border-border bg-card px-3.5 py-1.5 text-sm font-medium text-foreground shadow-xs hover:bg-accent"
+            >
+              返回首页
+            </button>
+          </div>
+        </div>
+      </main>
+    )
+  }
 }
 
 const queryClient = new QueryClient({
@@ -47,6 +86,7 @@ const rootRoute = createRootRoute({
 /** 常见的手误写法直接转到正确页面，而不是落到 404 */
 const ALIASES = {
   '/traces': '/trace',
+  '/repository': '/repositories',
   '/skill': '/skills',
   '/memories': '/memory',
   '/experiences': '/experience',
@@ -67,11 +107,13 @@ function OwnerLayout() {
   if (meta.isLoading) return <ShellSkeleton />
   if (meta.data && !meta.data.authenticated) return <AuthRequired />
   return (
-    <AppShell>
-      <Suspense fallback={<PageFallback />}>
-        <Outlet />
-      </Suspense>
-    </AppShell>
+    <Suspense fallback={<ShellSkeleton />}>
+      <AppShell>
+        <Suspense fallback={<PageFallback />}>
+          <Outlet />
+        </Suspense>
+      </AppShell>
+    </Suspense>
   )
 }
 
@@ -97,13 +139,14 @@ const sessionRoute = createRoute({
     const { name } = sessionRoute.useParams()
     const search = sessionRoute.useSearch()
     const navigate = useNavigate({ from: sessionRoute.fullPath })
+    const scope = useMemo(() => ({ kind: 'owner' as const, name }), [name])
     const setSearch = useCallback(
       (next: WorkspaceSearch | ((prev: WorkspaceSearch) => WorkspaceSearch)) => {
         void navigate({ search: next, replace: true })
       },
       [navigate],
     )
-    return <Workspace key={name} scope={{ kind: 'owner', name }} search={search} setSearch={setSearch} />
+    return <Workspace key={name} scope={scope} search={search} setSearch={setSearch} />
   },
   errorComponent: ({ error }) => (error instanceof ApiError && error.status === 401 ? <AuthRequired /> : <p>{String(error)}</p>),
 })
@@ -130,15 +173,13 @@ const traceDetailRoute = createRoute({
     const { name, turn } = traceDetailRoute.useParams()
     const { span } = traceDetailRoute.useSearch()
     const navigate = useNavigate({ from: traceDetailRoute.fullPath })
-    return (
-      <TraceDetail
-        key={`${name}-${turn}`}
-        name={name}
-        turn={Number(turn)}
-        spanKey={span ?? null}
-        onSpanChange={(key) => void navigate({ search: { span: key }, replace: true })}
-      />
+    const onSpanChange = useCallback(
+      (key: string | undefined) => {
+        void navigate({ search: { span: key }, replace: true })
+      },
+      [navigate],
     )
+    return <TraceDetail key={`${name}-${turn}`} name={name} turn={Number(turn)} spanKey={span ?? null} onSpanChange={onSpanChange} />
   },
 })
 
@@ -160,6 +201,7 @@ const shareRoute = createRoute({
     const { token } = shareRoute.useParams()
     const search = shareRoute.useSearch()
     const navigate = useNavigate({ from: shareRoute.fullPath })
+    const scope = useMemo(() => ({ kind: 'share' as const, token }), [token])
     const setSearch = useCallback(
       (next: WorkspaceSearch | ((prev: WorkspaceSearch) => WorkspaceSearch)) => {
         void navigate({ search: next, replace: true })
@@ -167,9 +209,9 @@ const shareRoute = createRoute({
       [navigate],
     )
     return (
-      <div className="h-dvh bg-white dark:bg-zinc-950">
+      <div className="h-dvh bg-background">
         <Suspense fallback={<PageFallback />}>
-          <Workspace key={token} scope={{ kind: 'share', token }} search={search} setSearch={setSearch} />
+          <Workspace key={token} scope={scope} search={search} setSearch={setSearch} />
         </Suspense>
       </div>
     )
@@ -203,10 +245,12 @@ declare module '@tanstack/react-router' {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <FeedbackProvider>
-        <RouterProvider router={router} />
-      </FeedbackProvider>
-    </QueryClientProvider>
+    <AppErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <FeedbackProvider>
+          <RouterProvider router={router} />
+        </FeedbackProvider>
+      </QueryClientProvider>
+    </AppErrorBoundary>
   </StrictMode>,
 )

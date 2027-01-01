@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { KeyRound, Package } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api } from '../lib/api'
+import { invalidateMcpSecrets } from '../lib/query-keys'
 import type { SkillMissingEnv } from '../lib/types'
 import { useConfirm, useToast } from './Feedback'
 import { Button, ErrorBox, Spinner } from './ui'
@@ -10,8 +11,9 @@ function EnvField({ item, onSaved }: { item: SkillMissingEnv; onSaved: () => voi
   const [value, setValue] = useState('')
   const toast = useToast()
   const save = useMutation({
-    mutationFn: () => api.setMcpSecret(item.name, value),
+    mutationFn: (secret: string) => api.setMcpSecret(item.name, secret),
     onSuccess: () => {
+      setValue('')
       toast(`已保存 ${item.name}`)
       onSaved()
     },
@@ -19,7 +21,7 @@ function EnvField({ item, onSaved }: { item: SkillMissingEnv; onSaved: () => voi
   const id = `skill-env-${item.name}`
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (value.trim()) save.mutate()
+    if (!save.isPending && value.trim()) save.mutate(value)
   }
   return (
     <li>
@@ -53,7 +55,7 @@ export function SkillSetup({ source, name, readonly }: { source: string; name: s
   const toast = useToast()
   const [showOptional, setShowOptional] = useState(false)
   const key = ['skill-setup', source, name]
-  const setup = useQuery({ queryKey: key, queryFn: () => api.skillSetup(source, name) })
+  const setup = useQuery({ queryKey: key, queryFn: ({ signal }) => api.skillSetup(source, name, signal) })
   const install = useMutation({
     mutationFn: () => api.installSkill(source, name),
     onSuccess: (data) => {
@@ -126,7 +128,7 @@ export function SkillSetup({ source, name, readonly }: { source: string; name: s
           </div>
           <ul className="space-y-2">
             {(showOptional ? env : required).map((item) => (
-              <EnvField key={item.name} item={item} onSaved={() => void client.invalidateQueries({ queryKey: key })} />
+              <EnvField key={item.name} item={item} onSaved={() => invalidateMcpSecrets(client)} />
             ))}
           </ul>
         </div>

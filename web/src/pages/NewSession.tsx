@@ -11,7 +11,7 @@ import {
   Settings2,
   TriangleAlert,
 } from 'lucide-react'
-import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { isUnknownModel, ModelCombobox } from '../components/ModelCombobox'
 import { LogSourcePicker, logSourceTabId } from '../components/LogSourcePicker'
 import { SignalBand } from '../components/SignalBand'
@@ -23,11 +23,11 @@ import { buttonClass, Collapse, ErrorBox, Spinner } from '../components/ui'
 import { api } from '../lib/api'
 import { clearDraft, EMPTY_DRAFT, readDraft, writeDraft } from '../lib/draft'
 import { sessionLogSkills, sessionMcpServers } from '../lib/format'
-import { defaultLogSourceTab, isQueriedLog, logSourceProblem, type LogSourceTab } from '../lib/log-source'
+import { defaultLogSourceTab, isQueriedLog, logSourceProblem, logSourceProblemTab, type LogSourceTab } from '../lib/log-source'
 import { setPendingQuestion } from '../lib/pending'
-import { PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
+import { isComposingEvent, PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
 import { trackSpotlight } from '../lib/spotlight'
-import { checkBound, checkRange, checkTimezone, type BoundCheck } from '../lib/time-input'
+import { checkRange, checkTimeWindow, checkTimezone } from '../lib/time-input'
 import type { SessionSummary } from '../lib/types'
 
 const SUGGESTIONS = [
@@ -87,8 +87,9 @@ export function NewSession({ from }: { from?: string }) {
   const recent = useMemo(() => recentSources(history.data ?? []), [history.data])
   const source = useQuery({
     queryKey: ['owner', from, 'session'],
-    queryFn: () => api.session({ kind: 'owner', name: from! }),
+    queryFn: ({ signal }) => api.session({ kind: 'owner', name: from! }, signal),
     enabled: !!from,
+    retry: false,
   })
 
   // 用户未手动调整 MCP 勾选时，自动预选配置里默认启用的 MCP 服务
@@ -100,8 +101,11 @@ export function NewSession({ from }: { from?: string }) {
     return raw.filter((name) => configuredMcpNames.has(name))
   }, [mcpChoice, defaultMcp, mcpConfig.data, configuredMcpNames])
 
+  // 复用来源时只回填一次，避免后台 refetch 覆盖用户后续改动
+  const hydratedFrom = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (!source.data) return
+    if (!from || !source.data || hydratedFrom.current === from) return
+    hydratedFrom.current = from
     setLogs(source.data.logs.filter((l) => l.exists !== false && !isQueriedLog(l.path)).map((l) => l.path))
     setSkills(sessionLogSkills(source.data.settings))
     setCode(source.data.code.map((c) => c.path))
@@ -113,11 +117,13 @@ export function NewSession({ from }: { from?: string }) {
     setTimezone(s.timezone ?? '')
     setBaseline(s.baseline ?? '')
     setEncoding(s.encoding ?? '')
-  }, [source.data])
+  }, [from, source.data])
 
   useEffect(() => {
+    // 复用页在回填完成前不覆写用户原草稿
+    if (from && hydratedFrom.current !== from) return
     writeDraft({ question, logs, code, mcp: mcpChoice, skills, model, since, until, timezone, baseline, encoding })
-  }, [question, logs, code, mcpChoice, skills, model, since, until, timezone, baseline, encoding])
+  }, [from, question, logs, code, mcpChoice, skills, model, since, until, timezone, baseline, encoding])
 
   const create = useMutation({
     mutationFn: () =>
@@ -141,12 +147,7 @@ export function NewSession({ from }: { from?: string }) {
     },
   })
 
-  const sinceCheck = checkBound(since, false)
-  const untilRaw = checkBound(until, true)
-  const untilCheck: BoundCheck | null =
-    untilRaw?.ok && sinceCheck?.ok && sinceCheck.order !== null && untilRaw.order !== null && untilRaw.order < sinceCheck.order
-      ? { ok: false, error: '结束时间早于开始时间' }
-      : untilRaw
+  const { sinceCheck, untilCheck } = checkTimeWindow(since, until)
   const timezoneCheck = checkTimezone(timezone)
   const baselineCheck = checkRange(baseline)
   const timeInvalid = [sinceCheck, untilCheck, timezoneCheck, baselineCheck].some((c) => c && !c.ok)
@@ -156,6 +157,7 @@ export function NewSession({ from }: { from?: string }) {
   const logSource = { logs, mcp: selectedMcp, skills }
   const logTab = chosenTab ?? defaultLogSourceTab(logSource)
   const sourceProblem = logSourceProblem(logSource, logSkills.data?.skills)
+  const sourceProblemTab = logSourceProblemTab(logSource, logSkills.data?.skills, logTab)
 
   const canChat = !!meta.data?.can_chat
   const firstBadTime = [
@@ -165,14 +167,18 @@ export function NewSession({ from }: { from?: string }) {
     ['baseline', baselineCheck],
   ].find(([, c]) => c && typeof c === 'object' && !c.ok)?.[0] as string | undefined
   // 每个原因带上要去的输入框：点一下就跳过去，不用自己找
-  const block: { text: string; field?: string; advanced?: boolean } | null = !canChat
+  const block: { text: string; field?: string; tab?: LogSourceTab; advanced?: boolean } | null = !canChat
     ? { text: '还没有配置 API Key，暂时不能提问' }
     : !question.trim()
       ? { text: '先写下要排查的问题', field: 'question' }
       : sourceProblem
-        ? { text: sourceProblem, field: logTab === 'file' ? 'log-path-input' : logSourceTabId(logTab) }
+        ? {
+            text: sourceProblem,
+            tab: sourceProblemTab,
+            field: sourceProblemTab === 'file' ? 'log-path-input' : logSourceTabId(sourceProblemTab),
+          }
         : logValidity.invalid > 0
-          ? { text: '有日志路径不存在或类型不对，先修正标红的路径', field: 'log-path-input' }
+          ? { text: '有日志路径不存在或类型不对，先修正标红的路径', tab: 'file', field: 'log-path-input' }
           : codeValidity.repositoryIssue
             ? { text: codeValidity.repositoryIssue, field: 'code-path-input' }
             : codeValidity.invalid > 0
@@ -191,7 +197,7 @@ export function NewSession({ from }: { from?: string }) {
     if (!block?.field) return
     const id = block.field
     if (block.advanced) setAdvanced(true)
-    if (id === 'log-path-input') setChosenTab('file')
+    if (block.tab) setChosenTab(block.tab)
     requestAnimationFrame(() => {
       const el = document.getElementById(id)
       el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
@@ -205,7 +211,7 @@ export function NewSession({ from }: { from?: string }) {
   }
 
   function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.key !== 'Enter' || event.shiftKey || isComposingEvent(event)) return
     event.preventDefault()
     if (ready) create.mutate()
   }
@@ -269,6 +275,18 @@ export function NewSession({ from }: { from?: string }) {
                 去设置
                 <ArrowRight className="size-3.5" aria-hidden />
               </Link>
+            </div>
+          )}
+
+          {from && source.isLoading && (
+            <p role="status" className="mt-4 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+              <Spinner className="size-3" />
+              正在载入原会话来源与设置…
+            </p>
+          )}
+          {from && source.error && (
+            <div className="mt-4">
+              <ErrorBox error={source.error} />
             </div>
           )}
 
@@ -392,7 +410,7 @@ export function NewSession({ from }: { from?: string }) {
                 aria-controls="advanced-settings"
                 title={[model || defaultModel, ...extras].filter(Boolean).join(' · ') || '模型与时间范围'}
                 className={`inline-flex min-w-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                  timeInvalid
+                  timeInvalid || modelUnknown
                     ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300'
                     : advanced
                       ? 'border-primary/30 bg-brand-soft text-brand-strong'
@@ -402,7 +420,7 @@ export function NewSession({ from }: { from?: string }) {
                 <Settings2 className="size-3.5 shrink-0" aria-hidden />
                 <span className="max-w-40 truncate">{model || defaultModel || '模型与时间范围'}</span>
                 {extras.length > 0 && <span className="hidden min-w-0 truncate sm:inline">· {extras.join(' · ')}</span>}
-                {timeInvalid && <span className="shrink-0">· 时间有误</span>}
+                {timeInvalid ? <span className="shrink-0">· 时间有误</span> : modelUnknown && <span className="shrink-0">· 模型无效</span>}
                 <ChevronDown className={`size-3.5 shrink-0 transition-transform ${advanced ? 'rotate-180' : ''}`} aria-hidden />
               </button>
 

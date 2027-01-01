@@ -9,8 +9,10 @@ export type BoundCheck =
       text: string
       /** 解析出的时间本身，不带「从 / 到」 */
       stamp: string
-      /** 可比较的毫秒数；只有时刻或带时区时为 null，不参与先后校验 */
+      /** 可比较的毫秒数；只有时刻或带时区时为 null，不参与跨类型先后校验 */
       order: number | null
+      /** 内部用于同类型（纯时刻 / 带时区）先后校验的归一化键 */
+      comparable?: { kind: 'naive' | 'zoned' | 'time'; value: number }
     }
   | { ok: false; error: string }
 
@@ -27,6 +29,33 @@ function clockText(h: number, m: number, s: number) {
 
 function invalid(raw: string): BoundCheck {
   return { ok: false, error: `无法识别「${raw}」，可以写成 ${BOUND_EXAMPLES}` }
+}
+
+function parseZoneOffsetMs(zone: string): number | null {
+  if (zone === 'Z' || zone === 'z') return 0
+  const m = /^([+-])(\d{2}):?(\d{2})$/.exec(zone)
+  if (!m) return null
+  const hh = Number(m[2])
+  const mm = Number(m[3])
+  if (hh >= 24 || mm >= 60) return null
+  const sign = m[1] === '-' ? -1 : 1
+  return sign * (hh * 60 + mm) * 60_000
+}
+
+export function isBoundAfter(start: BoundCheck | null, end: BoundCheck | null): boolean {
+  if (!start?.ok || !end?.ok) return false
+  if (start.order !== null && end.order !== null) return start.order > end.order
+  if (start.comparable && end.comparable && start.comparable.kind === end.comparable.kind) {
+    return start.comparable.value > end.comparable.value
+  }
+  return false
+}
+
+export function checkTimeWindow(since: string, until: string): { sinceCheck: BoundCheck | null; untilCheck: BoundCheck | null } {
+  const sinceCheck = checkBound(since, false)
+  const untilRaw = checkBound(until, true)
+  const untilCheck = isBoundAfter(sinceCheck, untilRaw) ? { ok: false as const, error: '结束时间早于开始时间' } : untilRaw
+  return { sinceCheck, untilCheck }
 }
 
 export function checkBound(input: string, upper: boolean): BoundCheck | null {
@@ -47,13 +76,17 @@ export function checkBound(input: string, upper: boolean): BoundCheck | null {
     const minute = hasTime ? Number(mi) : upper ? 59 : 0
     const second = s !== undefined ? Number(s) : upper ? 59 : 0
     if (hour > 23 || minute > 59 || second > 59) return invalid(raw)
+    const offsetMs = zone ? parseZoneOffsetMs(zone) : null
+    if (zone && offsetMs === null) return invalid(raw)
     const day10 = `${year}-${pad(month)}-${pad(day)}`
     const stamp = `${day10} ${clockText(hour, minute, second)}${zone ? ` ${zone}` : ''}`
+    const utc = Date.UTC(year, month - 1, day, hour, minute, second)
     return {
       ok: true,
       text: upper ? `到 ${stamp} 为止（含）` : `从 ${stamp} 起`,
       stamp,
-      order: zone ? null : Date.UTC(year, month - 1, day, hour, minute, second),
+      order: zone ? null : utc,
+      comparable: zone ? { kind: 'zoned', value: utc - (offsetMs ?? 0) } : { kind: 'naive', value: utc },
     }
   }
 
@@ -74,6 +107,7 @@ export function checkBound(input: string, upper: boolean): BoundCheck | null {
       text: upper ? `每天到 ${text} 为止（只比较时刻）` : `每天 ${text} 起（只比较时刻）`,
       stamp: text,
       order: null,
+      comparable: { kind: 'time', value: hour * 3600 + minute * 60 + second },
     }
   }
 
@@ -99,7 +133,7 @@ export function checkRange(input: string): BoundCheck | null {
   const end = checkBound(until, true)
   if (!start || !start.ok) return start
   if (!end || !end.ok) return end
-  if (start.order !== null && end.order !== null && start.order > end.order) {
+  if (isBoundAfter(start, end)) {
     return { ok: false, error: '起点晚于终点' }
   }
   const stamp = `${start.stamp} ~ ${end.stamp}`

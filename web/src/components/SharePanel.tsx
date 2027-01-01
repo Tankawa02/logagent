@@ -25,7 +25,7 @@ export function SharePanel({ session, meta, onClose }: { session: string; meta: 
   const dialog = useRef<HTMLDivElement>(null)
   const onKeyDown = useModal(dialog, onClose)
   const toast = useToast()
-  const shares = useQuery({ queryKey: ['shares', session], queryFn: () => api.shares(session) })
+  const shares = useQuery({ queryKey: ['shares', session], queryFn: ({ signal }) => api.shares(session, signal) })
 
   const create = useMutation({
     mutationFn: () => api.createShare(session, ttl),
@@ -46,7 +46,7 @@ export function SharePanel({ session, meta, onClose }: { session: string; meta: 
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-3 backdrop-blur-[2px] animate-backdrop-in motion-reduce:animate-none sm:p-4"
-      onClick={onClose}
+      onMouseDown={onClose}
     >
       <div
         ref={dialog}
@@ -57,7 +57,7 @@ export function SharePanel({ session, meta, onClose }: { session: string; meta: 
         tabIndex={-1}
         onKeyDown={onKeyDown}
         className="flex max-h-[86dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl animate-dialog-in motion-reduce:animate-none"
-        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4">
           <div>
@@ -106,6 +106,7 @@ export function SharePanel({ session, meta, onClose }: { session: string; meta: 
               <div className="flex gap-2">
                 <input
                   readOnly
+                  aria-label="分享链接"
                   value={created.url}
                   onFocus={(e) => e.target.select()}
                   className="min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
@@ -120,24 +121,34 @@ export function SharePanel({ session, meta, onClose }: { session: string; meta: 
           <div>
             <h3 className="mb-1.5 text-xs font-semibold text-muted-foreground">已生成的链接</h3>
             {shares.isLoading && <Spinner />}
+            {shares.error && <ErrorBox error={shares.error} />}
+            {revoke.error && (
+              <div className="mb-2">
+                <ErrorBox error={revoke.error} />
+              </div>
+            )}
             {shares.data && shares.data.length === 0 && <p className="text-sm text-muted-foreground">暂无</p>}
             <ul className="divide-y divide-border text-sm">
-              {shares.data?.map((share) => (
-                <li key={share.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                  <span className="font-mono text-xs text-foreground/85">…/s/…{share.hint}</span>
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    {formatGenerated(share.created_at)} 创建 · {share.expires_at ? `${formatGenerated(share.expires_at)} 过期` : '永久'}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    className="text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-500/10"
-                    onClick={() => revoke.mutate(share.id)}
-                  >
-                    撤销
-                  </Button>
-                </li>
-              ))}
+              {shares.data?.map((share) => {
+                const revoking = revoke.isPending && revoke.variables === share.id
+                return (
+                  <li key={share.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <span className="font-mono text-xs text-foreground/85">…/s/…{share.hint}</span>
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {formatGenerated(share.created_at)} 创建 · {share.expires_at ? `${formatGenerated(share.expires_at)} 过期` : '永久'}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      disabled={revoking}
+                      className="text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-500/10"
+                      onClick={() => revoke.mutate(share.id)}
+                    >
+                      {revoking ? '撤销中…' : '撤销'}
+                    </Button>
+                  </li>
+                )
+              })}
             </ul>
           </div>
         </div>

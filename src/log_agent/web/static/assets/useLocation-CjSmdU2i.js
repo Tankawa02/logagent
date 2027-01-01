@@ -1,1 +1,0 @@
-import{dn as e,fn as t,un as n}from"./index-B6ZP_CFl.js";function r(r){let i=t();return e(i.stores.location,n(r,i))}export{r as t};

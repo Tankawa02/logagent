@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown, CircleAlert, Eye, EyeOff, KeyRound, Pencil, PlugZap, Plus, Shield, ShieldOff, Trash2, X } from 'lucide-react'
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from '../lib/api'
 import { useModal } from '../lib/hooks'
+import { invalidateMcpSecrets, invalidateMcpServers } from '../lib/query-keys'
 import type { McpConfigResponse, McpServer, McpServerPayload, McpTestResult, McpTransport } from '../lib/types'
 import { useConfirm, useToast } from './Feedback'
 import { Presence } from './Presence'
@@ -38,13 +39,32 @@ export function McpSettingsSection() {
   const mcp = useQuery({ queryKey: ['mcp'], queryFn: api.mcp, staleTime: 0 })
   const [editing, setEditing] = useState<{ mode: 'create' } | { mode: 'edit'; server: McpServer } | null>(null)
   const [testResults, setTestResults] = useState<Record<string, McpTestResult>>({})
-  const [testingName, setTestingName] = useState<string | null>(null)
+  const [testingNames, setTestingNames] = useState<Set<string>>(() => new Set())
   const [testErrors, setTestErrors] = useState<Record<string, string>>({})
+
+  const clearServerTest = (name: string) => {
+    setTestResults((prev) => {
+      if (!(name in prev)) return prev
+      const next = { ...prev }
+      delete next[name]
+      return next
+    })
+    setTestErrors((prev) => {
+      if (!(name in prev)) return prev
+      const next = { ...prev }
+      delete next[name]
+      return next
+    })
+  }
 
   const testServer = useMutation({
     mutationFn: (name: string) => api.testMcp({ name }),
     onMutate: (name) => {
-      setTestingName(name)
+      setTestingNames((prev) => {
+        const next = new Set(prev)
+        next.add(name)
+        return next
+      })
       setTestErrors((prev) => {
         const next = { ...prev }
         delete next[name]
@@ -57,13 +77,22 @@ export function McpSettingsSection() {
     onError: (err: Error, name) => {
       setTestErrors((prev) => ({ ...prev, [name]: err.message }))
     },
-    onSettled: () => setTestingName(null),
+    onSettled: (_data, _error, name) => {
+      setTestingNames((prev) => {
+        if (!prev.has(name)) return prev
+        const next = new Set(prev)
+        next.delete(name)
+        return next
+      })
+    },
   })
 
   const deleteServer = useMutation({
     mutationFn: (name: string) => api.deleteMcpServer(name),
     onSuccess: (next, name) => {
       client.setQueryData(['mcp'], next)
+      clearServerTest(name)
+      invalidateMcpServers(client)
       toast(`已删除 MCP 服务「${name}」`)
     },
   })
@@ -126,7 +155,7 @@ export function McpSettingsSection() {
                   {data.servers.map((srv) => {
                     const result = testResults[srv.name]
                     const errText = testErrors[srv.name]
-                    const testing = testingName === srv.name && testServer.isPending
+                    const testing = testingNames.has(srv.name)
                     return (
                       <div
                         key={srv.name}
@@ -232,9 +261,10 @@ export function McpSettingsSection() {
             {/* 2. MCP 密钥管理 */}
             <McpSecretsBlock
               data={data}
-              onUpdated={(secrets) =>
+              onUpdated={(secrets) => {
                 client.setQueryData<McpConfigResponse | undefined>(['mcp'], (prev) => (prev ? { ...prev, secrets } : prev))
-              }
+                invalidateMcpSecrets(client)
+              }}
             />
 
             {/* 3. 全局默认参数 */}
@@ -250,6 +280,8 @@ export function McpSettingsSection() {
             server={editing.mode === 'edit' ? editing.server : undefined}
             onSaved={(next, savedName) => {
               client.setQueryData(['mcp'], next)
+              clearServerTest(savedName)
+              invalidateMcpServers(client)
               setEditing(null)
               toast(editing.mode === 'create' ? `已添加 MCP 服务「${savedName}」` : `已保存 MCP 服务「${savedName}」`)
             }}
@@ -360,14 +392,13 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
   const [visible, setVisible] = useState(false)
 
   const saveSecret = useMutation({
-    mutationFn: () => api.setMcpSecret(name.trim(), value),
-    onSuccess: (res) => {
-      const savedName = name.trim()
+    mutationFn: ({ secretName, secretValue }: { secretName: string; secretValue: string }) => api.setMcpSecret(secretName, secretValue),
+    onSuccess: (res, { secretName }) => {
       onUpdated(res.secrets)
       setName('')
       setValue('')
       setVisible(false)
-      toast(`已保存密钥「${savedName}」`)
+      toast(`已保存密钥「${secretName}」`)
     },
   })
 
@@ -428,6 +459,7 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
+          disabled={saveSecret.isPending}
           placeholder="变量名，如 LOG_API_TOKEN"
           autoComplete="off"
           spellCheck={false}
@@ -439,6 +471,7 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
             type={visible ? 'text' : 'password'}
             value={value}
             onChange={(e) => setValue(e.target.value)}
+            disabled={saveSecret.isPending}
             placeholder="输入密钥值（保存后仅显示掩码）"
             autoComplete="new-password"
             spellCheck={false}
@@ -458,7 +491,7 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
           type="button"
           variant="secondary"
           disabled={!name.trim() || !value.trim() || saveSecret.isPending}
-          onClick={() => saveSecret.mutate()}
+          onClick={() => saveSecret.mutate({ secretName: name.trim(), secretValue: value })}
         >
           {saveSecret.isPending && <Spinner className="size-3" />}
           保存密钥
@@ -476,14 +509,21 @@ function McpSecretsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdat
 function McpDefaultsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpdated: (next: McpConfigResponse) => void }) {
   const toast = useToast()
   const [open, setOpen] = useState(false)
-  const [defaultTimeout, setDefaultTimeout] = useState(
-    data.defaults.user_default_timeout != null ? String(data.defaults.user_default_timeout) : '',
-  )
-  const [connectTimeout, setConnectTimeout] = useState(
-    data.defaults.user_connect_timeout != null ? String(data.defaults.user_connect_timeout) : '',
-  )
-  const [maxChars, setMaxChars] = useState(data.defaults.user_max_output_chars != null ? String(data.defaults.user_max_output_chars) : '')
+  const serverDefaultTimeout = data.defaults.user_default_timeout != null ? String(data.defaults.user_default_timeout) : ''
+  const serverConnectTimeout = data.defaults.user_connect_timeout != null ? String(data.defaults.user_connect_timeout) : ''
+  const serverMaxChars = data.defaults.user_max_output_chars != null ? String(data.defaults.user_max_output_chars) : ''
+  const [defaultTimeout, setDefaultTimeout] = useState(serverDefaultTimeout)
+  const [connectTimeout, setConnectTimeout] = useState(serverConnectTimeout)
+  const [maxChars, setMaxChars] = useState(serverMaxChars)
+  const [dirty, setDirty] = useState(false)
   const [savedNotice, setSavedNotice] = useState(false)
+
+  useEffect(() => {
+    if (dirty) return
+    setDefaultTimeout(serverDefaultTimeout)
+    setConnectTimeout(serverConnectTimeout)
+    setMaxChars(serverMaxChars)
+  }, [dirty, serverDefaultTimeout, serverConnectTimeout, serverMaxChars])
 
   const save = useMutation({
     mutationFn: () =>
@@ -494,6 +534,7 @@ function McpDefaultsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpda
       }),
     onSuccess: (next) => {
       onUpdated(next)
+      setDirty(false)
       setSavedNotice(true)
       toast('已保存 MCP 全局默认参数')
     },
@@ -514,7 +555,13 @@ function McpDefaultsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpda
         <ChevronDown className={`size-3.5 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
       </button>
       <Collapse open={open}>
-        <div className="mt-3 space-y-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!save.isPending) save.mutate()
+          }}
+          className="mt-3 space-y-3"
+        >
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="space-y-1">
               <span className="block text-xs text-muted-foreground">调用超时（秒）</span>
@@ -522,9 +569,11 @@ function McpDefaultsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpda
                 type="number"
                 min={1}
                 max={3600}
+                step="any"
                 value={defaultTimeout}
                 onChange={(e) => {
                   setDefaultTimeout(e.target.value)
+                  setDirty(true)
                   setSavedNotice(false)
                 }}
                 placeholder={`默认 ${data.defaults.default_timeout}`}
@@ -537,9 +586,11 @@ function McpDefaultsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpda
                 type="number"
                 min={1}
                 max={3600}
+                step="any"
                 value={connectTimeout}
                 onChange={(e) => {
                   setConnectTimeout(e.target.value)
+                  setDirty(true)
                   setSavedNotice(false)
                 }}
                 placeholder={`默认 ${data.defaults.connect_timeout}`}
@@ -552,9 +603,11 @@ function McpDefaultsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpda
                 type="number"
                 min={500}
                 max={500000}
+                step={1}
                 value={maxChars}
                 onChange={(e) => {
                   setMaxChars(e.target.value)
+                  setDirty(true)
                   setSavedNotice(false)
                 }}
                 placeholder={`默认 ${data.defaults.max_output_chars}`}
@@ -563,7 +616,7 @@ function McpDefaultsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpda
             </label>
           </div>
           <div className="flex items-center gap-3">
-            <Button type="button" variant="secondary" size="xs" disabled={save.isPending} onClick={() => save.mutate()}>
+            <Button type="submit" variant="secondary" size="xs" disabled={save.isPending}>
               {save.isPending && <Spinner className="size-3" />}
               保存默认参数
             </Button>
@@ -575,7 +628,7 @@ function McpDefaultsBlock({ data, onUpdated }: { data: McpConfigResponse; onUpda
             )}
           </div>
           {save.error && <ErrorBox error={save.error} />}
-        </div>
+        </form>
       </Collapse>
     </div>
   )
@@ -655,7 +708,7 @@ function McpServerModal({
       transport,
       enabled,
       read_only: readOnly,
-      strict_read_only: strictReadOnly,
+      strict_read_only: readOnly && strictReadOnly,
       command: transport === 'stdio' ? command.trim() : null,
       args:
         transport === 'stdio'
@@ -674,6 +727,8 @@ function McpServerModal({
       allow_tools: splitPatterns(allowText),
       deny_tools: splitPatterns(denyText),
       timeout: timeout.trim() ? Number(timeout) : null,
+      connect_timeout: server?.connect_timeout ?? null,
+      max_output_chars: server?.max_output_chars ?? null,
       description: description.trim(),
     }
   }
@@ -690,21 +745,23 @@ function McpServerModal({
         server_name: name.trim() || 'draft',
         server: buildPayload(),
       }),
+    onMutate: () => setDraftTest(null),
     onSuccess: (res) => setDraftTest(res),
   })
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
-    if (!save.isPending && name.trim()) save.mutate()
+    if (!save.isPending && canSubmit) save.mutate()
   }
 
   const canSubmit =
-    name.trim() !== '' && (transport === 'stdio' ? command.trim() !== '' : url.trim() !== '' || Boolean(server?.url_redacted))
+    name.trim() !== '' &&
+    (transport === 'stdio' ? command.trim() !== '' : url.trim() !== '' || Boolean(server?.url_redacted && !urlTouched))
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 backdrop-blur-[2px] animate-backdrop-in motion-reduce:animate-none sm:p-4"
-      onClick={onClose}
+      onMouseDown={onClose}
     >
       <form
         ref={dialog}
@@ -714,7 +771,7 @@ function McpServerModal({
         tabIndex={-1}
         onKeyDown={onKeyDown}
         onSubmit={onSubmit}
-        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
         className="flex max-h-[86dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xl animate-dialog-in motion-reduce:animate-none"
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4">
@@ -851,6 +908,7 @@ function McpServerModal({
                 type="number"
                 min={1}
                 max={3600}
+                step="any"
                 value={timeout}
                 onChange={(e) => setTimeoutVal(e.target.value)}
                 placeholder="留空使用全局默认"
@@ -942,12 +1000,14 @@ function KvEditor({
             <div key={row.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] items-center gap-1.5">
               <input
                 value={row.key}
+                aria-label={`${label}键名`}
                 onChange={(e) => onChange(rows.map((r) => (r.id === row.id ? { ...r, key: e.target.value } : r)))}
                 placeholder="键名"
                 className={`${FIELD} h-8 font-mono text-xs`}
               />
               <input
                 value={row.value}
+                aria-label={`${label}值`}
                 onChange={(e) => onChange(rows.map((r) => (r.id === row.id ? { ...r, value: e.target.value, masked: undefined } : r)))}
                 placeholder={row.masked ? `已保存（${row.masked}），留空保留原值` : '值或 ${VAR_NAME}'}
                 className={`${FIELD} h-8 font-mono text-xs`}

@@ -1,9 +1,10 @@
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { ArrowUp, Check, ChevronRight, Clock, FileText, Folder, FolderCode, HardDrive, Home, Search, Terminal, X } from 'lucide-react'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../lib/api'
-import { distinctNames } from '../lib/format'
+import { distinctNames, formatBytes } from '../lib/format'
+import { useModal } from '../lib/hooks'
 import type { FsEntry, Place } from '../lib/types'
 import { usePresenceProps } from './Presence'
 import { Button, ErrorBox, Spinner } from './ui'
@@ -21,11 +22,7 @@ const LOG_HINT = /\.(log|txt|out|err|jsonl?|gz|csv)$|\.log\.\d+$/i
 const GLOB_CHARS = /[*?[]/
 
 export function formatSize(size: number | null): string {
-  if (size === null) return ''
-  if (size < 1024) return `${size} B`
-  if (size < 1024 ** 2) return `${(size / 1024).toFixed(1)} KB`
-  if (size < 1024 ** 3) return `${(size / 1024 ** 2).toFixed(1)} MB`
-  return `${(size / 1024 ** 3).toFixed(2)} GB`
+  return size === null ? '' : formatBytes(size)
 }
 
 function formatMtime(seconds: number): string {
@@ -89,7 +86,7 @@ export function FileBrowser({
   // 筛选词交给服务端，在截断到 2000 条之前生效，大目录里靠后的条目也能搜到
   const listing = useQuery({
     queryKey: ['fs', path, hidden, serverFilter, mode, sort],
-    queryFn: () => api.fsList(path, { hidden, q: serverFilter, dirs: mode === 'dir', sort }),
+    queryFn: ({ signal }) => api.fsList(path, { hidden, q: serverFilter, dirs: mode === 'dir', sort, signal }),
     placeholderData: keepPreviousData,
     retry: false,
   })
@@ -118,11 +115,8 @@ export function FileBrowser({
     if (listing.data) setTyped(listing.data.path)
   }, [listing.data?.path]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const onModalKeyDown = useModal(dialogRef, onClose)
 
   const entries = useMemo(() => {
     const all = listing.data?.entries ?? []
@@ -130,6 +124,8 @@ export function FileBrowser({
     const q = filter.trim().toLowerCase()
     return q ? visible.filter((e) => e.name.toLowerCase().includes(q)) : visible
   }, [listing.data, mode, filter])
+  const pickedSet = useMemo(() => new Set(picked), [picked])
+  const allLogsHere = useMemo(() => entries.filter((e) => e.kind === 'file' && LOG_HINT.test(e.name)), [entries])
 
   function open(next: string) {
     setFilter('')
@@ -146,6 +142,7 @@ export function FileBrowser({
     event.preventDefault()
     // 对话框在 React 树里位于新建分析的表单之内，提交事件会继续冒泡到外层表单
     event.stopPropagation()
+    if (expand.isPending) return
     const target = typed.trim()
     if (!target) return
     // 带通配字符的交给服务端：真实存在的路径（如 app[old]）按字面打开，否则展开成文件并勾选
@@ -163,7 +160,7 @@ export function FileBrowser({
 
   const presence = usePresenceProps()
   const sep = listing.data?.sep ?? '/'
-  const allLogsHere = entries.filter((e) => e.kind === 'file' && LOG_HINT.test(e.name))
+  const searchingServer = Boolean(listing.data?.truncated && (filter.trim() !== serverFilter || listing.isFetching))
 
   return createPortal(
     <div
@@ -172,11 +169,14 @@ export function FileBrowser({
       onMouseDown={onClose}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        tabIndex={-1}
+        onKeyDown={onModalKeyDown}
         onMouseDown={(e) => e.stopPropagation()}
-        className="flex h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border border-border bg-card text-card-foreground shadow-2xl animate-dialog-in motion-reduce:animate-none sm:h-[78vh] sm:rounded-2xl"
+        className="flex h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border border-border bg-card text-card-foreground shadow-2xl outline-none animate-dialog-in motion-reduce:animate-none sm:h-[78vh] sm:rounded-2xl"
       >
         <header className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
           <div>
@@ -330,15 +330,20 @@ export function FileBrowser({
                   <Spinner />
                 </div>
               )}
-              {listing.data && entries.length === 0 && (
+              {listing.data && entries.length === 0 && !searchingServer && (
                 <p className="p-8 text-center text-sm text-muted-foreground">
                   {filter ? '没有匹配的条目' : mode === 'dir' ? '这里没有子目录' : '空目录'}
                 </p>
               )}
+              {listing.data && entries.length === 0 && searchingServer && (
+                <div className="flex justify-center p-8">
+                  <Spinner />
+                </div>
+              )}
               <ul className={listing.isFetching && !listing.isLoading ? 'opacity-60' : ''}>
                 {entries.map((entry) => {
                   const isDir = entry.kind === 'dir'
-                  const selected = picked.includes(entry.path)
+                  const selected = pickedSet.has(entry.path)
                   return (
                     <li key={entry.path}>
                       <button

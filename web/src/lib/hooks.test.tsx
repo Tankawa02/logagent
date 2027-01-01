@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Presence } from '../components/Presence'
 import { useCopy, useModal, useStickToBottom } from './hooks'
 
 afterEach(cleanup)
@@ -148,6 +149,83 @@ describe('useModal', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(opener)
   })
+
+  it('ignores Escape while IME is composing', () => {
+    const onClose = vi.fn()
+    render(<DialogHost onClose={onClose} />)
+    fireEvent.click(screen.getByText('open'))
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', isComposing: true })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+
+  it('does not steal focus when Presence hands off from one modal to another', () => {
+    vi.useFakeTimers()
+    try {
+      function FirstModal({ onClose, onHandoff }: { onClose: () => void; onHandoff: () => void }) {
+        const ref = useRef<HTMLDivElement>(null)
+        useModal(ref, onClose)
+        return (
+          <div ref={ref} role="dialog" aria-modal="true">
+            <button type="button" onClick={onHandoff}>
+              handoff
+            </button>
+          </div>
+        )
+      }
+
+      function SecondModal({ onClose }: { onClose: () => void }) {
+        const ref = useRef<HTMLDivElement>(null)
+        useModal(ref, onClose)
+        return (
+          <div ref={ref} role="dialog" aria-modal="true">
+            <button type="button">second-target</button>
+          </div>
+        )
+      }
+
+      function HandoffHost() {
+        const [firstOpen, setFirstOpen] = useState(false)
+        const [secondOpen, setSecondOpen] = useState(false)
+        return (
+          <>
+            <button type="button" onClick={() => setFirstOpen(true)}>
+              open-first
+            </button>
+            <Presence>
+              {firstOpen && (
+                <FirstModal
+                  onClose={() => setFirstOpen(false)}
+                  onHandoff={() => {
+                    setFirstOpen(false)
+                    setSecondOpen(true)
+                  }}
+                />
+              )}
+            </Presence>
+            <Presence>{secondOpen && <SecondModal onClose={() => setSecondOpen(false)} />}</Presence>
+          </>
+        )
+      }
+
+      render(<HandoffHost />)
+      const opener = screen.getByText('open-first')
+      opener.focus()
+      fireEvent.click(opener)
+      expect(document.activeElement).toBe(screen.getByText('handoff'))
+
+      fireEvent.click(screen.getByText('handoff'))
+      expect(document.activeElement).toBe(screen.getByText('second-target'))
+
+      // 等待第一个弹窗的 Presence 退场卸载完成，焦点仍应留在第二个弹窗内
+      act(() => {
+        vi.advanceTimersByTime(250)
+      })
+      expect(document.activeElement).toBe(screen.getByText('second-target'))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 function CopyButton() {
@@ -176,5 +254,24 @@ describe('useCopy', () => {
     })
     expect(screen.getByRole('button').textContent).toBe('idle')
     vi.useRealTimers()
+  })
+
+  it('falls back to execCommand when navigator.clipboard is unavailable', async () => {
+    vi.useFakeTimers()
+    const originalClipboard = navigator.clipboard
+    const execCommand = vi.fn().mockReturnValue(true)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand })
+    try {
+      render(<CopyButton />)
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button'))
+      })
+      expect(execCommand).toHaveBeenCalledWith('copy')
+      expect(screen.getByRole('button').textContent).toBe('copied')
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: originalClipboard })
+      vi.useRealTimers()
+    }
   })
 })

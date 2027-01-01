@@ -31,7 +31,8 @@ export class ListMotion extends Component<Props> {
 
   getSnapshotBeforeUpdate(prev: Props): Snapshot | null {
     const root = this.root.current
-    if (prev.order === this.props.order || !root?.animate) return null
+    // 首次从空列表水合出数据时不做 0 -> 全高回流动画
+    if (!prev.order || prev.order === this.props.order || !root?.animate) return null
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null
     return { boxes: measure(root), height: root.offsetHeight }
   }

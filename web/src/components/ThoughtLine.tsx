@@ -5,7 +5,6 @@ import { latestThought, usePaced, type ThoughtStore } from '../lib/thought'
 import { Collapse } from './ui'
 
 const DWELL_MS = 900
-const DETAIL_CHARS = 4000
 
 export function formatElapsed(seconds: number): string {
   return seconds >= 60 ? `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, '0')}s` : `${seconds}s`
@@ -37,6 +36,7 @@ function Spark() {
 /** 时间线最末端的一行：现在在想什么。点开能看这一步完整的思考 */
 export function ThoughtLine({ store, status, startedAt }: { store: ThoughtStore; status: string; startedAt: number | null }) {
   const { thinking, draft } = useSyncExternalStore(store.subscribe, store.get, store.get)
+  const detail = useSyncExternalStore(store.subscribe, store.getDetail, store.getDetail)
   const [open, setOpen] = useState(false)
   const panelId = useId()
 
@@ -48,11 +48,6 @@ export function ThoughtLine({ store, status, startedAt }: { store: ThoughtStore;
     DWELL_MS,
   )
   const isStatus = line.key.startsWith('status-')
-
-  // 每一步开始时思考会清空：展开着的面板留住上一段，等新的来了再换，不跟着一开一合
-  const live = (thinking || narration).slice(-DETAIL_CHARS)
-  const [detail, setDetail] = useState(live)
-  if (live && live !== detail) setDetail(live)
 
   return (
     <div className="px-3.5 pb-3">

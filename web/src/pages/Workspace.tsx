@@ -66,6 +66,7 @@ import { api, scopeKey, type Scope } from '../lib/api'
 import { ASSESSMENT, formatGenerated, sessionLogSkills, sessionMcpServers, shortModel } from '../lib/format'
 import { useLinger, useMediaQuery, useModal } from '../lib/hooks'
 import { discardPendingQuestion, holdPendingQuestion } from '../lib/pending'
+import { hasActiveModal, isComposingEvent } from '../lib/shortcuts'
 import { TimeJumpContext } from '../lib/time-jump'
 import type { Meta, SessionDetail, SourceTarget } from '../lib/types'
 import type { Panel, WorkspaceSearch } from '../lib/workspace-search'
@@ -88,14 +89,14 @@ export function Workspace({
   // 切回来时总要重新拉：离开期间服务端可能已经跑完并存档了一轮
   const session = useQuery({
     queryKey: [...scopeKey(scope), 'session'],
-    queryFn: () => api.session(scope),
+    queryFn: ({ signal }) => api.session(scope, signal),
     retry: false,
     refetchOnMount: 'always',
   })
   const liveName = scope.kind === 'owner' && meta.data?.can_chat ? scope.name : null
   const live = useQuery({
     queryKey: ['live', liveName],
-    queryFn: () => api.liveRun(liveName!),
+    queryFn: ({ signal }) => api.liveRun(liveName!, signal),
     enabled: !!liveName,
     staleTime: 0,
     gcTime: 0,
@@ -107,7 +108,7 @@ export function Workspace({
   // 和报告视图同一个查询键，共用缓存；原文面板拿它做证据的上一条 / 下一条
   const turnPayload = useQuery({
     queryKey: [...scopeKey(scope), 'turn', turnNumber],
-    queryFn: () => api.turn(scope, turnNumber!),
+    queryFn: ({ signal }) => api.turn(scope, turnNumber!, signal),
     enabled: turnNumber !== undefined,
   })
   const evidence = useMemo(() => evidenceTargets(turnPayload.data), [turnPayload.data])
@@ -147,8 +148,11 @@ export function Workspace({
   const jumpToTime = useCallback((at: string) => setSearch((prev) => ({ ...prev, panel: 'timeline', at })), [setSearch])
   const onAsideKey = useModal(aside, closePanel, { trap: overlayPanel, enabled: !!panel && overlayPanel })
   const row = useRef<HTMLDivElement>(null)
-  const [panelWidth, startResize, onResizeKey, resetWidth] = usePanelWidth(row)
+  const [panelWidth, startResize, onResizeKey, resetWidth] = usePanelWidth(row, aside)
   const [expanded, setExpanded] = useState(false)
+  useEffect(() => {
+    if (!panel && expanded) setExpanded(false)
+  }, [panel, expanded])
   // 关闭时面板多留一会儿滑出去；这期间它脱离布局，对话区已经是最终宽度
   const shownPanel = useLinger(panel, PANEL_MS)
   const closing = !panel && !!shownPanel
@@ -164,8 +168,8 @@ export function Workspace({
   useEffect(() => {
     if (!panel || overlayPanel) return
     function onKey(event: globalThis.KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
-      if (document.querySelector('[aria-modal="true"], [role="menu"], [role="listbox"]')) return
+      if (event.key !== 'Escape' || event.defaultPrevented || isComposingEvent(event)) return
+      if (hasActiveModal() || document.querySelector('[role="menu"], [role="listbox"], [data-state="open"][role="dialog"]')) return
       closePanel()
     }
     document.addEventListener('keydown', onKey)
@@ -193,14 +197,27 @@ export function Workspace({
     [setSearch],
   )
   const showTurnReport = useCallback((n: number) => pickTurn(n, 'report'), [pickTurn])
+  const latestTurnRef = useRef<number | undefined>(turns.at(-1)?.turn)
+  latestTurnRef.current = turns.at(-1)?.turn
+  const scopeKind = scope.kind
+  const scopeId = scope.kind === 'owner' ? scope.name : scope.token
   const onTurnSaved = useCallback(
     (n: number) => {
-      void client.invalidateQueries({ queryKey: [...scopeKey(scope), 'session'] })
-      void client.invalidateQueries({ queryKey: [...scopeKey(scope), 'timeline'] })
+      const keyPrefix = [scopeKind, scopeId]
+      void client.invalidateQueries({ queryKey: [...keyPrefix, 'session'] })
+      void client.invalidateQueries({ queryKey: [...keyPrefix, 'timeline'] })
       void client.invalidateQueries({ queryKey: ['sessions'] })
-      pickTurn(n)
+      // 不打断用户正在查看的原文或较早轮次的报告；仅在未打开面板或原本就停在最新轮时跟随切到新轮
+      setSearch((prev) => {
+        if (prev.panel === 'source') return prev
+        const prevLatest = latestTurnRef.current
+        if (prev.panel === 'report' && prev.turn !== undefined && prevLatest !== undefined && prev.turn < prevLatest) {
+          return prev
+        }
+        return { turn: n, panel: prev.panel, at: prev.at }
+      })
     },
-    [client, scope, pickTurn],
+    [client, scopeKind, scopeId, setSearch],
   )
 
   if (session.isLoading) return <PageSkeleton label="加载会话" />
@@ -218,6 +235,7 @@ export function Workspace({
   }
 
   const info = session.data
+  const sourceFingerprint = `${info.logs.map((l) => l.path).join('\0')}\x01${info.code.map((c) => c.path).join('\0')}`
   const PanelIcon = PANEL_META[shownPanel ?? 'report'].icon
   const report = (
     <ReportPane scope={scope} info={info} turnNumber={turnNumber} activeEvidence={search.ev} onPick={pickTurn} onOpen={openReportSource} />
@@ -299,7 +317,8 @@ export function Workspace({
                   aria-orientation="vertical"
                   aria-label="拖动调整面板宽度"
                   aria-valuemin={PANEL_MIN}
-                  aria-valuenow={panelWidth ? Math.round(panelWidth) : undefined}
+                  aria-valuemax={Math.max(PANEL_MIN, Math.round((row.current?.clientWidth ?? 1200) - CHAT_MIN))}
+                  aria-valuenow={Math.round(panelWidth ?? aside.current?.offsetWidth ?? PANEL_MIN)}
                   tabIndex={0}
                   title="拖动调整宽度，双击恢复默认"
                   onPointerDown={startResize}
@@ -357,7 +376,7 @@ export function Workspace({
                     )}
                     <div className="min-h-0 flex-1">
                       <SourceViewer
-                        key={`${session.dataUpdatedAt}:${sourceTurn}:${target?.source}`}
+                        key={`${sourceFingerprint}:${sourceTurn}:${target?.source}`}
                         scope={scope}
                         target={target}
                         turn={sourceTurn}
@@ -379,7 +398,7 @@ export function Workspace({
                       setAsk({ text, nonce: Date.now() })
                       openPanel(undefined)
                     }}
-                    onEditSources={owner ? () => setEditingSources(true) : undefined}
+                    onEditSources={canChat ? () => setEditingSources(true) : undefined}
                   />
                 )}
               </div>
@@ -428,7 +447,7 @@ function EvidenceNav({
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
-      if (document.querySelector('[aria-modal="true"]')) return
+      if (hasActiveModal()) return
       const el = event.target as HTMLElement | null
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
       const target = event.key === '[' ? prev : event.key === ']' ? next : undefined
@@ -539,9 +558,12 @@ function savePanelWidth(width: number | null) {
   }
 }
 
-/** 大屏右侧面板的宽度：拖分隔条或用方向键调整，记在本地；null 表示用默认宽度 */
-function usePanelWidth(row: RefObject<HTMLDivElement | null>) {
+/** 大屏右侧面板的宽度：拖分隔条期间直接更新 DOM 宽度，松手再提交状态，避免拖拽时整页高频重渲染 */
+function usePanelWidth(row: RefObject<HTMLDivElement | null>, aside: RefObject<HTMLElement | null>) {
   const [width, setWidth] = useState(readPanelWidth)
+  const cleanupRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => () => cleanupRef.current?.(), [])
 
   const clamp = useCallback(
     (value: number) => {
@@ -554,25 +576,58 @@ function usePanelWidth(row: RefObject<HTMLDivElement | null>) {
   function start(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || !row.current) return
     event.preventDefault()
+    cleanupRef.current?.()
+    const handle = event.currentTarget
+    const pointerId = event.pointerId
+    try {
+      handle.setPointerCapture?.(pointerId)
+    } catch {
+      /* 忽略合成事件等不支持捕获的情况 */
+    }
     const right = row.current.getBoundingClientRect().right
     let latest = width
+    let frame: number | null = null
     const move = (e: PointerEvent) => {
       latest = clamp(right - e.clientX)
-      setWidth(latest)
+      if (frame !== null) return
+      frame = requestAnimationFrame(() => {
+        frame = null
+        if (aside.current && latest !== null) {
+          aside.current.style.width = `clamp(${PANEL_MIN}px, ${latest}px, calc(100% - ${CHAT_MIN}px))`
+        }
+      })
     }
     const end = () => {
+      if (frame !== null) {
+        cancelAnimationFrame(frame)
+        frame = null
+      }
       document.removeEventListener('pointermove', move)
       document.removeEventListener('pointerup', end)
       document.removeEventListener('pointercancel', end)
+      window.removeEventListener('blur', end)
+      handle.removeEventListener('lostpointercapture', end)
       document.body.style.removeProperty('cursor')
       document.body.style.removeProperty('user-select')
-      savePanelWidth(latest)
+      try {
+        if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture(pointerId)
+      } catch {
+        /* 已释放 */
+      }
+      cleanupRef.current = null
+      if (latest !== null) {
+        setWidth(latest)
+        savePanelWidth(latest)
+      }
     }
+    cleanupRef.current = end
     document.body.style.cursor = 'col-resize'
     document.body.style.userSelect = 'none'
     document.addEventListener('pointermove', move)
     document.addEventListener('pointerup', end)
     document.addEventListener('pointercancel', end)
+    window.addEventListener('blur', end)
+    handle.addEventListener('lostpointercapture', end)
   }
 
   function onKey(event: KeyboardEvent<HTMLDivElement>) {
@@ -918,7 +973,7 @@ function TitleEditor({ name, title }: { name: string; title: string }) {
           onChange={(e) => setValue(e.target.value)}
           onBlur={() => void finish(true)}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return
+            if (isComposingEvent(e)) return
             if (e.key === 'Enter') {
               e.preventDefault()
               void finish(true)
@@ -1076,7 +1131,7 @@ function ReportPane({
 }) {
   const turn = useQuery({
     queryKey: [...scopeKey(scope), 'turn', turnNumber],
-    queryFn: () => api.turn(scope, turnNumber!),
+    queryFn: ({ signal }) => api.turn(scope, turnNumber!, signal),
     enabled: turnNumber !== undefined,
   })
   const queryClient = useQueryClient()
@@ -1143,7 +1198,7 @@ function ReportPane({
           session={scope.name}
           turn={current.turn}
           feedback={current.feedback}
-          onSaved={() => void queryClient.invalidateQueries({ queryKey: scopeKey(scope) })}
+          onSaved={() => void queryClient.invalidateQueries({ queryKey: [...scopeKey(scope), 'session'] })}
         />
       )}
     </div>

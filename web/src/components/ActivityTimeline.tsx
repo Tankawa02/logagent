@@ -22,8 +22,8 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import { memo, useState } from 'react'
-import { parseMcpToolName } from '../lib/format'
+import { memo, useId, useState } from 'react'
+import { formatDuration, parseMcpToolName } from '../lib/format'
 import type { ThoughtStore } from '../lib/thought'
 import { StatusDot } from './StatusDot'
 import { Elapsed, ThoughtLine } from './ThoughtLine'
@@ -78,7 +78,7 @@ function shortTarget(text: string): string {
 }
 
 function formatSeconds(seconds: number) {
-  return seconds >= 60 ? `${Math.floor(seconds / 60)}m${Math.round(seconds % 60)}s` : `${seconds.toFixed(1)}s`
+  return formatDuration(seconds)
 }
 
 /** 没有思考文字可显示时，如实说明在等什么 */
@@ -106,6 +106,7 @@ export const ActivityTimeline = memo(function ActivityTimeline({
 }) {
   // 用户没手动点过时：取证中展开；开始输出回答或跑完后自动收起，回答成为主角
   const [manualOpen, setManualOpen] = useState<boolean | null>(null)
+  const stepsId = useId()
   const open = manualOpen ?? (running && !answering)
   const failed = tools.filter((t) => t.failed).length
   const incomplete = tools.some((t) => t.incomplete || (!running && !t.done))
@@ -126,6 +127,7 @@ export const ActivityTimeline = memo(function ActivityTimeline({
         type="button"
         onClick={() => setManualOpen(!open)}
         aria-expanded={open}
+        aria-controls={stepsId}
         className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <span className="flex h-5 w-5 shrink-0 items-center justify-center">
@@ -151,7 +153,7 @@ export const ActivityTimeline = memo(function ActivityTimeline({
         />
       </button>
 
-      <Collapse open={open}>
+      <Collapse id={stepsId} open={open}>
         <div className={`border-t border-border px-3.5 pt-3 ${thinking ? '' : 'pb-3'} ${thinking && tools.length === 0 ? 'hidden' : ''}`}>
           {tools.length === 0 && running && answering && (
             <p className="pl-8 text-xs text-muted-foreground">本轮没有调用工具，回答见下方。</p>
@@ -163,8 +165,8 @@ export const ActivityTimeline = memo(function ActivityTimeline({
           </ol>
         </div>
       </Collapse>
-      <Collapse open={thinking}>
-        {thinking && <ThoughtLine store={thoughts} status={describeStatus(tools)} startedAt={startedAt} />}
+      <Collapse open={thinking} lazy>
+        <ThoughtLine store={thoughts} status={describeStatus(tools)} startedAt={thinking ? startedAt : null} />
       </Collapse>
     </section>
   )

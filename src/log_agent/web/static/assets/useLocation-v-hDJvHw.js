@@ -1,0 +1,1 @@
+import{At as e,Mt as t,jt as n}from"./index-BRGoTpOu.js";function r(r){let i=t();return n(i.stores.location,e(r,i))}export{r as t};

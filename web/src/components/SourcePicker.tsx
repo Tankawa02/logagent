@@ -5,6 +5,7 @@ import { api } from '../lib/api'
 import { LOG_UPLOAD_ACCEPT, LOG_UPLOAD_MAX_BYTES } from '../lib/attachments'
 import { baseName, distinctNames } from '../lib/format'
 import { hasEmbeddedCredentials, selectSnapshot, snapshotLabel } from '../lib/repositories'
+import { isComposingEvent } from '../lib/shortcuts'
 import type { FsGlob } from '../lib/types'
 import { useToast } from './Feedback'
 import { FileBrowser } from './FileBrowser'
@@ -68,12 +69,15 @@ export function SourcePicker({
   const [browsing, setBrowsing] = useState(false)
   const [managing, setManaging] = useState(false)
   const client = useQueryClient()
-  const [uploading, setUploading] = useState(false)
+  const [activeUploads, setActiveUploads] = useState(0)
+  const uploading = activeUploads > 0
   const [importError, setImportError] = useState<string | null>(null)
   const [fetching, setFetching] = useState(false)
   const [repositories, setRepositories] = useState(new Map<string, { url: string; method: 'git' | 'zip' }>())
   const [dragging, setDragging] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
+  const valuesRef = useRef(values)
+  valuesRef.current = values
   const toast = useToast()
   const suggestions = recent.filter((path) => !values.includes(path)).slice(0, 3)
   const suggestionNames = distinctNames(suggestions)
@@ -107,7 +111,12 @@ export function SourcePicker({
   }, [invalid, checking, repositoryIssue]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function add(paths: string[]) {
-    onChange([...new Set([...values, ...paths.map((p) => p.trim()).filter(Boolean)])])
+    const cleaned = paths.map((p) => p.trim()).filter(Boolean)
+    if (!cleaned.length) return
+    const next = [...new Set([...valuesRef.current, ...cleaned])]
+    valuesRef.current = next
+    onChange(next)
+    setImportError(null)
   }
 
   async function uploadFiles(list: FileList | File[]) {
@@ -115,7 +124,7 @@ export function SourcePicker({
     const incoming = Array.from(list)
     if (incoming.length === 0) return
     setImportError(null)
-    setUploading(true)
+    setActiveUploads((n) => n + 1)
     const added: string[] = []
     const errors: string[] = []
     let archives = 0
@@ -146,7 +155,7 @@ export function SourcePicker({
       }
       if (errors.length > 0) setImportError(errors.join('；'))
     } finally {
-      setUploading(false)
+      setActiveUploads((n) => Math.max(0, n - 1))
     }
   }
 
@@ -206,7 +215,7 @@ export function SourcePicker({
   }
 
   function onKey(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.key !== 'Enter' || isComposingEvent(event)) return
     event.preventDefault()
     commitTyped()
   }
@@ -315,7 +324,7 @@ export function SourcePicker({
           disabled={fetching}
           onChange={(e) => {
             setTyped(e.target.value)
-            if (!isLog) setImportError(null)
+            setImportError(null)
           }}
           onKeyDown={onKey}
           onBlur={remote ? undefined : commitTyped}

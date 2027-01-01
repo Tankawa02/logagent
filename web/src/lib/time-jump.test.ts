@@ -33,6 +33,16 @@ describe('bucketAt', () => {
     expect(bucketAt(buckets, '10:15:00')).toBe(2)
     expect(bucketAt(buckets, '11:00:00')).toBeNull()
   })
+
+  it('matches time-only queries inside a midnight-wrapping bucket', () => {
+    const overnight = [
+      bucket(0, '2026-10-08T23:55:00+08:00', '2026-10-09T00:05:00+08:00', 4),
+      bucket(1, '2026-10-09T00:05:00+08:00', '2026-10-09T00:15:00+08:00', 1),
+    ]
+    expect(bucketAt(overnight, '23:58:00')).toBe(0)
+    expect(bucketAt(overnight, '00:02:00')).toBe(0)
+    expect(bucketAt(overnight, '00:08:00')).toBe(1)
+  })
 })
 
 describe('peakBucket', () => {

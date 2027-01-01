@@ -4,9 +4,10 @@ import { useState } from 'react'
 import { api } from '../lib/api'
 import type { Tone } from '../lib/format'
 import type { MemoryCandidate, MemoryItem, MemoryKind } from '../lib/types'
+import { useToast } from './Feedback'
 import { ListMotion } from './ListMotion'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './Menu'
-import { Button, ErrorBox } from './ui'
+import { Button, ErrorBox, Spinner } from './ui'
 
 export const MEMORY_FIELD =
   'w-full rounded-lg border border-input bg-background px-3 py-2 text-sm leading-6 outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40'
@@ -86,6 +87,7 @@ export function SimilarPrompt({
 /** 一条待确认的记忆候选：记住 / 编辑后记住 / 忽略（90 天或永久） */
 export function CandidateRow({ candidate, className = '' }: { candidate: MemoryCandidate; className?: string }) {
   const refresh = useRefreshMemory()
+  const toast = useToast()
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(candidate.text)
   const [similar, setSimilar] = useState<MemoryItem[] | null>(null)
@@ -94,13 +96,21 @@ export function CandidateRow({ candidate, className = '' }: { candidate: MemoryC
   const accept = useMutation({
     mutationFn: (extra: { replace_id?: number; force?: boolean }) => api.acceptCandidate(candidate.id, { text: edited, ...extra }),
     onSuccess: (result) => {
-      if (!result.saved) setSimilar(result.similar)
-      else refresh()
+      if (!result.saved) {
+        setSimilar(result.similar)
+        return
+      }
+      setSimilar(null)
+      toast(result.updated ? '已更新这条记忆' : '已记住')
+      refresh()
     },
   })
   const reject = useMutation({
     mutationFn: (permanent: boolean) => api.rejectCandidate(candidate.id, permanent),
-    onSuccess: refresh,
+    onSuccess: (_data, permanent) => {
+      toast(permanent ? '已设为永不提示' : '已忽略（90 天内不再提示）', 'info')
+      refresh()
+    },
   })
   const busy = accept.isPending || reject.isPending
 
@@ -113,7 +123,10 @@ export function CandidateRow({ candidate, className = '' }: { candidate: MemoryC
             {editing ? (
               <textarea
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => {
+                  setText(e.target.value)
+                  if (similar) setSimilar(null)
+                }}
                 rows={2}
                 maxLength={300}
                 autoFocus
@@ -131,7 +144,11 @@ export function CandidateRow({ candidate, className = '' }: { candidate: MemoryC
         {!similar && (
           <div className="flex shrink-0 items-center gap-1.5">
             <Button variant="primary" size="sm" disabled={busy || (editing && !text.trim())} onClick={() => accept.mutate({})}>
-              <Check className="size-3.5" aria-hidden />
+              {accept.isPending ? (
+                <Spinner className="size-3 border-current/30 border-t-current" />
+              ) : (
+                <Check className="size-3.5" aria-hidden />
+              )}
               {editing ? '保存并记住' : '记住'}
             </Button>
             <Button

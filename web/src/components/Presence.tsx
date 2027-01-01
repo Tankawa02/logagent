@@ -39,6 +39,11 @@ export function Presence({ children }: { children: ReactNode }) {
   )
 }
 
+/** 读取当前是否在 Presence 打开状态（退场动画期间为 false） */
+export function usePresenceOpen() {
+  return useContext(PresenceContext)
+}
+
 /** 用 createPortal 渲染的弹窗不在 Presence 的 DOM 里，把返回值展开到自己的根元素上 */
 export function usePresenceProps() {
   const present = useContext(PresenceContext)

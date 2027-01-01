@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isArchiveOrGzip, shouldUploadAsSessionLog } from './attachments'
 import {
   distinctNames,
+  formatBytes,
+  formatDuration,
   formatGenerated,
+  formatTokens,
   parseMcpSource,
   parseMcpToolName,
   parseTimestamp,
@@ -11,6 +14,7 @@ import {
   shortStamp,
   visibleReport,
 } from './format'
+import { randomId, randomUuid } from './id'
 import { discardPendingQuestion, holdPendingQuestion, setPendingQuestion, takePendingQuestion } from './pending'
 import { validateWorkspaceSearch } from './workspace-search'
 
@@ -134,5 +138,35 @@ describe('shortStamp / shortRange', () => {
     expect(shortStamp('2026-06-09T14:08:05', 5, false)).toBe('14:08:05')
     expect(shortRange('2026-06-11T16:00:00', '2026-06-11T18:00:00', 7200, true)).toBe('06-11 16:00 ~ 18:00')
     expect(shortRange('2026-06-11T23:00:00', '2026-06-12T01:00:00', 7200, true)).toBe('06-11 23:00 ~ 06-12 01:00')
+  })
+})
+
+describe('formatTokens / formatDuration / formatBytes', () => {
+  it('rounds edge values cleanly without producing 1m60s or fractional tokens', () => {
+    expect(formatTokens(12.4)).toBe('12')
+    expect(formatTokens(999.6)).toBe('1.0k')
+    expect(formatDuration(59.96)).toBe('1m0s')
+    expect(formatDuration(119.96)).toBe('2m0s')
+    expect(formatBytes(512)).toBe('512 B')
+    expect(formatBytes(1536)).toBe('1.5 KB')
+    expect(formatBytes(2 * 1024 * 1024)).toBe('2.0 MB')
+  })
+})
+
+describe('randomUuid / randomId', () => {
+  it('falls back cleanly when crypto.randomUUID is unavailable (e.g. LAN HTTP)', () => {
+    const original = globalThis.crypto
+    Object.defineProperty(globalThis, 'crypto', {
+      configurable: true,
+      value: { getRandomValues: (arr: Uint8Array) => original.getRandomValues(arr) },
+    })
+    try {
+      const uuid = randomUuid()
+      expect(uuid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+      expect(randomId('img', true)).toMatch(/^img-[0-9a-f]{16}$/)
+      expect(randomId('msg')).toMatch(/^msg-[0-9a-f-]{36}$/)
+    } finally {
+      Object.defineProperty(globalThis, 'crypto', { configurable: true, value: original })
+    }
   })
 })

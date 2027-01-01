@@ -1,5 +1,5 @@
-import { ArrowUpRight, Bot, Brain, Check, ChevronLeft, ChevronRight, Copy, CornerLeftUp, PlugZap, Users, Wrench } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { ArrowUpRight, Bot, Brain, Check, ChevronLeft, ChevronRight, Copy, CornerLeftUp, PlugZap, Users, Wrench, X } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { formatDuration, parseMcpToolName } from '../lib/format'
 import { useCopy } from '../lib/hooks'
 import { SegmentThumb } from './SegmentThumb'
@@ -65,21 +65,27 @@ function CopyButton({ text }: { text: string }) {
     <button
       type="button"
       onClick={() => void copy(text)}
-      aria-label={state === 'copied' ? '已复制' : '复制'}
+      aria-label={state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : '复制'}
       title={state === 'failed' ? '复制失败' : '复制'}
-      className="absolute top-1.5 right-1.5 rounded bg-white/90 p-1 text-zinc-400 opacity-0 ring-1 ring-zinc-200 transition-opacity group-hover/code:opacity-100 hover:text-zinc-700 focus-visible:opacity-100 dark:bg-zinc-900/90 dark:ring-zinc-700 dark:hover:text-zinc-200"
+      className="absolute top-1.5 right-1.5 rounded bg-card/90 p-1 text-muted-foreground opacity-0 ring-1 ring-border transition-opacity group-hover/code:opacity-100 hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100"
     >
-      {state === 'copied' ? <Check className="h-3 w-3 animate-pop text-brand-600" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}
+      {state === 'copied' ? (
+        <Check className="h-3 w-3 animate-pop text-brand-strong" aria-hidden />
+      ) : state === 'failed' ? (
+        <X className="h-3 w-3 text-red-600 dark:text-red-400" aria-hidden />
+      ) : (
+        <Copy className="h-3 w-3" aria-hidden />
+      )}
     </button>
   )
 }
 
 function JsonBlock({ value }: { value: unknown }) {
-  const text = JSON.stringify(value, null, 2)
+  const text = useMemo(() => JSON.stringify(value, null, 2), [value])
   return (
     <div className="group/code relative">
       <CopyButton text={text} />
-      <pre className="max-h-72 overflow-auto rounded-md bg-white p-2.5 font-mono text-xs leading-relaxed text-zinc-700 ring-1 ring-zinc-200 dark:bg-zinc-950 dark:text-zinc-300 dark:ring-zinc-800">
+      <pre className="max-h-72 overflow-auto rounded-md bg-card p-2.5 font-mono text-xs leading-relaxed text-foreground/85 ring-1 ring-border">
         {text}
       </pre>
     </div>
@@ -88,22 +94,17 @@ function JsonBlock({ value }: { value: unknown }) {
 
 function TextBlock({ text, chars, tone = 'normal' }: { text: string; chars?: number; tone?: 'normal' | 'error' | 'muted' }) {
   const truncated = chars != null && chars > text.length
-  const color =
-    tone === 'error'
-      ? 'text-red-700 dark:text-red-400'
-      : tone === 'muted'
-        ? 'text-zinc-500 dark:text-zinc-400'
-        : 'text-zinc-800 dark:text-zinc-200'
+  const color = tone === 'error' ? 'text-red-700 dark:text-red-400' : tone === 'muted' ? 'text-muted-foreground' : 'text-foreground/90'
   return (
     <div className="group/code relative">
       {text && <CopyButton text={text} />}
       <pre
-        className={`max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-white p-2.5 font-mono text-xs leading-relaxed ring-1 ring-zinc-200 dark:bg-zinc-950 dark:ring-zinc-800 ${color}`}
+        className={`max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-card p-2.5 font-mono text-xs leading-relaxed ring-1 ring-border ${color}`}
       >
         {text || '（空）'}
       </pre>
       {truncated && (
-        <p className="mt-1 text-xs text-zinc-400">
+        <p className="mt-1 text-xs text-muted-foreground">
           仅保存前 {text.length.toLocaleString()} 字，原文共 {chars.toLocaleString()} 字
         </p>
       )}
@@ -158,9 +159,13 @@ function MessageItem({ message }: { message: TraceMessage }) {
   const role = ROLE_STYLE[message.role] ?? { label: message.role, className: 'bg-muted text-muted-foreground' }
   // 系统提示和很长的工具结果默认收起，先看清整体顺序
   const [open, setOpen] = useState(message.role !== 'system' && message.chars <= 1200)
-  const preview =
-    message.text.split('\n').find((line) => line.trim()) ||
-    (message.tool_requests?.length ? `调用 ${message.tool_requests.map((r) => r.name).join('、')}` : '')
+  const preview = useMemo(() => {
+    if (open) return ''
+    return (
+      /\S[^\n]*/.exec(message.text)?.[0] ||
+      (message.tool_requests?.length ? `调用 ${message.tool_requests.map((r) => r.name).join('、')}` : '')
+    )
+  }, [open, message.text, message.tool_requests])
   return (
     <li className="overflow-hidden rounded-lg border border-border bg-card">
       <button
@@ -431,9 +436,17 @@ export function TraceSpanDetail({
               role="tab"
               id={`span-tab-${t.key}`}
               data-segment={t.key}
+              tabIndex={tab === t.key ? 0 : -1}
               aria-selected={tab === t.key}
               aria-controls="span-tabpanel"
               onClick={() => onTabChange(t.key)}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+                e.preventDefault()
+                const next: Tab = t.key === 'input' ? 'output' : 'input'
+                onTabChange(next)
+                document.getElementById(`span-tab-${next}`)?.focus()
+              }}
               className={`relative -mb-px border-b-2 border-transparent pb-2 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 tab === t.key ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
               }`}
@@ -442,7 +455,7 @@ export function TraceSpanDetail({
             </button>
           ))}
         </div>
-        <div key={tab} className="animate-tab-in" role="tabpanel" id="span-tabpanel" aria-labelledby={`span-tab-${tab}`}>
+        <div key={`${span.key}-${tab}`} className="animate-tab-in" role="tabpanel" id="span-tabpanel" aria-labelledby={`span-tab-${tab}`}>
           {span.kind === 'llm' ? (
             tab === 'input' ? (
               <LlmInput call={span.call} index={span.index} />

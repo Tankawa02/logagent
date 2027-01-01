@@ -557,36 +557,35 @@ pre,
 
 /* ---------- 「正在工作」的状态动效：只在分析进行时出现 ---------- */
 
-/* 沿边框流动的光 */
-@property --beam {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
-}
-@keyframes beam {
+/* 沿卡片顶边扫过的流光：只动 transform，全程在合成层完成，避免整卡重绘 */
+@keyframes beam-sweep {
+  from {
+    transform: translateX(-100%);
+  }
   to {
-    --beam: 360deg;
+    transform: translateX(250%);
   }
 }
 @utility beam {
+  overflow: hidden;
+  border-color: color-mix(in oklab, var(--primary) 35%, var(--border));
   &::after {
     content: '';
     pointer-events: none;
     position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    padding: 1.5px;
-    background: conic-gradient(
-      from var(--beam),
-      transparent 0 62%,
-      color-mix(in oklab, var(--primary) 45%, transparent) 78%,
-      var(--primary) 88%,
-      transparent 96%
+    top: 0;
+    left: 0;
+    width: 40%;
+    height: 2px;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in oklab, var(--primary) 45%, transparent) 30%,
+      var(--primary) 50%,
+      color-mix(in oklab, var(--primary) 45%, transparent) 70%,
+      transparent
     );
-    mask:
-      linear-gradient(#000 0 0) content-box exclude,
-      linear-gradient(#000 0 0);
-    animation: beam 3.2s linear infinite;
+    animation: beam-sweep 2.2s ease-in-out infinite;
   }
 }
 
@@ -631,28 +630,29 @@ pre,
   }
 }
 
-/* 文字上扫过的一道光 */
-@keyframes shimmer {
-  from {
-    background-position: 130% 0;
+/* 进行中状态文字的柔和呼吸：只动 opacity，避免 background-position 触发主线程重绘 */
+@keyframes shimmer-pulse {
+  0%,
+  100% {
+    opacity: 0.58;
   }
-  to {
-    background-position: -30% 0;
+  50% {
+    opacity: 1;
   }
 }
 @utility text-shimmer {
-  color: transparent;
-  background: linear-gradient(100deg, var(--muted-foreground) 40%, var(--primary) 50%, var(--muted-foreground) 60%) 0 0 / 250% 100%;
-  background-clip: text;
-  animation: shimmer 2.4s linear infinite;
+  color: var(--brand-strong);
+  animation: shimmer-pulse 1.8s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .beam::after {
+    width: 100%;
+    transform: none;
     background: color-mix(in oklab, var(--primary) 55%, transparent);
   }
   .text-shimmer {
     color: var(--muted-foreground);
-    background: none;
+    opacity: 1;
   }
 }
 

@@ -93,11 +93,26 @@ export function TurnFeedbackBar({
           导出评测案例
         </a>
       </div>
-      {feedback?.rating === 'wrong' && feedback.comment && !editing && (
-        <p className="text-xs text-zinc-600 dark:text-zinc-400">
-          纠正：{feedback.comment}{' '}
-          <button type="button" className="underline underline-offset-2" onClick={() => setEditing(true)}>
-            修改
+      {feedback?.rating === 'wrong' && !editing && (
+        <p className="flex flex-wrap items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+          <span>{feedback.comment ? `纠正：${feedback.comment}` : '已标记为根因不对'}</span>
+          <button
+            type="button"
+            className="underline underline-offset-2 hover:text-foreground"
+            onClick={() => {
+              setComment(feedback.comment ?? '')
+              setEditing(true)
+            }}
+          >
+            {feedback.comment ? '修改' : '补充纠正'}
+          </button>
+          <button
+            type="button"
+            disabled={save.isPending}
+            className="underline underline-offset-2 hover:text-foreground disabled:opacity-60"
+            onClick={() => save.mutate({ rating: null, text: '' })}
+          >
+            撤销标记
           </button>
         </p>
       )}
@@ -116,6 +131,16 @@ export function TurnFeedbackBar({
             className="w-full resize-y rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-200 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-brand-900"
           />
           <div className="flex justify-end gap-2">
+            {feedback?.rating === 'wrong' && (
+              <button
+                type="button"
+                disabled={save.isPending}
+                onClick={() => save.mutate({ rating: null, text: '' })}
+                className="mr-auto rounded-md px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 disabled:opacity-60 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              >
+                撤销标记
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setEditing(false)}

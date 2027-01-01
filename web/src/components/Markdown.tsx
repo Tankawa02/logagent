@@ -81,7 +81,8 @@ function buildComponents(onOpen?: (target: SourceTarget) => void, onTime?: ((at:
   return {
     code({ children, className }) {
       const value = String(children ?? '')
-      if (!className && onTime) {
+      const inline = !className && !value.includes('\n')
+      if (inline && onTime) {
         const times = findTimes(value.trim())
         if (times.length === 1 && times[0].text === value.trim()) {
           return (
@@ -91,7 +92,7 @@ function buildComponents(onOpen?: (target: SourceTarget) => void, onTime?: ((at:
           )
         }
       }
-      const match = !className && onOpen ? CITATION.exec(value.trim()) : null
+      const match = inline && onOpen ? CITATION.exec(value.trim()) : null
       if (match) {
         const start = Number(match[2])
         const end = match[3] ? Number(match[3]) : start

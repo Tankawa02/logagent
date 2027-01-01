@@ -34,4 +34,22 @@ describe('会话删除的撤销提示', () => {
     act(() => vi.advanceTimersByTime(200))
     expect(screen.queryByText('支付失败')).toBeNull()
   })
+
+  it('鼠标悬停时暂停倒计时，移出后按剩余时间继续', () => {
+    const remove = vi.fn(async () => {})
+    render(<FeedbackProvider>{null}</FeedbackProvider>)
+    act(() => scheduleDelete({ name: 's1', label: '支付失败' }, remove, 5000))
+    const status = screen.getByRole('status')
+
+    act(() => vi.advanceTimersByTime(2000))
+    fireEvent.mouseEnter(status)
+    act(() => vi.advanceTimersByTime(10_000))
+    expect(remove).not.toHaveBeenCalled()
+
+    fireEvent.mouseLeave(status)
+    act(() => vi.advanceTimersByTime(2999))
+    expect(remove).not.toHaveBeenCalled()
+    act(() => vi.advanceTimersByTime(1))
+    expect(remove).toHaveBeenCalledOnce()
+  })
 })

@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { usePresenceOpen } from '../components/Presence'
+import { isComposingEvent } from './shortcuts'
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+function isElementVisible(node: HTMLElement): boolean {
+  if (typeof node.checkVisibility === 'function') {
+    return node.checkVisibility({ visibilityProperty: true })
+  }
+  return node.offsetParent !== null
+}
 
 /** 离底部这么近就算「在看最新」，流式输出时继续跟随 */
 const STICK_THRESHOLD = 80
@@ -72,11 +81,15 @@ export function useStickToBottom(ref: RefObject<HTMLElement | null>, deps: unkno
 
 /**
  * 模态框的键盘行为：打开时把焦点移进来，Tab 在框内循环，Esc 关闭，关闭后焦点回到原来的位置。
+ * 与 Presence 联动：开始退场时立刻还回焦点，避免 180ms 卸载后再从新打开的弹窗里把焦点抢走。
  * 返回的 onKeyDown 挂在对话框根元素上。
  */
 export function useModal(ref: RefObject<HTMLElement | null>, onClose: () => void, { trap = true, enabled = true } = {}) {
+  const presenceOpen = usePresenceOpen()
+  const active = enabled && presenceOpen
+
   useEffect(() => {
-    if (!enabled) return
+    if (!active) return
     const previous = document.activeElement as HTMLElement | null
     const el = ref.current
     if (el && !el.contains(document.activeElement)) {
@@ -84,23 +97,32 @@ export function useModal(ref: RefObject<HTMLElement | null>, onClose: () => void
       ;(first ?? el).focus()
     }
     return () => {
-      if (previous && document.contains(previous)) previous.focus()
+      if (!previous || !document.contains(previous)) return
+      const current = document.activeElement
+      if (!current || current === document.body || el?.contains(current)) {
+        previous.focus()
+      }
     }
-  }, [ref, enabled])
+  }, [ref, active])
 
   return useCallback(
     (event: KeyboardEvent<HTMLElement>) => {
       if (event.key === 'Escape') {
+        if (event.defaultPrevented || isComposingEvent(event)) return
         event.stopPropagation()
         onClose()
         return
       }
       if (!trap || event.key !== 'Tab' || !ref.current) return
-      const items = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((n) => n.offsetParent !== null)
-      if (items.length === 0) return
+      const items = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(isElementVisible)
+      if (items.length === 0) {
+        event.preventDefault()
+        ref.current.focus()
+        return
+      }
       const first = items[0]
       const last = items[items.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) {
         event.preventDefault()
         last.focus()
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -110,18 +132,6 @@ export function useModal(ref: RefObject<HTMLElement | null>, onClose: () => void
     },
     [ref, onClose, trap],
   )
-}
-
-/** 点击元素外部时回调（菜单、浮层关闭用） */
-export function useClickOutside(ref: RefObject<HTMLElement | null>, onOutside: () => void, enabled: boolean) {
-  useEffect(() => {
-    if (!enabled) return
-    const handler = (event: PointerEvent) => {
-      if (ref.current && !ref.current.contains(event.target as Node)) onOutside()
-    }
-    document.addEventListener('pointerdown', handler)
-    return () => document.removeEventListener('pointerdown', handler)
-  }, [ref, onOutside, enabled])
 }
 
 export function useMediaQuery(query: string) {
@@ -148,20 +158,57 @@ export function useLinger<T>(value: T | undefined, ms: number): T | undefined {
   return value ?? kept
 }
 
-/** 复制到剪贴板，成功或失败的提示 1.5 秒后自动消失，卸载时清理计时器 */
+function legacyCopy(text: string): boolean {
+  const textarea = document.createElement('textarea')
+  textarea.value = text
+  textarea.setAttribute('readonly', '')
+  textarea.style.position = 'fixed'
+  textarea.style.opacity = '0'
+  textarea.style.pointerEvents = 'none'
+  document.body.appendChild(textarea)
+  const selection = document.getSelection()
+  const savedRange = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+  textarea.select()
+  try {
+    return document.execCommand('copy')
+  } finally {
+    textarea.remove()
+    if (selection && savedRange) {
+      selection.removeAllRanges()
+      selection.addRange(savedRange)
+    }
+  }
+}
+
+/** 复制到剪贴板（非 HTTPS 局域网环境自动降级到 execCommand），提示 1.5 秒后消失 */
 export function useCopy() {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      clearTimeout(timer.current)
+    }
+  }, [])
   const copy = useCallback(async (text: string) => {
     clearTimeout(timer.current)
     try {
-      await navigator.clipboard.writeText(text)
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+      } else if (!legacyCopy(text)) {
+        throw new Error('copy failed')
+      }
+      if (!mounted.current) return
       setState('copied')
     } catch {
+      if (!mounted.current) return
       setState('failed')
     }
-    timer.current = setTimeout(() => setState('idle'), 1500)
+    timer.current = setTimeout(() => {
+      if (mounted.current) setState('idle')
+    }, 1500)
   }, [])
   return { state, copy }
 }
