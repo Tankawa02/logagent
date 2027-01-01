@@ -1,4 +1,5 @@
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/
+// CommonMark §4.5：反引号围栏的 info string 不能包含反引号，避免把行内 ```foo``` 误判为代码块起点
+const FENCE_OPEN = /^ {0,3}(?:(`{3,})[^`]*$|(~{3,}))/
 const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)/
 /** 引用式链接 / 脚注的定义可能被别的块引用，拆开会断链：遇到就整段一起解析 */
 const DEFINITION = /^ {0,3}\[\^?[^\]]+\]:\s/m
@@ -18,7 +19,7 @@ export function splitBlocks(text: string): string[] {
   let start = 0
   let fence: { char: string; size: number } | null = null
   let hasContent = false
-  let blockIsList = false
+  let endsWithList = false
   let afterBlank = false
 
   for (let i = 0; i < lines.length; i++) {
@@ -33,18 +34,26 @@ export function splitBlocks(text: string): string[] {
       continue
     }
     const isList = LIST_ITEM.test(line)
-    if (afterBlank && !/^\s/.test(line) && !(blockIsList && isList)) {
+    if (afterBlank && !/^\s/.test(line) && !(endsWithList && isList)) {
       blocks.push(lines.slice(start, i).join('\n'))
       start = i
       hasContent = false
+      endsWithList = false
     }
     if (!hasContent) {
       hasContent = true
-      blockIsList = isList
+      endsWithList = isList
+    } else if (isList) {
+      endsWithList = true
+    } else if (afterBlank && !/^\s/.test(line)) {
+      endsWithList = false
     }
     afterBlank = false
     const open = FENCE_OPEN.exec(line)
-    if (open) fence = { char: open[1][0], size: open[1].length }
+    if (open) {
+      const marker = open[1] ?? open[2]
+      fence = { char: marker[0], size: marker.length }
+    }
   }
   blocks.push(lines.slice(start).join('\n'))
   return blocks

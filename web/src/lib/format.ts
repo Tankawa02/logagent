@@ -50,16 +50,24 @@ export function formatWidth(seconds: number): string {
 
 export function formatDuration(seconds: number): string {
   if (!seconds) return '0s'
-  if (seconds < 60) return `${seconds.toFixed(1)}s`
-  const m = Math.floor(seconds / 60)
-  return `${m}m${Math.round(seconds - m * 60)}s`
+  if (seconds < 59.95) return `${seconds.toFixed(1)}s`
+  const total = Math.round(seconds)
+  const m = Math.floor(total / 60)
+  return `${m}m${total % 60}s`
 }
 
 export function formatTokens(value: number | undefined | null): string {
-  const n = value ?? 0
+  const n = Math.round(value ?? 0)
   if (n < 1000) return String(n)
   if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`
   return `${(n / 1_000_000).toFixed(2)}M`
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
 }
 
 /** 金额（美元）：不足 1 美元保留 4 位，便于看出单轮几分钱的差别；未知时显示破折号 */

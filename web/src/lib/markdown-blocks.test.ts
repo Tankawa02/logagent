@@ -21,6 +21,8 @@ const SAMPLES: Record<string, string> = {
   blockquote: '> 引用一\n\n> 引用二\n\n正文',
   headings: '## 结论\n\n内容\n\n### 证据\n\n- a\n- b',
   indentedCode: '段落\n\n    缩进代码\n\n    还是代码\n\n结束',
+  inlineTripleBacktick: '```foo``` 是一段行内代码\n\n下一段正文',
+  looseListAfterLead: '步骤：\n- 第一项\n\n- 第二项\n\n后续正文',
 }
 
 describe('splitBlocks', () => {
@@ -47,6 +49,10 @@ describe('splitBlocks', () => {
 
   it('有引用式定义时整篇一起解析', () => {
     expect(splitBlocks('见 [文档][1]\n\n其它\n\n[1]: https://example.com')).toHaveLength(1)
+  })
+
+  it('行内三反引号不会被误判为未闭合的代码围栏', () => {
+    expect(splitBlocks('```foo``` 是一段行内代码\n\n下一段正文')).toHaveLength(2)
   })
 })
 

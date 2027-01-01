@@ -58,14 +58,20 @@ export function setThemePreference(next: ThemePreference) {
   })
 }
 
+let activeTransitions = 0
+
 /**
  * 支持 View Transition 时整屏交叉淡化；否则（或用户要求减少动态效果）直接瞬切。
  * 两种情况都临时禁用元素自身的 transition，保证所有颜色同一帧换完。
  */
 function switchAppearance(update: () => void) {
   const root = document.documentElement
+  activeTransitions++
   root.classList.add('theme-switching')
-  const done = () => root.classList.remove('theme-switching')
+  const done = () => {
+    activeTransitions = Math.max(0, activeTransitions - 1)
+    if (activeTransitions === 0) root.classList.remove('theme-switching')
+  }
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   if (!document.startViewTransition || reduceMotion) {
     update()
@@ -74,7 +80,10 @@ function switchAppearance(update: () => void) {
     done()
     return
   }
-  document.startViewTransition(update).finished.finally(done)
+  document
+    .startViewTransition(update)
+    .finished.catch(() => {})
+    .finally(done)
 }
 
 function subscribe(listener: () => void) {

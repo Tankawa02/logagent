@@ -119,10 +119,25 @@ export function PageSkeleton({ label = '加载中' }: { label?: string }) {
 const ROW_WIDTHS = ['w-3/4', 'w-2/3', 'w-5/6', 'w-1/2', 'w-4/5', 'w-3/5']
 
 /** 卡片 + 行列表占位（记忆、skill、对话列表等） */
-export function ListSkeleton({ rows = 4, label = '加载中', className = '' }: { rows?: number; label?: string; className?: string }) {
+export function ListSkeleton({
+  rows = 4,
+  label = '加载中',
+  className = '',
+  decorative = false,
+}: {
+  rows?: number
+  label?: string
+  className?: string
+  decorative?: boolean
+}) {
   return (
-    <div role="status" aria-label={label} className={`animate-appear rounded-xl border border-border bg-card ${className}`}>
-      <span className="sr-only">{label}…</span>
+    <div
+      role={decorative ? undefined : 'status'}
+      aria-label={decorative ? undefined : label}
+      aria-hidden={decorative || undefined}
+      className={`animate-appear rounded-xl border border-border bg-card ${className}`}
+    >
+      {!decorative && <span className="sr-only">{label}…</span>}
       <div className="border-b border-border px-4 py-3">
         <Skeleton className="h-4 w-28" />
       </div>
@@ -171,7 +186,7 @@ export function StatsSkeleton({ label = '加载中' }: { label?: string }) {
           </div>
         ))}
       </div>
-      <ListSkeleton rows={5} label={label} />
+      <ListSkeleton rows={5} decorative />
     </div>
   )
 }
@@ -229,7 +244,10 @@ export function EmptyState({
 export function ErrorBox({ error }: { error: unknown }) {
   const message = error instanceof Error ? error.message : String(error)
   return (
-    <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+    <div
+      role="alert"
+      className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+    >
       {message}
     </div>
   )
@@ -269,6 +287,7 @@ export function Collapse({
     <div
       id={id}
       aria-hidden={!open}
+      inert={!open}
       className={`grid transition-[grid-template-rows,opacity,visibility] duration-200 ease-out motion-reduce:transition-none ${
         open ? 'visible grid-rows-[1fr] opacity-100' : 'invisible grid-rows-[0fr] opacity-0'
       } ${className}`}

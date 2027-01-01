@@ -18,6 +18,9 @@ interface State {
 let state: State = { pending: null, failed: null }
 let timer: ReturnType<typeof setTimeout> | undefined
 let commit: (() => Promise<unknown>) | null = null
+let remainingMs = UNDO_MS
+let startedAt = 0
+let paused = false
 const listeners = new Set<() => void>()
 
 function set(next: Partial<State>) {
@@ -29,9 +32,19 @@ function run(item: DeferredDelete, action: () => Promise<unknown>) {
   action().catch((error: unknown) => set({ failed: { item, error } }))
 }
 
+function armTimer(ms: number) {
+  clearTimeout(timer)
+  remainingMs = Math.max(0, ms)
+  startedAt = Date.now()
+  paused = false
+  timer = setTimeout(flushDelete, remainingMs)
+}
+
 /** 立即执行还在等待的删除（新的删除进来、或页面要关闭时） */
 export function flushDelete() {
   clearTimeout(timer)
+  timer = undefined
+  paused = false
   const item = state.pending
   const action = commit
   commit = null
@@ -44,12 +57,28 @@ export function flushDelete() {
 export function scheduleDelete(item: DeferredDelete, action: () => Promise<unknown>, delay = UNDO_MS) {
   flushDelete()
   commit = action
-  set({ pending: item, failed: null })
-  timer = setTimeout(flushDelete, delay)
+  const failed = state.failed?.item.name === item.name ? null : state.failed
+  set({ pending: item, failed })
+  armTimer(delay)
+}
+
+export function pauseDelete() {
+  if (!state.pending || paused) return
+  clearTimeout(timer)
+  timer = undefined
+  remainingMs = Math.max(200, remainingMs - (Date.now() - startedAt))
+  paused = true
+}
+
+export function resumeDelete() {
+  if (!state.pending || !paused) return
+  armTimer(remainingMs)
 }
 
 export function undoDelete() {
   clearTimeout(timer)
+  timer = undefined
+  paused = false
   commit = null
   set({ pending: null })
 }

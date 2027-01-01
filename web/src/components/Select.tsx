@@ -1,11 +1,47 @@
 import { Check, ChevronDown } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { createPortal } from 'react-dom'
 
 export type SelectOption = { value: string; label: string; hint?: string; title?: string }
 
+interface MenuPos {
+  left?: number
+  right?: number
+  minWidth: number
+  top?: number
+  bottom?: number
+  maxHeight: number
+}
+
+function measureSelect(el: HTMLElement | null, align: 'left' | 'right'): MenuPos | null {
+  if (!el) return null
+  const rect = el.getBoundingClientRect()
+  const spaceBelow = window.innerHeight - rect.bottom - 10
+  const spaceAbove = rect.top - 10
+  const dropUp = spaceBelow < 240 && spaceAbove > spaceBelow
+  const maxHeight = Math.max(120, Math.min(256, dropUp ? spaceAbove : spaceBelow))
+  const horizontal = align === 'right' ? { right: Math.max(8, window.innerWidth - rect.right) } : { left: Math.max(8, rect.left) }
+  return dropUp
+    ? { ...horizontal, minWidth: rect.width, bottom: window.innerHeight - rect.top + 6, maxHeight }
+    : { ...horizontal, minWidth: rect.width, top: rect.bottom + 6, maxHeight }
+}
+
+function samePos(a: MenuPos | null, b: MenuPos | null): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return (
+    a.left === b.left &&
+    a.right === b.right &&
+    a.minWidth === b.minWidth &&
+    a.top === b.top &&
+    a.bottom === b.bottom &&
+    a.maxHeight === b.maxHeight
+  )
+}
+
 /**
  * 与 ModelCombobox 同一套视觉的单选下拉，替代原生 <select>（原生下拉在深色模式和各浏览器里样式不一致）。
- * 触发器是 button，可以被 <label htmlFor> 关联；键盘：↑↓ 移动、Enter/空格 选中、Esc 关闭、首字母跳转。
+ * 列表通过 Portal 挂在 document.body，避免被 overflow-hidden 弹窗裁切。
  */
 export function Select({
   id,
@@ -16,6 +52,7 @@ export function Select({
   className = '',
   size = 'md',
   align = 'left',
+  disabled = false,
 }: {
   id?: string
   value: string
@@ -26,10 +63,11 @@ export function Select({
   /** sm：工具栏里的紧凑下拉；md：与记忆、筛选输入框同高；lg：与设置、skill 表单输入框同高 */
   size?: 'sm' | 'md' | 'lg'
   align?: 'left' | 'right'
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState<MenuPos | null>(null)
   const [active, setActive] = useState(-1)
-  const [dropUp, setDropUp] = useState(false)
   const listId = useId()
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -38,18 +76,33 @@ export function Select({
   const current = options[selectedIndex]
 
   useEffect(() => {
+    if (disabled && open) setOpen(false)
+  }, [disabled, open])
+
+  useEffect(() => {
     if (!open) return
     const onPointerDown = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
+      const target = e.target as Node
+      if (!rootRef.current?.contains(target) && !listRef.current?.contains(target)) setOpen(false)
+    }
+    const sync = (event?: Event) => {
+      if (event && event.target === listRef.current) return
+      const next = measureSelect(buttonRef.current, align)
+      setPos((prev) => (samePos(prev, next) ? prev : next))
     }
     document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [open])
+    window.addEventListener('resize', sync, { passive: true })
+    window.addEventListener('scroll', sync, { capture: true, passive: true })
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('resize', sync)
+      window.removeEventListener('scroll', sync, { capture: true })
+    }
+  }, [open, align])
 
   const show = () => {
-    const rect = rootRef.current?.getBoundingClientRect()
-    // 下方放不下（例如靠近底部固定的保存栏）且上方更宽裕时向上展开
-    if (rect) setDropUp(window.innerHeight - rect.bottom < 300 && rect.top > window.innerHeight - rect.bottom)
+    if (disabled) return
+    setPos(measureSelect(buttonRef.current, align))
     setActive(Math.max(selectedIndex, 0))
     setOpen(true)
     requestAnimationFrame(() => listRef.current?.children[Math.max(selectedIndex, 0)]?.scrollIntoView({ block: 'nearest' }))
@@ -67,6 +120,7 @@ export function Select({
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (disabled) return
     if (!open) {
       if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) {
         e.preventDefault()
@@ -88,6 +142,7 @@ export function Select({
       choose(options[active].value)
     } else if (e.key === 'Escape') {
       e.preventDefault()
+      e.stopPropagation()
       setOpen(false)
     } else if (e.key === 'Tab') {
       setOpen(false)
@@ -105,6 +160,19 @@ export function Select({
     lg: 'rounded-lg py-2 pl-3 pr-8 text-sm',
   }[size]
 
+  const menuStyle: CSSProperties | undefined = pos
+    ? {
+        left: pos.left,
+        right: pos.right,
+        minWidth: pos.minWidth,
+        top: pos.top,
+        bottom: pos.bottom,
+        maxHeight: pos.maxHeight,
+      }
+    : undefined
+
+  const showMenu = open && pos !== null
+
   return (
     <div ref={rootRef} className={`relative ${className}`}>
       <button
@@ -112,15 +180,16 @@ export function Select({
         id={id}
         type="button"
         role="combobox"
+        disabled={disabled}
         aria-label={ariaLabel}
         aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
+        aria-expanded={showMenu}
+        aria-controls={showMenu ? listId : undefined}
+        aria-activedescendant={showMenu && active >= 0 ? `${listId}-${active}` : undefined}
         onClick={() => (open ? setOpen(false) : show())}
         onKeyDown={onKeyDown}
         title={current?.title ?? current?.label}
-        className={`flex w-full items-center border border-border bg-card text-left text-foreground outline-none transition-colors hover:border-input focus-visible:border-brand-500 focus-visible:ring-2 focus-visible:ring-brand-500/20 ${size === 'lg' ? '' : ''} ${sizing}`}
+        className={`flex w-full items-center border border-border bg-card text-left text-foreground outline-none transition-colors hover:border-input focus-visible:border-brand-500 focus-visible:ring-2 focus-visible:ring-brand-500/20 disabled:pointer-events-none disabled:opacity-50 ${sizing}`}
       >
         <span className="truncate">{current?.label ?? '请选择'}</span>
         <ChevronDown
@@ -130,45 +199,46 @@ export function Select({
           aria-hidden
         />
       </button>
-      {open && (
-        <ul
-          ref={listRef}
-          id={listId}
-          role="listbox"
-          aria-label={ariaLabel}
-          className={`absolute z-40 ${dropUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'} max-h-64 min-w-full animate-menu-in overflow-auto rounded-xl motion-reduce:animate-none border border-border bg-card p-1 shadow-lg ${
-            align === 'right' ? 'right-0' : 'left-0'
-          }`}
-        >
-          {options.map((o, i) => {
-            const selected = o.value === value
-            return (
-              <li
-                key={o.value}
-                id={`${listId}-${i}`}
-                role="option"
-                aria-selected={selected}
-                title={o.title}
-                // mousedown 先于 button 失焦，避免点击前列表被关掉
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  choose(o.value)
-                }}
-                onMouseEnter={() => setActive(i)}
-                className={`flex cursor-pointer items-center justify-between gap-3 whitespace-nowrap rounded-lg px-2.5 py-1.5 ${
-                  size === 'sm' ? 'text-xs' : 'text-[13px]'
-                } ${i === active ? 'bg-muted' : ''} ${selected ? 'text-brand-700 dark:text-brand-300' : 'text-foreground/80'}`}
-              >
-                <span className="flex min-w-0 items-baseline gap-2">
-                  <span className="truncate">{o.label}</span>
-                  {o.hint && <span className="truncate text-xs text-muted-foreground/70">{o.hint}</span>}
-                </span>
-                {selected && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-              </li>
-            )
-          })}
-        </ul>
-      )}
+      {showMenu &&
+        createPortal(
+          <ul
+            ref={listRef}
+            id={listId}
+            role="listbox"
+            aria-label={ariaLabel}
+            style={menuStyle}
+            onMouseDown={(e) => e.preventDefault()}
+            className="fixed z-[70] max-w-[calc(100vw-16px)] animate-menu-in overflow-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg motion-reduce:animate-none"
+          >
+            {options.map((o, i) => {
+              const selected = o.value === value
+              return (
+                <li
+                  key={o.value}
+                  id={`${listId}-${i}`}
+                  role="option"
+                  aria-selected={selected}
+                  title={o.title}
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    choose(o.value)
+                  }}
+                  onMouseEnter={() => setActive(i)}
+                  className={`flex cursor-pointer items-center justify-between gap-3 whitespace-nowrap rounded-lg px-2.5 py-1.5 ${
+                    size === 'sm' ? 'text-xs' : 'text-[13px]'
+                  } ${i === active ? 'bg-muted' : ''} ${selected ? 'text-brand-700 dark:text-brand-300' : 'text-foreground/80'}`}
+                >
+                  <span className="flex min-w-0 items-baseline gap-2">
+                    <span className="truncate">{o.label}</span>
+                    {o.hint && <span className="truncate text-xs text-muted-foreground/70">{o.hint}</span>}
+                  </span>
+                  {selected && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+                </li>
+              )
+            })}
+          </ul>,
+          document.body,
+        )}
     </div>
   )
 }

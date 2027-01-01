@@ -37,6 +37,12 @@ function measureMenu(el: HTMLElement | null): MenuPos | null {
     : { left: rect.left, width: rect.width, top: rect.bottom + 6, maxHeight }
 }
 
+function sameMenuPos(a: MenuPos | null, b: MenuPos | null): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return a.left === b.left && a.width === b.width && a.top === b.top && a.bottom === b.bottom && a.maxHeight === b.maxHeight
+}
+
 export function ModelCombobox({
   id,
   value,
@@ -76,7 +82,11 @@ export function ModelCombobox({
 
   useEffect(() => {
     if (!open) return
-    const sync = () => setPos(measureMenu(inputRef.current))
+    const sync = (event?: Event) => {
+      if (event && event.target === listRef.current) return
+      const next = measureMenu(inputRef.current)
+      setPos((prev) => (sameMenuPos(prev, next) ? prev : next))
+    }
     window.addEventListener('resize', sync, { passive: true })
     window.addEventListener('scroll', sync, { capture: true, passive: true })
     return () => {
@@ -120,6 +130,7 @@ export function ModelCombobox({
       choose(filtered[0])
     } else if (e.key === 'Escape' && open) {
       e.preventDefault()
+      e.stopPropagation()
       setOpen(false)
     }
   }
@@ -136,10 +147,10 @@ export function ModelCombobox({
         ref={inputRef}
         id={id}
         role="combobox"
-        aria-expanded={open}
-        aria-controls={listId}
+        aria-expanded={showMenu}
+        aria-controls={showMenu ? listId : undefined}
         aria-autocomplete="list"
-        aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
+        aria-activedescendant={showMenu && active >= 0 ? `${listId}-${active}` : undefined}
         aria-invalid={unknown || undefined}
         aria-describedby={unknown ? errorId : undefined}
         value={value}
@@ -169,6 +180,7 @@ export function ModelCombobox({
             id={listId}
             role="listbox"
             style={menuStyle}
+            onMouseDown={(e) => e.preventDefault()}
             className="fixed z-[70] animate-menu-in overflow-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg motion-reduce:animate-none"
           >
             {filtered.map((m, i) => {

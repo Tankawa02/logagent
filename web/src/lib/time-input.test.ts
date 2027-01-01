@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkBound, checkRange, checkTimezone } from './time-input'
+import { checkBound, checkRange, checkTimeWindow, checkTimezone } from './time-input'
 
 describe('checkBound', () => {
   it('accepts the same shapes as the server parser', () => {
@@ -19,6 +19,8 @@ describe('checkBound', () => {
     expect(checkBound('2026-02-30', false)).toMatchObject({ ok: false })
     expect(checkBound('25:00', false)).toMatchObject({ ok: false })
     expect(checkBound('14:00+08:00', false)).toMatchObject({ ok: false })
+    expect(checkBound('2026-10-08 14:00+99:99', false)).toMatchObject({ ok: false })
+    expect(checkBound('2026-10-08 14:00+08:60', false)).toMatchObject({ ok: false })
     expect(checkBound('  ', false)).toBeNull()
   })
 })
@@ -34,6 +36,21 @@ describe('checkRange', () => {
     expect(checkRange('2026-10-07 14:00..2026-10-07 15:00')).toMatchObject({ ok: false })
     expect(checkRange('13:00~')).toMatchObject({ ok: false })
     expect(checkRange('2026-10-07 15:00~2026-10-07 14:00')).toMatchObject({ ok: false, error: '起点晚于终点' })
+    expect(checkRange('14:00~13:00')).toMatchObject({ ok: false, error: '起点晚于终点' })
+    expect(checkRange('2026-10-08 15:00+08:00~2026-10-08 14:00+08:00')).toMatchObject({ ok: false, error: '起点晚于终点' })
+    expect(checkRange('2026-10-08 14:00+08:00~2026-10-08 07:00+00:00')).toMatchObject({ ok: true })
+  })
+})
+
+describe('checkTimeWindow', () => {
+  it('checks order across separate since/until inputs', () => {
+    expect(checkTimeWindow('14:00', '13:00').untilCheck).toMatchObject({ ok: false, error: '结束时间早于开始时间' })
+    expect(checkTimeWindow('13:00', '14:00').untilCheck).toMatchObject({ ok: true })
+    expect(checkTimeWindow('2026-10-08 15:00+08:00', '2026-10-08 14:00+08:00').untilCheck).toMatchObject({
+      ok: false,
+      error: '结束时间早于开始时间',
+    })
+    expect(checkTimeWindow('2026-10-08 14:00+08:00', '2026-10-08 07:00+00:00').untilCheck).toMatchObject({ ok: true })
   })
 })
 

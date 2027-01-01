@@ -64,23 +64,69 @@ export function scopeKey(scope: Scope): string[] {
   return scope.kind === 'owner' ? ['owner', scope.name] : ['share', scope.token]
 }
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
-    credentials: 'same-origin',
-    ...init,
-    headers: { Accept: 'application/json', ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers },
-  })
-  if (!response.ok) {
-    let message = `${response.status} ${response.statusText}`
-    try {
-      const body = await response.json()
-      if (typeof body?.detail === 'string') message = body.detail
-    } catch {
-      /* 非 JSON 错误页 */
-    }
-    throw new ApiError(response.status, message)
+type SignalSource = AbortSignal | { signal?: AbortSignal } | undefined
+
+function signalOf(source: SignalSource): AbortSignal | undefined {
+  if (!source) return undefined
+  return source instanceof AbortSignal ? source : source.signal
+}
+
+function parseErrorDetail(detail: unknown): string | null {
+  if (typeof detail === 'string' && detail.trim()) return detail
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) => {
+        if (typeof item === 'string') return item
+        if (item && typeof item === 'object' && 'msg' in item && typeof item.msg === 'string') return item.msg
+        return ''
+      })
+      .filter(Boolean)
+    if (parts.length) return parts.join('；')
   }
-  return response.json() as Promise<T>
+  return null
+}
+
+async function request<T>(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
+  const { timeoutMs, signal: externalSignal, ...rest } = init ?? {}
+  let controller: AbortController | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let onExternalAbort: (() => void) | undefined
+  let signal = externalSignal ?? undefined
+  if (timeoutMs && timeoutMs > 0) {
+    controller = new AbortController()
+    signal = controller.signal
+    if (externalSignal) {
+      if (externalSignal.aborted) controller.abort(externalSignal.reason)
+      else {
+        onExternalAbort = () => controller?.abort(externalSignal.reason)
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true })
+      }
+    }
+    timer = setTimeout(() => controller?.abort(new DOMException('请求超时', 'TimeoutError')), timeoutMs)
+  }
+  try {
+    const response = await fetch(url, {
+      credentials: 'same-origin',
+      ...rest,
+      signal,
+      headers: { Accept: 'application/json', ...(rest.body ? { 'Content-Type': 'application/json' } : {}), ...rest.headers },
+    })
+    if (!response.ok) {
+      let message = `${response.status} ${response.statusText}`.trim()
+      try {
+        const body = await response.json()
+        const detail = parseErrorDetail(body?.detail)
+        if (detail) message = detail
+      } catch {
+        /* 非 JSON 错误页 */
+      }
+      throw new ApiError(response.status, message)
+    }
+    return (await response.json()) as T
+  } finally {
+    if (timer) clearTimeout(timer)
+    if (externalSignal && onExternalAbort) externalSignal.removeEventListener('abort', onExternalAbort)
+  }
 }
 
 function query(params: Record<string, string | number | undefined>): string {
@@ -90,16 +136,17 @@ function query(params: Record<string, string | number | undefined>): string {
 }
 
 export const api = {
-  meta: () => request<Meta>('/api/meta'),
-  sessions: (q = '') => request<SessionSummary[]>(`/api/sessions?${query({ q })}`),
-  session: (scope: Scope) => request<SessionDetail>(scopeBase(scope)),
-  turn: (scope: Scope, turn: number) => request<TurnPayload>(`${scopeBase(scope)}/turns/${turn}`),
-  timeline: (scope: Scope, buckets: number) => request<Timeline>(`${scopeBase(scope)}/timeline?${query({ buckets })}`),
-  source: (scope: Scope, source: string, start: number, end: number, before: number, after: number, turn?: number) =>
-    request<SourceContext>(`${scopeBase(scope)}/source?${query({ source, start, end, before, after, turn })}`),
+  meta: (ctx?: SignalSource) => request<Meta>('/api/meta', { signal: signalOf(ctx), timeoutMs: 10_000 }),
+  sessions: (q = '', signal?: AbortSignal) => request<SessionSummary[]>(`/api/sessions?${query({ q })}`, { signal }),
+  session: (scope: Scope, signal?: AbortSignal) => request<SessionDetail>(scopeBase(scope), { signal }),
+  turn: (scope: Scope, turn: number, signal?: AbortSignal) => request<TurnPayload>(`${scopeBase(scope)}/turns/${turn}`, { signal }),
+  timeline: (scope: Scope, buckets: number, signal?: AbortSignal) =>
+    request<Timeline>(`${scopeBase(scope)}/timeline?${query({ buckets })}`, { signal }),
+  source: (scope: Scope, source: string, start: number, end: number, before: number, after: number, turn?: number, signal?: AbortSignal) =>
+    request<SourceContext>(`${scopeBase(scope)}/source?${query({ source, start, end, before, after, turn })}`, { signal }),
   exportUrl: (scope: Scope, turn: number, format: 'markdown' | 'json', view = 'detailed') =>
     `${scopeBase(scope)}/export?${query({ turn, format, view })}`,
-  shares: (name: string) => request<Share[]>(`/api/sessions/${encodeURIComponent(name)}/shares`),
+  shares: (name: string, signal?: AbortSignal) => request<Share[]>(`/api/sessions/${encodeURIComponent(name)}/shares`, { signal }),
   createShare: (name: string, ttlHours: number | null) =>
     request<Share>(`/api/sessions/${encodeURIComponent(name)}/shares`, {
       method: 'POST',
@@ -114,7 +161,7 @@ export const api = {
   updateSources: (name: string, body: SessionSourcesBody) =>
     request<SessionSummary>(`/api/sessions/${encodeURIComponent(name)}/sources`, {
       method: 'PUT',
-      headers: { ...CSRF_HEADERS, 'Content-Type': 'application/json' },
+      headers: CSRF_HEADERS,
       body: JSON.stringify(body),
     }),
   setFeedback: (name: string, turn: number, rating: FeedbackRating, comment = '') =>
@@ -131,14 +178,14 @@ export const api = {
   evalCaseUrl: (name: string, turn: number) => `/api/sessions/${encodeURIComponent(name)}/turns/${turn}/eval-case`,
   chatUrl: (name: string) => `/api/sessions/${encodeURIComponent(name)}/chat`,
   chatStreamUrl: (name: string) => `/api/sessions/${encodeURIComponent(name)}/chat/stream`,
-  liveRun: (name: string) => request<LiveRun>(`/api/sessions/${encodeURIComponent(name)}/chat/live`),
+  liveRun: (name: string, signal?: AbortSignal) => request<LiveRun>(`/api/sessions/${encodeURIComponent(name)}/chat/live`, { signal }),
   stopChat: (name: string, runId: string | undefined) =>
     request<{ stopped: boolean; pending?: boolean; finished?: boolean }>(`/api/sessions/${encodeURIComponent(name)}/chat/stop`, {
       method: 'POST',
-      headers: { ...CSRF_HEADERS, 'Content-Type': 'application/json' },
+      headers: CSRF_HEADERS,
       body: JSON.stringify({ run_id: runId ?? null }),
     }),
-  fsList: (path: string, opts: { hidden?: boolean; q?: string; dirs?: boolean; sort?: 'name' | 'mtime' } = {}) =>
+  fsList: (path: string, opts: { hidden?: boolean; q?: string; dirs?: boolean; sort?: 'name' | 'mtime'; signal?: AbortSignal } = {}) =>
     request<FsListing>(
       `/api/fs/list?${query({
         path,
@@ -147,9 +194,11 @@ export const api = {
         dirs: opts.dirs ? 'true' : undefined,
         sort: opts.sort === 'mtime' ? 'mtime' : undefined,
       })}`,
+      { signal: opts.signal },
     ),
-  fsGlob: (pattern: string) => request<FsGlob>(`/api/fs/glob?${query({ pattern })}`),
-  repositories: () => request<{ items: RepositorySnapshot[]; read_only: boolean }>('/api/repositories'),
+  fsGlob: (pattern: string, signal?: AbortSignal) => request<FsGlob>(`/api/fs/glob?${query({ pattern })}`, { signal }),
+  repositories: (ctx?: SignalSource) =>
+    request<{ items: RepositorySnapshot[]; read_only: boolean }>('/api/repositories', { signal: signalOf(ctx) }),
   importRepository: (url: string) =>
     request<RepositoryImport>('/api/repositories', {
       method: 'POST',
@@ -170,7 +219,7 @@ export const api = {
       headers: CSRF_HEADERS,
       body: JSON.stringify({ ids, old_only: oldOnly }),
     }),
-  places: () => request<Place[]>('/api/fs/places'),
+  places: (ctx?: SignalSource) => request<Place[]>('/api/fs/places', { signal: signalOf(ctx) }),
   uploadLog: (file: File) =>
     request<UploadResult>(`/api/uploads?${query({ filename: file.name || 'upload.log' })}`, {
       method: 'POST',
@@ -183,8 +232,9 @@ export const api = {
       headers: { ...CSRF_HEADERS, 'Content-Type': 'application/octet-stream' },
       body: file,
     }),
-  models: () => request<ModelList>('/api/models'),
-  trace: (session?: string, limit = 300) => request<TraceItem[]>(`/api/trace?${query({ session, limit })}`),
+  models: (ctx?: SignalSource) => request<ModelList>('/api/models', { signal: signalOf(ctx) }),
+  trace: (session?: string, limit = 300, signal?: AbortSignal) =>
+    request<TraceItem[]>(`/api/trace?${query({ session, limit })}`, { signal }),
   createSession: (body: CreateSessionBody) =>
     request<SessionSummary>('/api/sessions', { method: 'POST', headers: CSRF_HEADERS, body: JSON.stringify(body) }),
   patchSession: (name: string, body: { title?: string; pinned?: boolean }) =>
@@ -201,9 +251,9 @@ export const api = {
       keepalive: true,
     }),
 
-  skills: () => request<{ sources: SkillSource[] }>('/api/skills'),
-  logSkills: () => request<{ skills: LogSkill[] }>('/api/log-skills'),
-  skill: (source: string, name: string) => request<SkillDetail>(skillUrl(source, name)),
+  skills: (ctx?: SignalSource) => request<{ sources: SkillSource[] }>('/api/skills', { signal: signalOf(ctx) }),
+  logSkills: (ctx?: SignalSource) => request<{ skills: LogSkill[] }>('/api/log-skills', { signal: signalOf(ctx) }),
+  skill: (source: string, name: string, signal?: AbortSignal) => request<SkillDetail>(skillUrl(source, name), { signal }),
   createSkill: (source: string, name: string, content: string) =>
     request<SkillDetail>('/api/skills', { method: 'POST', headers: CSRF_HEADERS, body: JSON.stringify({ source, name, content }) }),
   importSkill: (source: string, archive: File, overwrite = false) =>
@@ -211,7 +261,8 @@ export const api = {
       `/api/skills/import?${query({ source, filename: archive.name, overwrite: overwrite ? 'true' : undefined })}`,
       { method: 'POST', headers: { ...CSRF_HEADERS, 'Content-Type': 'application/octet-stream' }, body: archive },
     ),
-  skillSetup: (source: string, name: string) => request<SkillSetupStatus>(`${skillUrl(source, name)}/setup`),
+  skillSetup: (source: string, name: string, signal?: AbortSignal) =>
+    request<SkillSetupStatus>(`${skillUrl(source, name)}/setup`, { signal }),
   installSkill: (source: string, name: string) =>
     request<SkillSetupStatus>(`${skillUrl(source, name)}/install`, { method: 'POST', headers: CSRF_HEADERS }),
   saveSkill: (source: string, name: string, content: string) =>
@@ -219,13 +270,13 @@ export const api = {
   deleteSkill: (source: string, name: string) =>
     request<{ deleted: string }>(skillUrl(source, name), { method: 'DELETE', headers: CSRF_HEADERS }),
 
-  settings: () => request<Settings>('/api/settings'),
+  settings: (ctx?: SignalSource) => request<Settings>('/api/settings', { signal: signalOf(ctx) }),
   saveSettings: (body: SettingsUpdate) =>
     request<Settings>('/api/settings', { method: 'PUT', headers: CSRF_HEADERS, body: JSON.stringify(body) }),
   testConnection: (body: { model?: string; base_url?: string; api_key?: string }) =>
     request<ConnectionTestResult>('/api/settings/test', { method: 'POST', headers: CSRF_HEADERS, body: JSON.stringify(body) }),
 
-  mcp: () => request<McpConfigResponse>('/api/mcp'),
+  mcp: (ctx?: SignalSource) => request<McpConfigResponse>('/api/mcp', { signal: signalOf(ctx) }),
   saveMcpDefaults: (body: { default_timeout: number | null; connect_timeout: number | null; max_output_chars: number | null }) =>
     request<McpConfigResponse>('/api/mcp/defaults', { method: 'PUT', headers: CSRF_HEADERS, body: JSON.stringify(body) }),
   saveMcpServer: (name: string, body: McpServerPayload) =>
@@ -253,8 +304,9 @@ export const api = {
       headers: CSRF_HEADERS,
     }),
 
-  memory: () => request<MemoryIndex>('/api/memory'),
-  sessionMemory: (name: string) => request<SessionMemory>(`/api/sessions/${encodeURIComponent(name)}/memory`),
+  memory: (ctx?: SignalSource) => request<MemoryIndex>('/api/memory', { signal: signalOf(ctx) }),
+  sessionMemory: (name: string, signal?: AbortSignal) =>
+    request<SessionMemory>(`/api/sessions/${encodeURIComponent(name)}/memory`, { signal }),
   addMemory: (body: { text: string; kind: MemoryKind; project: string | null; replace_id?: number; force?: boolean }) =>
     request<MemorySaveResult>('/api/memory', { method: 'POST', headers: CSRF_HEADERS, body: JSON.stringify(body) }),
   updateMemory: (id: number, text: string) =>
@@ -272,8 +324,8 @@ export const api = {
       headers: CSRF_HEADERS,
       body: JSON.stringify({ permanent }),
     }),
-  experience: () => request<ExperienceIndex>('/api/experience'),
-  experienceHistory: (id: number) => request<ExperienceHistory>(`/api/experience/${id}/history`),
+  experience: (ctx?: SignalSource) => request<ExperienceIndex>('/api/experience', { signal: signalOf(ctx) }),
+  experienceHistory: (id: number, signal?: AbortSignal) => request<ExperienceHistory>(`/api/experience/${id}/history`, { signal }),
   addExperience: (body: { title: string; trigger: string; strategy: string; project: string | null }) =>
     request<{ created: boolean; entry: ExperienceItem }>('/api/experience', {
       method: 'POST',
