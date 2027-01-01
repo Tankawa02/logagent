@@ -201,6 +201,16 @@ export function TraceTree({
     }
   }, [groups])
 
+  // 预建搜索索引，避免每次敲字对所有 span 重复 JSON.stringify
+  const searchIndex = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const g of groups) {
+      map.set(g.span.key, searchText(g.span))
+      for (const child of g.children) map.set(child.key, searchText(child))
+    }
+    return map
+  }, [groups])
+
   const needle = query.trim().toLowerCase()
   const flat = filter !== 'all' || needle !== ''
 
@@ -210,32 +220,48 @@ export function TraceTree({
       const match = (s: Span) =>
         (filter === 'all' ||
           (filter === 'llm' ? s.kind === 'llm' : filter === 'tool' ? s.kind === 'tool' : s.kind === 'tool' && s.call.failed)) &&
-        (!needle || searchText(s).includes(needle))
+        (!needle || (searchIndex.get(s.key) ?? '').includes(needle))
       return groups
         .flatMap((g) => [g.span, ...g.children])
         .filter(match)
-        .map((span) => ({ span, depth: 0, group: null as SpanGroup | null }))
+        .map((span) => ({ span, depth: 0, group: null as SpanGroup | null, parent: null as Span | null }))
     }
     return groups.flatMap((g) => [
-      { span: g.span, depth: 0, group: g.children.length ? g : null },
-      ...(collapsed.has(g.span.key) ? [] : g.children.map((span) => ({ span, depth: 1, group: null }))),
+      { span: g.span, depth: 0, group: g.children.length ? g : null, parent: null as Span | null },
+      ...(collapsed.has(g.span.key) ? [] : g.children.map((span) => ({ span, depth: 1, group: null, parent: g.span }))),
     ])
-  }, [groups, collapsed, filter, needle, flat])
+  }, [groups, collapsed, filter, needle, flat, searchIndex])
 
-  // 选中项可能来自详情面板里的跳转：被收起时先展开父节点，再滚到可见处
+  // 选中项变化时（如从详情跳转或点击失败链接）：若被收起或被筛选隐藏，自动展开/重置筛选再滚入视野；
+  // 展开/收起其他无关节点时不强行拉回滚动位置。
   const parentKey = useMemo(() => groups.find((g) => g.children.some((c) => c.key === selectedKey))?.span.key, [groups, selectedKey])
-  const [revealed, setRevealed] = useState<string | null>(null)
-  if (parentKey && selectedKey !== revealed && collapsed.has(parentKey)) {
-    setRevealed(selectedKey)
-    setCollapsed((prev) => {
-      const next = new Set(prev)
-      next.delete(parentKey)
-      return next
-    })
-  }
+  const lastSelectedRef = useRef<string | null>(null)
+  const pendingScrollRef = useRef<string | null>(null)
   useEffect(() => {
-    if (!selectedKey) return
-    listRef.current?.querySelector<HTMLElement>(`[data-span-key="${selectedKey}"]`)?.scrollIntoView({ block: 'nearest' })
+    if (!selectedKey || selectedKey === lastSelectedRef.current) return
+    lastSelectedRef.current = selectedKey
+    pendingScrollRef.current = selectedKey
+    if (parentKey && collapsed.has(parentKey)) {
+      setCollapsed((prev) => {
+        if (!prev.has(parentKey)) return prev
+        const next = new Set(prev)
+        next.delete(parentKey)
+        return next
+      })
+    }
+    if (!rows.some((r) => r.span.key === selectedKey)) {
+      if (filter !== 'all') setFilter('all')
+      if (query !== '') setQuery('')
+    }
+  }, [selectedKey, parentKey, collapsed, rows, filter, query])
+
+  useEffect(() => {
+    const target = pendingScrollRef.current
+    if (!target) return
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-span-key="${target}"]`)
+    if (!el) return
+    pendingScrollRef.current = null
+    el.scrollIntoView({ block: 'nearest' })
   }, [selectedKey, rows])
 
   const toggle = (key: string) =>
@@ -263,13 +289,23 @@ export function TraceTree({
     else if (e.key === 'ArrowUp') move(index - 1)
     else if (e.key === 'Home') move(0)
     else if (e.key === 'End') move(rows.length - 1)
-    else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && index >= 0) {
+    else if (e.key === 'ArrowLeft' && index >= 0) {
       const row = rows[index]
-      if (!row.group) return
-      const isCollapsed = collapsed.has(row.span.key)
-      if ((e.key === 'ArrowLeft') !== isCollapsed) {
+      if (row.group && !collapsed.has(row.span.key)) {
         e.preventDefault()
         toggle(row.span.key)
+      } else if (row.parent) {
+        const parentIndex = rows.findIndex((r) => r.span.key === row.parent?.key)
+        if (parentIndex >= 0) move(parentIndex)
+      }
+    } else if (e.key === 'ArrowRight' && index >= 0) {
+      const row = rows[index]
+      if (!row.group) return
+      if (collapsed.has(row.span.key)) {
+        e.preventDefault()
+        toggle(row.span.key)
+      } else if (index + 1 < rows.length && rows[index + 1].parent?.key === row.span.key) {
+        move(index + 1)
       }
     }
   }
@@ -297,27 +333,41 @@ export function TraceTree({
         <div className="flex flex-wrap items-center gap-2">
           <div role="radiogroup" aria-label="筛选调用" className="relative inline-flex items-center rounded-lg bg-muted p-0.5">
             <SegmentThumb active={filter} />
-            {filters.map((f) => (
-              <button
-                key={f.key}
-                type="button"
-                data-segment={f.key}
-                role="radio"
-                aria-checked={filter === f.key}
-                disabled={f.key !== 'all' && f.count === 0}
-                onClick={() => setFilter(f.key)}
-                className={`relative inline-flex h-7 items-center gap-1 rounded-md px-2 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40 ${
-                  filter === f.key
-                    ? 'font-medium text-foreground'
-                    : f.key === 'failed' && f.count
-                      ? 'text-red-600 dark:text-red-400'
-                      : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {f.label}
-                <span className="num text-xs opacity-80">{f.count}</span>
-              </button>
-            ))}
+            {filters.map((f) => {
+              const enabledFilters = filters.filter((item) => item.key === 'all' || item.count > 0)
+              return (
+                <button
+                  key={f.key}
+                  type="button"
+                  data-segment={f.key}
+                  role="radio"
+                  tabIndex={filter === f.key ? 0 : -1}
+                  aria-checked={filter === f.key}
+                  disabled={f.key !== 'all' && f.count === 0}
+                  onClick={() => setFilter(f.key)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+                    e.preventDefault()
+                    const idx = enabledFilters.findIndex((item) => item.key === f.key)
+                    if (idx < 0) return
+                    const next = enabledFilters[(idx + (e.key === 'ArrowRight' ? 1 : -1) + enabledFilters.length) % enabledFilters.length]
+                    setFilter(next.key)
+                    const btn = e.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-segment="${next.key}"]`)
+                    btn?.focus()
+                  }}
+                  className={`relative inline-flex h-7 items-center gap-1 rounded-md px-2 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40 ${
+                    filter === f.key
+                      ? 'font-medium text-foreground'
+                      : f.key === 'failed' && f.count
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {f.label}
+                  <span className="num text-xs opacity-80">{f.count}</span>
+                </button>
+              )
+            })}
           </div>
           <label className="relative min-w-36 flex-1">
             <span className="sr-only">搜索调用</span>

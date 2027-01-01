@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ArrowDownUp, Check, ChevronDown, Clock, Coins, Hash, MessagesSquare, Plus, Search, Wrench, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../components/Menu'
 import { CountUp } from '../components/CountUp'
 import { LatencyStrip } from '../components/LatencyStrip'
@@ -17,6 +17,7 @@ import {
   formatUsd,
   isToday,
   parseMcpToolName,
+  parseTimestamp,
   shortModel,
   TURN_STATUS,
 } from '../lib/format'
@@ -25,6 +26,7 @@ import { SegmentThumb } from '../components/SegmentThumb'
 
 const PAGE = 300
 const LIMIT_MAX = 2000
+const VISIBLE_STEP = 100
 
 type Sort = 'newest' | 'oldest' | 'slowest' | 'tokens' | 'tools'
 
@@ -36,12 +38,26 @@ const SORT_LABELS: Record<Sort, string> = {
   tools: '工具最多',
 }
 
-const SORTERS: Record<Sort, (a: TraceItem, b: TraceItem) => number> = {
-  newest: (a, b) => (b.generated_at ?? '').localeCompare(a.generated_at ?? ''),
-  oldest: (a, b) => (a.generated_at ?? '').localeCompare(b.generated_at ?? ''),
-  slowest: (a, b) => (b.elapsed_seconds ?? -1) - (a.elapsed_seconds ?? -1),
-  tokens: (a, b) => (b.usage?.total ?? -1) - (a.usage?.total ?? -1),
-  tools: (a, b) => b.tool_count - a.tool_count,
+interface IndexedTrace {
+  item: TraceItem
+  model: string
+  search: string
+  epoch: number | null
+}
+
+function compareTime(a: number | null, b: number | null, asc: boolean): number {
+  if (a === null && b === null) return 0
+  if (a === null) return 1
+  if (b === null) return -1
+  return asc ? a - b : b - a
+}
+
+const SORTERS: Record<Sort, (a: IndexedTrace, b: IndexedTrace) => number> = {
+  newest: (a, b) => compareTime(a.epoch, b.epoch, false),
+  oldest: (a, b) => compareTime(a.epoch, b.epoch, true),
+  slowest: (a, b) => (b.item.elapsed_seconds ?? -1) - (a.item.elapsed_seconds ?? -1),
+  tokens: (a, b) => (b.item.usage?.total ?? -1) - (a.item.usage?.total ?? -1),
+  tools: (a, b) => b.item.tool_count - a.item.tool_count,
 }
 
 const TRIGGER =
@@ -320,7 +336,9 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
                 <tr
                   key={`${item.session}-${item.turn}`}
                   onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
                     if ((e.target as HTMLElement).closest('a')) return
+                    if (window.getSelection()?.toString()) return
                     void navigate(to)
                   }}
                   // 只有首屏看得到的几行依次淡入，长列表不排队
@@ -353,7 +371,7 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
                       <span className="h-1.5 w-12 shrink-0 rounded-full bg-muted" aria-hidden>
                         {item.elapsed_seconds != null && (
                           <span
-                            className={`soft-x block h-full origin-left animate-grow-x rounded-full ${bar}`}
+                            className={`soft-x block h-full origin-left rounded-full ${i < 12 ? 'animate-grow-x' : ''} ${bar}`}
                             style={{ width: `${Math.max(4, (item.elapsed_seconds / maxSeconds) * 100)}%` }}
                           />
                         )}
@@ -416,36 +434,46 @@ function TraceTable({ items, maxSeconds }: { items: TraceItem[]; maxSeconds: num
 
 export function TraceList({ session }: { session?: string }) {
   const [text, setText] = useState('')
+  const deferredText = useDeferredValue(text)
   const [model, setModel] = useState('')
   const [status, setStatus] = useState('')
   const [sort, setSort] = useState<Sort>('newest')
   const [limit, setLimit] = useState(PAGE)
+  const [visibleCount, setVisibleCount] = useState(VISIBLE_STEP)
   const trace = useQuery({
     queryKey: ['trace', session ?? '', limit],
-    queryFn: () => api.trace(session, limit),
+    queryFn: ({ signal }) => api.trace(session, limit, signal),
     placeholderData: (previous) => previous,
   })
 
   const all = useMemo(() => trace.data ?? [], [trace.data])
+  const indexed = useMemo<IndexedTrace[]>(
+    () =>
+      all.map((item) => ({
+        item,
+        model: shortModel(item.model),
+        search: `${item.question} ${item.title} ${item.session}`.toLowerCase(),
+        epoch: parseTimestamp(item.generated_at)?.getTime() ?? null,
+      })),
+    [all],
+  )
   // 返回条数顶到上限，说明更早的轮次没取回来：统计只覆盖最近这些
   const capped = all.length >= limit
-  // 同一个模型可能带不同的 provider 前缀（openai:kimi-k3 / kimi-k3），按去掉前缀后的名字归为一类
-  const models = useMemo(() => [...new Set(all.map((t) => shortModel(t.model)))].sort(), [all])
+  // 同一个模型可能带不同的 provider 前缀（openai:kimi-k3 / kimi-k3），按去掉前缀后的名字归为一类；忽略空模型名
+  const models = useMemo(() => [...new Set(indexed.map((t) => t.model).filter(Boolean))].sort(), [indexed])
   // 状态标签上的数字按除状态以外的筛选条件计算，切换状态时数字不跟着变
   const filtered = useMemo(() => {
-    const needle = text.trim().toLowerCase()
-    return all.filter(
-      (t) =>
-        (!model || shortModel(t.model) === model) && (!needle || `${t.question} ${t.title} ${t.session}`.toLowerCase().includes(needle)),
-    )
-  }, [all, text, model])
+    const needle = deferredText.trim().toLowerCase()
+    return indexed.filter((t) => (!model || t.model === model) && (!needle || t.search.includes(needle)))
+  }, [indexed, deferredText, model])
   const items = useMemo(
-    () => (status ? filtered.filter((t) => t.status === status) : [...filtered]).sort(SORTERS[sort]),
+    () => (status ? filtered.filter((t) => t.item.status === status) : [...filtered]).sort(SORTERS[sort]).map((t) => t.item),
     [filtered, status, sort],
   )
+  const visibleItems = useMemo(() => items.slice(0, visibleCount), [items, visibleCount])
   const counts = useMemo(() => {
     const map: Record<string, number> = {}
-    for (const t of filtered) map[t.status] = (map[t.status] ?? 0) + 1
+    for (const t of filtered) map[t.item.status] = (map[t.item.status] ?? 0) + 1
     return map
   }, [filtered])
 
@@ -475,7 +503,7 @@ export function TraceList({ session }: { session?: string }) {
       errors,
     }
   }, [items])
-  const maxSeconds = Math.max(1, ...items.map((t) => t.elapsed_seconds ?? 0))
+  const maxSeconds = useMemo(() => Math.max(1, ...items.map((t) => t.elapsed_seconds ?? 0)), [items])
   const unmeasuredHint = totals.unmeasured ? ` · ${totals.unmeasured} 轮旧记录未计入` : ''
   const tabs = [
     { value: '', label: '全部', count: filtered.length },
@@ -573,7 +601,7 @@ export function TraceList({ session }: { session?: string }) {
                 <div className="min-w-0 space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <div
-                      role="tablist"
+                      role="group"
                       aria-label="按状态筛选"
                       className="relative inline-flex max-w-full items-center overflow-x-auto rounded-lg bg-muted p-0.5"
                     >
@@ -585,9 +613,11 @@ export function TraceList({ session }: { session?: string }) {
                             key={tab.value || 'all'}
                             data-segment={tab.value || 'all'}
                             type="button"
-                            role="tab"
-                            aria-selected={active}
-                            onClick={() => setStatus(tab.value)}
+                            aria-pressed={active}
+                            onClick={() => {
+                              setStatus(tab.value)
+                              setVisibleCount(VISIBLE_STEP)
+                            }}
                             className={`relative inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                               active ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'
                             }`}
@@ -665,12 +695,23 @@ export function TraceList({ session }: { session?: string }) {
                       <Empty>{all.length ? '没有符合筛选条件的对话' : '还没有对话记录，先去新建一次分析吧'}</Empty>
                     </Card>
                   ) : (
-                    <TraceTable items={items} maxSeconds={maxSeconds} />
-                  )}
-                  {items.length > 0 && (
-                    <p className="text-xs text-muted-foreground">
-                      显示 {items.length} 条，共 {all.length} 条
-                    </p>
+                    <>
+                      <TraceTable items={visibleItems} maxSeconds={maxSeconds} />
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                        <span>
+                          显示 {visibleItems.length} / {items.length} 条（共加载 {all.length} 条）
+                        </span>
+                        {visibleItems.length < items.length && (
+                          <button
+                            type="button"
+                            onClick={() => setVisibleCount((n) => n + VISIBLE_STEP)}
+                            className={buttonClass('secondary', 'xs')}
+                          >
+                            再显示 {Math.min(VISIBLE_STEP, items.length - visibleItems.length)} 条
+                          </button>
+                        )}
+                      </div>
+                    </>
                   )}
                 </div>
                 <aside className="grid content-start gap-4 sm:grid-cols-2 2xl:grid-cols-1">

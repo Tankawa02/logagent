@@ -26,7 +26,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { dismissDeleteError, scheduleDelete, useDeferredDelete } from '../lib/deferred-delete'
 import { ASSESSMENT, parseTimestamp, relativeTime, sessionLogSkills, sessionMcpServers } from '../lib/format'
-import { MOD } from '../lib/shortcuts'
+import { isComposingEvent, MOD } from '../lib/shortcuts'
 import type { SessionSummary } from '../lib/types'
 import { openCommandPalette } from './CommandPalette'
 import { useToast } from './Feedback'
@@ -44,20 +44,28 @@ function errorText(error: unknown): string {
 
 const GROUP_ORDER = ['置顶', '今天', '昨天', '最近 7 天', '更早'] as const
 
-function groupLabel(stamp: string): string {
-  const parsed = parseTimestamp(stamp)
+function formatLocalDay(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0')
-  const fmt = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-  const day = parsed ? fmt(parsed) : stamp.slice(0, 10)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+function makeGroupClassifier() {
   const now = new Date()
-  if (day >= fmt(now)) return '今天'
-  const yesterday = new Date(now)
-  yesterday.setDate(now.getDate() - 1)
-  if (day === fmt(yesterday)) return '昨天'
-  const week = new Date(now)
-  week.setDate(now.getDate() - 7)
-  if (day >= fmt(week)) return '最近 7 天'
-  return '更早'
+  const today = formatLocalDay(now)
+  const yesterdayDate = new Date(now)
+  yesterdayDate.setDate(now.getDate() - 1)
+  const yesterday = formatLocalDay(yesterdayDate)
+  const weekDate = new Date(now)
+  weekDate.setDate(now.getDate() - 7)
+  const week = formatLocalDay(weekDate)
+  return (stamp: string): string => {
+    const parsed = parseTimestamp(stamp)
+    const day = parsed ? formatLocalDay(parsed) : stamp.slice(0, 10)
+    if (day >= today) return '今天'
+    if (day === yesterday) return '昨天'
+    if (day >= week) return '最近 7 天'
+    return '更早'
+  }
 }
 
 const NAV: { to: '/trace' | '/repositories' | '/skills' | '/memory' | '/experience'; icon: LucideIcon; label: string; hint: string }[] = [
@@ -122,6 +130,7 @@ export function SidebarRail({ onExpand }: { onExpand: () => void }) {
                 to={to}
                 title={label}
                 aria-label={label}
+                aria-current={active ? 'page' : undefined}
                 className={`${NAV_ITEM} size-9 justify-center px-0 ${active ? NAV_ACTIVE : ''}`}
               >
                 <Icon className={`size-4 ${active ? 'text-brand-strong' : 'text-muted-foreground'}`} aria-hidden />
@@ -158,6 +167,7 @@ export function SidebarRail({ onExpand }: { onExpand: () => void }) {
           to="/settings"
           title="设置"
           aria-label="设置"
+          aria-current={pathname.startsWith('/settings') ? 'page' : undefined}
           className={`${NAV_ITEM} size-9 justify-center px-0 ${pathname.startsWith('/settings') ? NAV_ACTIVE : ''}`}
         >
           <Settings className={`size-4 ${pathname.startsWith('/settings') ? 'text-brand-strong' : 'text-muted-foreground'}`} aria-hidden />
@@ -191,7 +201,7 @@ export function Sidebar({
   const meta = useQuery({ queryKey: ['meta'], queryFn: api.meta })
   const sessions = useQuery({
     queryKey: ['sessions', ''],
-    queryFn: () => api.sessions(''),
+    queryFn: ({ signal }) => api.sessions('', signal),
     enabled: !!meta.data?.authenticated,
   })
 
@@ -211,13 +221,15 @@ export function Sidebar({
     if (pathname === `/sessions/${encodeURIComponent(s.name)}` || pathname === `/sessions/${s.name}`) void navigate({ to: '/' })
   }
 
-  async function patch(s: SessionSummary, body: { title?: string; pinned?: boolean }) {
+  async function patch(s: SessionSummary, body: { title?: string; pinned?: boolean }): Promise<boolean> {
     try {
       await api.patchSession(s.name, body)
       void client.invalidateQueries({ queryKey: ['sessions'] })
       if (body.title !== undefined) void client.invalidateQueries({ queryKey: ['owner', s.name, 'session'] })
+      return true
     } catch (error) {
       toast(`${body.title !== undefined ? '重命名' : body.pinned ? '置顶' : '取消置顶'}失败：${errorText(error)}`, 'error')
+      return false
     }
   }
 
@@ -225,18 +237,26 @@ export function Sidebar({
     setEditing(null)
     const next = title.trim()
     if (!next || next === s.title) return
+    const previous = client.getQueriesData<SessionSummary[]>({ queryKey: ['sessions'] })
     client.setQueriesData<SessionSummary[]>({ queryKey: ['sessions'] }, (old) =>
       old?.map((x) => (x.name === s.name ? { ...x, title: next } : x)),
     )
-    await patch(s, { title: next })
+    const ok = await patch(s, { title: next })
+    if (!ok) {
+      for (const [key, data] of previous) client.setQueryData(key, data)
+      void client.invalidateQueries({ queryKey: ['sessions'] })
+    }
   }
 
   const groups = useMemo(() => {
+    const classify = makeGroupClassifier()
     const map = new Map<string, SessionSummary[]>()
     for (const s of sessions.data ?? []) {
       if (s.name === deletion.pending?.name) continue
-      const label = s.pinned ? '置顶' : groupLabel(s.updated_at)
-      map.set(label, [...(map.get(label) ?? []), s])
+      const label = s.pinned ? '置顶' : classify(s.updated_at)
+      const list = map.get(label)
+      if (list) list.push(s)
+      else map.set(label, [s])
     }
     // 固定按「置顶 → 今天 → 昨天 → 最近 7 天 → 更早」排序，避免跨时区时分组倒挂
     const rank = (label: string) => {
@@ -287,23 +307,32 @@ export function Sidebar({
         </Link>
       </div>
 
-      <ul className="relative mx-3 mt-3 space-y-0.5">
+      <div className="relative mx-3 mt-3">
         <SegmentThumb active={NAV.find((n) => pathname.startsWith(n.to))?.to} className="rounded-lg bg-card ring-1 ring-border" />
-        {NAV.map(({ to, icon: Icon, label, hint }) => {
-          const active = pathname.startsWith(to)
-          return (
-            <li key={to}>
-              <Link to={to} onClick={onNavigate} title={hint} data-segment={to} className={`${NAV_ITEM} ${active ? NAV_CURRENT : ''}`}>
-                <Icon
-                  className={`size-4 shrink-0 transition-[color,transform] duration-200 group-hover/nav:scale-110 ${active ? 'text-brand-strong' : 'text-muted-foreground'}`}
-                  aria-hidden
-                />
-                {label}
-              </Link>
-            </li>
-          )
-        })}
-      </ul>
+        <ul className="space-y-0.5">
+          {NAV.map(({ to, icon: Icon, label, hint }) => {
+            const active = pathname.startsWith(to)
+            return (
+              <li key={to}>
+                <Link
+                  to={to}
+                  onClick={onNavigate}
+                  title={hint}
+                  aria-current={active ? 'page' : undefined}
+                  data-segment={to}
+                  className={`${NAV_ITEM} ${active ? NAV_CURRENT : ''}`}
+                >
+                  <Icon
+                    className={`size-4 shrink-0 transition-[color,transform] duration-200 group-hover/nav:scale-110 ${active ? 'text-brand-strong' : 'text-muted-foreground'}`}
+                    aria-hidden
+                  />
+                  {label}
+                </Link>
+              </li>
+            )
+          })}
+        </ul>
+      </div>
 
       <div className="mt-4 px-3">
         <button
@@ -395,6 +424,7 @@ export function Sidebar({
           to="/settings"
           onClick={onNavigate}
           title="模型连接、API Key 与默认值"
+          aria-current={pathname.startsWith('/settings') ? 'page' : undefined}
           className={`${NAV_ITEM} w-auto flex-1 ${pathname.startsWith('/settings') ? NAV_ACTIVE : ''}`}
         >
           <Settings className="size-4 text-muted-foreground" aria-hidden />
@@ -555,7 +585,7 @@ function RenameInput({ initial, onSave, onCancel }: { initial: string; onSave: (
       onChange={(e) => setValue(e.target.value)}
       onBlur={() => finish(true)}
       onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing || e.keyCode === 229) return
+        if (isComposingEvent(e)) return
         if (e.key === 'Enter') {
           e.preventDefault()
           finish(true)

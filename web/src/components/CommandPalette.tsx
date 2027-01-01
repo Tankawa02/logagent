@@ -21,7 +21,7 @@ import { useDeferredDelete } from '../lib/deferred-delete'
 import { ASSESSMENT, relativeTime } from '../lib/format'
 import { useModal } from '../lib/hooks'
 import { matchesQuery } from '../lib/match'
-import { MOD } from '../lib/shortcuts'
+import { isComposingEvent, MOD } from '../lib/shortcuts'
 import { toggleResolvedTheme, useResolvedDark } from '../lib/theme'
 import type { SessionSummary } from '../lib/types'
 import { openShortcuts } from './ShortcutsDialog'
@@ -82,6 +82,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState('')
   const [q, setQ] = useState('')
   const [cursor, setCursor] = useState(0)
+  const lastPointer = useRef<{ x: number; y: number } | null>(null)
   const deleting = useDeferredDelete().pending?.name
 
   useEffect(() => {
@@ -90,7 +91,11 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   }, [text])
 
   // 和侧边栏同一组查询键，空搜索直接命中缓存
-  const sessions = useQuery({ queryKey: ['sessions', q], queryFn: () => api.sessions(q), placeholderData: (previous) => previous })
+  const sessions = useQuery({
+    queryKey: ['sessions', q],
+    queryFn: ({ signal }) => api.sessions(q, signal),
+    placeholderData: (previous) => previous,
+  })
   const typing = text.trim() !== q || sessions.isPlaceholderData
 
   const commands = useMemo<Command[]>(() => {
@@ -150,8 +155,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     return query ? [...fixed, ...sessionItems] : [...sessionItems, ...fixed]
   }, [sessions.data, deleting, q, text, dark, navigate, onClose])
 
-  useEffect(() => setCursor(0), [text, q])
-  const active = Math.min(cursor, commands.length - 1)
+  const active = Math.max(0, Math.min(cursor, commands.length - 1))
 
   function move(next: number) {
     if (!commands.length) return
@@ -161,7 +165,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   }
 
   function onKey(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (isComposingEvent(event)) return
     if (event.key === 'ArrowDown') move(active + 1)
     else if (event.key === 'ArrowUp') move(active - 1)
     else if (event.key === 'Enter') {
@@ -175,7 +179,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   return (
     <div
       className="fixed inset-0 z-50 flex animate-backdrop-in items-start justify-center bg-black/40 p-3 pt-[12vh] backdrop-blur-[3px] motion-reduce:animate-none"
-      onClick={onClose}
+      onMouseDown={onClose}
     >
       <div
         ref={dialog}
@@ -184,7 +188,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         aria-label="搜索与跳转"
         tabIndex={-1}
         onKeyDown={onDialogKey}
-        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
         className="flex max-h-[min(70dvh,34rem)] w-full max-w-xl animate-dialog-in flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-composer outline-none motion-reduce:animate-none"
       >
         <div className="flex h-13 shrink-0 items-center gap-3 border-b border-border px-4">
@@ -192,7 +196,10 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           <input
             data-autofocus
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value)
+              setCursor(0)
+            }}
             onKeyDown={onKey}
             role="combobox"
             aria-expanded
@@ -215,38 +222,49 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           {commands.length === 0 && !typing && (
             <p className="px-3 py-10 text-center text-sm text-muted-foreground">没有找到「{text.trim()}」，换个关键词试试</p>
           )}
-          {commands.map((command, i) => (
-            <div key={command.id} role="none">
-              {command.group !== commands[i - 1]?.group && (
-                <p className="micro-label px-2.5 pb-1 pt-2.5 first:pt-1" aria-hidden>
-                  {command.group}
-                </p>
-              )}
-              <div
-                id={`palette-${i}`}
-                data-index={i}
-                role="option"
-                aria-selected={i === active}
-                onPointerMove={() => i !== active && setCursor(i)}
-                onClick={command.run}
-                className={`flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text-sm ${i === active ? 'bg-accent text-foreground' : 'text-foreground/85'}`}
-              >
-                <span
-                  className={`flex size-5 shrink-0 items-center justify-center ${i === active ? 'text-brand-strong' : 'text-muted-foreground'}`}
-                >
-                  {command.icon}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate">{command.label}</span>
-                  {command.detail && <span className="mt-0.5 block truncate text-xs text-muted-foreground">{command.detail}</span>}
-                </span>
-                {command.hint && (
-                  <span className="max-w-44 shrink-0 truncate text-xs tabular-nums text-muted-foreground">{command.hint}</span>
+          {commands.map((command, i) => {
+            const staleSession = typing && command.id.startsWith('session-')
+            return (
+              <div key={command.id} role="none">
+                {command.group !== commands[i - 1]?.group && (
+                  <p className={`micro-label px-2.5 pb-1 ${i === 0 ? 'pt-1' : 'pt-2.5'}`} aria-hidden>
+                    {command.group}
+                  </p>
                 )}
-                {i === active && <CornerDownLeft className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+                <div
+                  id={`palette-${i}`}
+                  data-index={i}
+                  role="option"
+                  aria-selected={i === active}
+                  aria-disabled={staleSession || undefined}
+                  onPointerMove={(e) => {
+                    const prev = lastPointer.current
+                    if (prev && prev.x === e.clientX && prev.y === e.clientY) return
+                    lastPointer.current = { x: e.clientX, y: e.clientY }
+                    if (i !== active) setCursor(i)
+                  }}
+                  onClick={() => {
+                    if (!staleSession) command.run()
+                  }}
+                  className={`flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm ${staleSession ? 'cursor-wait opacity-60' : 'cursor-pointer'} ${i === active ? 'bg-accent text-foreground' : 'text-foreground/85'}`}
+                >
+                  <span
+                    className={`flex size-5 shrink-0 items-center justify-center ${i === active ? 'text-brand-strong' : 'text-muted-foreground'}`}
+                  >
+                    {command.icon}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{command.label}</span>
+                    {command.detail && <span className="mt-0.5 block truncate text-xs text-muted-foreground">{command.detail}</span>}
+                  </span>
+                  {command.hint && (
+                    <span className="max-w-44 shrink-0 truncate text-xs tabular-nums text-muted-foreground">{command.hint}</span>
+                  )}
+                  {i === active && <CornerDownLeft className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       </div>
     </div>

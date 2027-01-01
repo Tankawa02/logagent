@@ -27,7 +27,7 @@ function buildSpans(payload: TurnPayload): { spans: Span[]; total: number; appro
     kind: 'llm',
     key: `llm-${i}`,
     label: `模型调用 #${rank.get(i)}`,
-    start: call.started,
+    start: call.started ?? 0,
     seconds: call.seconds,
     call,
     index: i,
@@ -181,7 +181,12 @@ export function TraceDetail({
   spanKey: string | null
   onSpanChange: (key: string) => void
 }) {
-  const payload = useQuery({ queryKey: ['owner', name, 'turn', turn], queryFn: () => api.turn({ kind: 'owner', name }, turn) })
+  const validTurn = Number.isInteger(turn) && turn > 0
+  const payload = useQuery({
+    queryKey: ['owner', name, 'turn', turn],
+    queryFn: ({ signal }) => api.turn({ kind: 'owner', name }, turn, signal),
+    enabled: validTurn,
+  })
   const view = useMemo(() => (payload.data ? buildSpans(payload.data) : null), [payload.data])
   const groups = useMemo(() => (view ? groupSpans(view.spans) : []), [view])
   const ordered = useMemo(() => groups.flatMap((g) => [g.span, ...g.children]), [groups])
@@ -203,17 +208,63 @@ export function TraceDetail({
   }, [selected?.key])
   const firstFailed = ordered.find((s) => s.kind === 'tool' && s.call.failed)
 
+  const headerBar = (
+    <TopBar
+      actions={
+        validTurn && (
+          <Link to="/sessions/$name" params={{ name }} search={{ turn }} className={buttonClass('secondary', 'sm')}>
+            <MessageSquare className="size-3.5" aria-hidden />
+            <span className="hidden sm:inline">打开对话</span>
+            <span className="sr-only sm:hidden">打开对话</span>
+          </Link>
+        )
+      }
+    >
+      <nav aria-label="面包屑" className="flex min-w-0 items-center gap-1.5 text-sm">
+        <Link to="/trace" className="shrink-0 text-muted-foreground transition-colors hover:text-foreground">
+          执行记录
+        </Link>
+        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <Link
+          to="/trace"
+          search={{ session: name }}
+          title={`只看会话 ${name}`}
+          className="min-w-0 truncate font-medium text-foreground transition-colors hover:underline"
+        >
+          {name}
+          {validTurn ? ` · 第 ${turn} 轮` : ''}
+        </Link>
+      </nav>
+    </TopBar>
+  )
+
+  if (!validTurn) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        {headerBar}
+        <div className="p-6">
+          <ErrorBox error="无效的轮次编号" />
+        </div>
+      </div>
+    )
+  }
   if (payload.isLoading) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        <ListSkeleton rows={8} label="加载执行记录" />
+      <div className="flex h-full min-h-0 flex-col">
+        {headerBar}
+        <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
+          <ListSkeleton rows={8} label="加载执行记录" />
+        </div>
       </div>
     )
   }
   if (payload.error || !payload.data || !view) {
     return (
-      <div className="p-6">
-        <ErrorBox error={payload.error ?? '加载失败'} />
+      <div className="flex h-full min-h-0 flex-col">
+        {headerBar}
+        <div className="p-6">
+          <ErrorBox error={payload.error ?? '加载失败'} />
+        </div>
       </div>
     )
   }
@@ -235,30 +286,7 @@ export function TraceDetail({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <TopBar
-        actions={
-          <Link to="/sessions/$name" params={{ name }} search={{ turn }} className={buttonClass('secondary', 'sm')}>
-            <MessageSquare className="size-3.5" aria-hidden />
-            <span className="hidden sm:inline">打开对话</span>
-            <span className="sr-only sm:hidden">打开对话</span>
-          </Link>
-        }
-      >
-        <nav aria-label="面包屑" className="flex min-w-0 items-center gap-1.5 text-sm">
-          <Link to="/trace" className="shrink-0 text-muted-foreground transition-colors hover:text-foreground">
-            执行记录
-          </Link>
-          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-          <Link
-            to="/trace"
-            search={{ session: name }}
-            title={`只看会话 ${name}`}
-            className="min-w-0 truncate font-medium text-foreground transition-colors hover:underline"
-          >
-            {name} · 第 {turn} 轮
-          </Link>
-        </nav>
-      </TopBar>
+      {headerBar}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="stagger mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
           <header className="space-y-2">

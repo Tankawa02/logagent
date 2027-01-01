@@ -1,7 +1,7 @@
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMediaQuery, useModal } from '../lib/hooks'
-import { hasMod, isEditable, PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
+import { hasActiveModal, hasMod, isComposingEvent, isEditable, PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
 import { CommandPalette, onOpenCommandPalette } from './CommandPalette'
 import { ConnectionBanner } from './ConnectionBanner'
 import { Presence } from './Presence'
@@ -60,23 +60,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   // 全局快捷键：⌘K 搜索与跳转、⌘⇧O 新建分析、/ 聚焦主输入框
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing) return
+      if (event.defaultPrevented || isComposingEvent(event)) return
       const key = event.key.toLowerCase()
       if (hasMod(event) && !event.shiftKey && !event.altKey && key === 'k') {
         event.preventDefault()
         // 已经有别的弹窗时不再叠一层；面板自己打开时再按一次就关掉
-        if (!document.querySelector('[data-presence="open"] [aria-modal="true"]')) setPalette(true)
-        else setPalette(false)
+        setPalette((prev) => (prev ? false : !hasActiveModal()))
       } else if (hasMod(event) && event.shiftKey && !event.altKey && key === 'o') {
+        if (hasActiveModal()) return
         event.preventDefault()
         setOpen(false)
         void navigate({ to: '/' })
       } else if (event.key === '?' && !event.metaKey && !event.ctrlKey && !event.altKey && !isEditable(event.target)) {
-        if (document.querySelector('[aria-modal="true"]')) return
+        if (hasActiveModal()) return
         event.preventDefault()
         setShortcuts(true)
       } else if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && !isEditable(event.target)) {
-        if (document.querySelector('[aria-modal="true"]')) return
+        if (hasActiveModal()) return
         const input = document.querySelector<HTMLElement>(`[${PRIMARY_INPUT_ATTR}]`)
         if (!input) return
         event.preventDefault()
