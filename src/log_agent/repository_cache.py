@@ -13,7 +13,7 @@ import time
 from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 
@@ -44,6 +44,8 @@ class Snapshot:
     size: int
     sessions: int = 0
     current: bool = False
+    active: bool = False
+    session_titles: list[str] = field(default_factory=list)
 
 
 def _linked(path: Path) -> bool:
@@ -191,11 +193,15 @@ def guard_session_sources(conn: sqlite3.Connection, code: list[str], logs: list[
         yield
 
 
-def _references(root: Path, db: sqlite3.Connection, db_path: Path | None) -> dict[str, int]:
+def _inspect_references(
+    root: Path, db: sqlite3.Connection, db_path: Path | None
+) -> tuple[dict[str, set[tuple[Path, str]]], set[str], dict[tuple[Path, str], str]]:
     paths = {default_db_path(), *(Path(row[0]) for row in db.execute("SELECT path FROM session_dbs"))}
     if db_path:
         paths.add(db_path)
     refs: dict[str, set[tuple[Path, str]]] = defaultdict(set)
+    db_protected: set[str] = set()
+    titles: dict[tuple[Path, str], str] = {}
 
     @cache
     def snapshot(raw: str) -> str | None:
@@ -204,20 +210,29 @@ def _references(root: Path, db: sqlite3.Connection, db_path: Path | None) -> dic
             return path.relative_to(root).parts[0]
         return None
 
-    def add(raw: str, name: str) -> None:
+    def add(raw: str, name: str, *, is_db: bool = False) -> None:
         if key := snapshot(raw):
             refs[key].add((file, name))
+            if is_db:
+                db_protected.add(key)
 
     try:
         for file in {p.expanduser().resolve() for p in paths}:
             if not file.exists():
                 continue
-            add(str(file), "db")
+            add(str(file), "db", is_db=True)
             # 只投影日志、源码路径，不把报告和 trace 读进 Python。
             with closing(sqlite3.connect(file.as_uri() + "?mode=ro", uri=True)) as conn:
                 tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 if "log_agent_sessions" in tables:
-                    for session, code, logs in conn.execute("SELECT name, code, logs FROM log_agent_sessions"):
+                    cols = {r[1] for r in conn.execute("PRAGMA table_info(log_agent_sessions)")}
+                    if "title" in cols:
+                        rows = conn.execute("SELECT name, code, logs, title FROM log_agent_sessions")
+                    else:
+                        rows = ((n, c, lg, "") for n, c, lg in conn.execute("SELECT name, code, logs FROM log_agent_sessions"))
+                    for session, code, logs, title in rows:
+                        if title:
+                            titles[(file, session)] = str(title).strip()
                         for raw in json.loads(code) + json.loads(logs):
                             add(raw, session)
                 if "log_agent_turns" in tables:
@@ -229,19 +244,29 @@ def _references(root: Path, db: sqlite3.Connection, db_path: Path | None) -> dic
                                 add(raw, session)
     except (sqlite3.Error, OSError, RuntimeError, ValueError, TypeError) as exc:
         raise CacheConflict("无法核对会话和历史报告对源码的引用，已暂停清理") from exc
+    return refs, db_protected, titles
+
+
+def _references(root: Path, db: sqlite3.Connection, db_path: Path | None) -> dict[str, int]:
+    refs, _, _ = _inspect_references(root, db, db_path)
     return {name: len(users) for name, users in refs.items()}
 
 
-def list_snapshots(db_path: Path | None = None) -> list[Snapshot]:
+def list_snapshots(db_path: Path | None = None, *, active_sessions: set[str] | None = None) -> list[Snapshot]:
     root = cache_root()
     if not root.is_dir():
         return []
     with _index(root) as db:
         items = [item for item, _ in _snapshots(root, db)]
         if items:
-            refs = _references(root, db, db_path)
+            refs, db_protected, titles = _inspect_references(root, db, db_path)
+            running = active_sessions or set()
             for item in items:
-                item.sessions = refs.get(item.id, 0)
+                users = refs.get(item.id, set())
+                item.sessions = len(users)
+                item.active = item.id in db_protected or any(session in running for _, session in users)
+                labels = sorted({titles.get(u) or u[1] for u in users if u[1] != "db"})
+                item.session_titles = labels[:5]
         return items
 
 
@@ -289,18 +314,32 @@ def _remove_readonly(function, filename, error) -> None:
         raise error[1]
 
 
-def clean_snapshots(ids: list[str], db_path: Path | None = None, *, old_only: bool = False) -> int:
+def clean_snapshots(
+    ids: list[str],
+    db_path: Path | None = None,
+    *,
+    old_only: bool = False,
+    force: bool = False,
+    active_sessions: set[str] | None = None,
+) -> int:
     """仅删除刚刚重新核对过的快照。客户端传来的 ID 只做匹配，不拼接为路径。"""
     root = cache_root()
     if not ids or not root.is_dir():
         raise CacheConflict("没有可清理的快照")
+    if old_only and force:
+        raise CacheConflict("批量清理旧版本不支持强制删除已引用快照")
     with _index(root, write=True) as db:
         snapshots = {item.id: item for item, _ in _snapshots(root, db)}
         selected = set(ids)
         if not selected <= snapshots.keys() or (old_only and any(snapshots[i].current for i in selected)):
             raise CacheConflict("快照列表已变化，请刷新后重试")
-        refs = _references(root, db, db_path)
-        if selected.intersection(refs):
+        refs, db_protected, _ = _inspect_references(root, db, db_path)
+        if selected.intersection(db_protected):
+            raise CacheConflict("会话数据库位于所选快照内，不能清理")
+        running = active_sessions or set()
+        if running and any(session in running for key in selected for _, session in refs.get(key, set())):
+            raise CacheConflict("有分析会话正在使用所选快照，请等运行结束后再清理")
+        if not force and selected.intersection(refs):
             raise CacheConflict("会话或历史报告仍在使用所选快照，不能清理")
         for key in selected:
             path = Path(snapshots[key].path)

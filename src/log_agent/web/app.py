@@ -763,6 +763,9 @@ def create_app(config: WebConfig) -> FastAPI:
         missing = [p for p in info.logs if not Path(p).is_file()]
         if missing:
             raise HTTPException(409, f"会话使用的日志已不存在：{missing[0]}")
+        missing_code = [p for p in info.code if not Path(p).is_dir()]
+        if missing_code:
+            raise HTTPException(409, "会话使用的源码快照已被清理或不存在，请先在来源设置里重新选择版本或移除该源码目录")
         if not info.logs and not info.settings.get("mcp") and not info.settings.get("log_skills"):
             raise HTTPException(409, "当前会话没有可用的日志来源，请先在来源设置中添加日志文件、MCP 服务或日志查询 skill")
         return _start_turn(config, info, question, body, attachments)

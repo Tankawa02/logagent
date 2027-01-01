@@ -72,11 +72,18 @@ def switch(snapshot: str, ref: str = typer.Argument("", help="分支或标签名
 
 
 @repo_app.command("clean")
-def clean(snapshot: str | None = typer.Argument(None), old: bool = typer.Option(False, "--old", help="清理闲置历史版本"),
-          yes: bool = typer.Option(False, "--yes", "-y", help="跳过确认"), db: Path = _db) -> None:
-    """清理一个快照或使用 --old 批量清理。会话或历史报告引用的快照不可清理。"""
+def clean(
+    snapshot: str | None = typer.Argument(None),
+    old: bool = typer.Option(False, "--old", help="清理闲置历史版本"),
+    force: bool = typer.Option(False, "--force", "-f", help="强制清理已被历史会话引用的单个快照"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="跳过确认"),
+    db: Path = _db,
+) -> None:
+    """清理一个快照或使用 --old 批量清理。加 --force 可强制清理已引用单个快照。"""
     if bool(snapshot) == old:
         raise typer.BadParameter("请指定一个快照 ID 或使用 --old")
+    if old and force:
+        raise typer.BadParameter("--old 批量清理不支持 --force")
     with _errors():
         items = cache.list_snapshots(db)
         if old:
@@ -88,11 +95,16 @@ def clean(snapshot: str | None = typer.Argument(None), old: bool = typer.Option(
         if not selected:
             console.print("没有可清理的历史版本。")
             return
-        if any(item.sessions for item in selected):
-            raise RepositoryError("会话或历史报告仍在使用所选快照，不能清理")
+        if not force and any(item.sessions for item in selected):
+            raise RepositoryError("会话或历史报告仍在使用所选快照，不能清理（如确认要删除单个快照，可加 --force）")
         for item in selected:
             console.print(Text(item.path))
         if not yes:
-            typer.confirm(f"确认永久删除上面 {len(selected)} 个本地快照？", default=False, abort=True)
-        size = cache.clean_snapshots([item.id for item in selected], db, old_only=old)
+            prompt = (
+                f"确认强制删除已被历史会话引用的快照（共 {len(selected)} 个）？历史报告文字不受影响，但无法再打开旧源码原文。"
+                if force and any(item.sessions for item in selected)
+                else f"确认永久删除上面 {len(selected)} 个本地快照？"
+            )
+            typer.confirm(prompt, default=False, abort=True)
+        size = cache.clean_snapshots([item.id for item in selected], db, old_only=old, force=force)
         console.print(f"已清理 {len(selected)} 个快照，共 {size / 1024**2:.2f} MB。")

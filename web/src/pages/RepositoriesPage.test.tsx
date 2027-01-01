@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest'
 import { FeedbackProvider } from '../components/Feedback'
 import { api } from '../lib/api'
-import { clearDraft } from '../lib/draft'
+import { clearDraft, EMPTY_DRAFT, readDraft, writeDraft } from '../lib/draft'
 import type { RepositorySnapshot } from '../lib/types'
 import { RepositoriesPage } from './RepositoriesPage'
 
@@ -31,6 +31,8 @@ const orderHead: RepositorySnapshot = {
   current: true,
   method: 'git',
   sessions: 2,
+  session_titles: ['支付 504 故障', '连接池排查'],
+  active: false,
   version: 'a9f31c02abcd',
   size: 50_000_000,
   updated_at: 1700000000,
@@ -100,4 +102,35 @@ it('opens Import modal from TopBar and imports repository cleanly', async () => 
   fireEvent.change(dialog.querySelector('input')!, { target: { value: 'https://github.com/acme/pay#main' } })
   fireEvent.submit(dialog)
   await waitFor(() => expect(importRepo).toHaveBeenCalledWith('https://github.com/acme/pay#main'))
+})
+
+it('allows force cleaning a referenced snapshot with warning and unbinds draft paths automatically', async () => {
+  writeDraft({ ...EMPTY_DRAFT, code: [orderHead.path, '/other/repo'] })
+  const { cleanRepos } = await setup()
+
+  fireEvent.click(screen.getByLabelText('清理快照 ' + orderHead.version))
+  expect(screen.getByText('强制清理被历史会话引用的快照？')).toBeTruthy()
+  expect(screen.getByText(/支付 504 故障/)).toBeTruthy()
+  expect(screen.getByText(/从「新建分析」草稿中移除该源码/)).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: '仍要清理' }))
+  await waitFor(() => expect(cleanRepos).toHaveBeenCalledWith([orderHead.id], false, true))
+  await waitFor(() => expect(readDraft().code).toEqual(['/other/repo']))
+})
+
+it('keeps delete disabled when a snapshot is referenced by a currently running session', async () => {
+  vi.spyOn(api, 'repositories').mockResolvedValue({
+    items: [{ ...orderHead, active: true }],
+    read_only: false,
+  })
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <FeedbackProvider>
+        <RepositoriesPage />
+      </FeedbackProvider>
+    </QueryClientProvider>,
+  )
+  await screen.findByText('分析运行中')
+  const btn = screen.getByLabelText('清理快照 ' + orderHead.version) as HTMLButtonElement
+  expect(btn.disabled).toBe(true)
 })

@@ -2,10 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown, Copy, Download, FolderGit2, GitBranch, History, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { useCallback, useId, useMemo, useState, type KeyboardEvent } from 'react'
 import { api } from '../lib/api'
-import { readDraft } from '../lib/draft'
+import { readDraft, writeDraft } from '../lib/draft'
 import { formatBytes, formatDayTime } from '../lib/format'
 import { useCopy } from '../lib/hooks'
-import { hasEmbeddedCredentials, refLabel } from '../lib/repositories'
+import { formatSessionTitles, hasEmbeddedCredentials, matchesSnapshotPath, refLabel, stripSnapshotPaths } from '../lib/repositories'
 import { isComposingEvent } from '../lib/shortcuts'
 import type { RepositorySnapshot } from '../lib/types'
 import { useConfirm, useToast } from './Feedback'
@@ -85,7 +85,7 @@ export function SwitchBranch({
 type Action =
   | { kind: 'import'; url: string }
   | { kind: 'sync'; item: RepositorySnapshot; body: { ref?: string; url?: string } }
-  | { kind: 'clean'; items: RepositorySnapshot[]; oldOnly: boolean }
+  | { kind: 'clean'; items: RepositorySnapshot[]; oldOnly: boolean; force?: boolean }
 
 export function CopyPath({ path }: { path: string }) {
   const { state, copy } = useCopy()
@@ -122,10 +122,8 @@ export function RepositoryPanel({
   const action = useMutation({
     mutationFn: async (job: Action) => {
       if (job.kind === 'clean') {
-        const result = await api.cleanRepositories(
-          job.items.map((i) => i.id),
-          job.oldOnly,
-        )
+        const ids = job.items.map((i) => i.id)
+        const result = job.force ? await api.cleanRepositories(ids, job.oldOnly, true) : await api.cleanRepositories(ids, job.oldOnly)
         return '已清理 ' + job.items.length + ' 个快照，释放 ' + formatBytes(result.freed)
       }
       const address = job.kind === 'import' ? job.url : job.body.url
@@ -139,6 +137,15 @@ export function RepositoryPanel({
       if (job.kind === 'import') {
         setUrl('')
         setSearch('')
+      } else if (job.kind === 'clean') {
+        const currentDraft = readDraft()
+        const nextCode = stripSnapshotPaths(currentDraft.code, job.items)
+        const nextLogs = stripSnapshotPaths(currentDraft.logs, job.items)
+        if (nextCode.length !== currentDraft.code.length || nextLogs.length !== currentDraft.logs.length) {
+          const nextDraft = { ...currentDraft, code: nextCode, logs: nextLogs }
+          writeDraft(nextDraft)
+          setDraft(nextDraft)
+        }
       }
       setSwitching('')
       toast(message)
@@ -158,12 +165,11 @@ export function RepositoryPanel({
     }
     return map
   }, [items])
-  const [draft] = useState(readDraft)
+  const [draft, setDraft] = useState(readDraft)
   const protectedPaths = useMemo(() => [...selected, ...draft.code, ...draft.logs], [selected, draft])
   const protectedVersion = useCallback(
     (item: RepositorySnapshot) =>
-      item.sessions > 0 ||
-      protectedPaths.some((path) => path === item.path || path.startsWith(item.path + '/') || path.startsWith(item.path + '\\')),
+      item.sessions > 0 || Boolean(item.active) || protectedPaths.some((path) => matchesSnapshotPath(path, item.path)),
     [protectedPaths],
   )
   const old = useMemo(() => items.filter((item) => !item.current && !protectedVersion(item)), [items, protectedVersion])
@@ -187,23 +193,30 @@ export function RepositoryPanel({
   const busy = action.isPending
   const total = (entries: RepositorySnapshot[]) => formatBytes(entries.reduce((sum, item) => sum + item.size, 0))
   const clean = async (entries: RepositorySnapshot[], oldOnly: boolean) => {
+    const single = !oldOnly && entries.length === 1 ? entries[0] : null
+    const force = Boolean(single && single.sessions > 0)
     if (
       await confirm({
         danger: true,
-        title: oldOnly ? '清理所有仓库的闲置旧版本？' : '清理这个本地快照？',
+        title: oldOnly ? '清理所有仓库的闲置旧版本？' : force ? '强制清理被历史会话引用的快照？' : '清理这个本地快照？',
         description: (
-          <>
+          <div className="space-y-1.5">
             <span className="block break-all">
               {oldOnly ? entries.length + ' 个历史快照' : entries[0].project + ' · ' + refLabel(entries[0]) + ' · ' + entries[0].version}
               ，共 {total(entries)}。
             </span>
-            本地文件及其中的修改将永久删除。远程仓库不受影响。
-          </>
+            {force && single && (
+              <span className="block text-amber-800 dark:text-amber-200">
+                当前被 {single.sessions} 个历史会话引用{formatSessionTitles(single)}。清理后报告文字不受影响，仅无法再打开该版本源码原文。
+              </span>
+            )}
+            <span className="block">本地文件及其中的修改将永久删除。远程仓库不受影响。</span>
+          </div>
         ),
-        confirmLabel: '确认清理',
+        confirmLabel: force ? '仍要清理' : '确认清理',
       })
     )
-      action.mutate({ kind: 'clean', items: entries, oldOnly })
+      action.mutate({ kind: 'clean', items: entries, oldOnly, force })
   }
   const submit = () => {
     if (!busy && url.trim()) action.mutate({ kind: 'import', url: url.trim() })
@@ -290,7 +303,8 @@ export function RepositoryPanel({
         const open = expanded.includes(head.key) || !!needle
         const renderVersion = (item: RepositorySnapshot, highlight = false) => {
           const active = selected.includes(item.path)
-          const locked = protectedVersion(item)
+          const selectedInForm = compact && selected.some((path) => matchesSnapshotPath(path, item.path))
+          const locked = Boolean(item.active) || selectedInForm
           return (
             <div
               key={item.id}
@@ -318,7 +332,15 @@ export function RepositoryPanel({
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    title={locked ? '会话、历史报告或草稿仍在使用' : '清理快照'}
+                    title={
+                      item.active
+                        ? '有分析会话正在运行，暂不可清理'
+                        : selectedInForm
+                          ? '当前表单已选择此快照，请先取消选择'
+                          : item.sessions > 0
+                            ? '强制清理快照（被历史会话引用）'
+                            : '清理快照'
+                    }
                     aria-label={'清理快照 ' + item.version}
                     disabled={busy || locked}
                     onClick={() => void clean([item], false)}
