@@ -32,6 +32,7 @@ def run(
     budget: str = typer.Option(None, "--budget", help="单个案例的 tokens 预算，例如 200k"),
     out: Path = typer.Option(None, "--out", "-o", help="结果目录；默认 .log-agent-eval/<时间>"),
     base_url: str = typer.Option(None, "--base-url", envvar="OPENAI_BASE_URL", help="OpenAI 兼容接口地址"),
+    google_base_url: str = typer.Option(None, "--google-base-url", envvar="GOOGLE_BASE_URL", help="Google Gemini 接口地址"),
     experience: bool = typer.Option(
         False, "--experience/--no-experience", help="注入经验库里已生效的经验（默认不用，衡量模型本身）",
     ),
@@ -55,8 +56,8 @@ def run(
         raise typer.Exit(2)
 
     experience_db = str(default_experience_path()) if experience else None
-    specs = [RunSpec(case=c, model=m, structured=s, base_url=base_url, max_steps=max_steps, budget=budget,
-                     timeout=timeout, experience_db=experience_db)
+    specs = [RunSpec(case=c, model=m, structured=s, base_url=base_url, google_base_url=google_base_url,
+                     max_steps=max_steps, budget=budget, timeout=timeout, experience_db=experience_db)
              for _ in range(repeat) for m in models for s in modes for c in loaded]
     console.print(Text(f"共 {len(specs)} 次运行：{len(loaded)} 个案例 × {len(models)} 个模型 × {len(modes)} 种结构化方式"
                        + (f" × {repeat} 次" if repeat > 1 else "") + f"，并行 {jobs}", style="muted"))
@@ -120,6 +121,7 @@ def learn(
     db: Path = typer.Option(None, "--db", help="经验库路径（默认 ~/.log-agent/experience.db）"),
     out: Path = typer.Option(None, "--out", "-o", help="结果目录；默认 .log-agent-eval/learn-<时间>"),
     base_url: str = typer.Option(None, "--base-url", envvar="OPENAI_BASE_URL", help="OpenAI 兼容接口地址"),
+    google_base_url: str = typer.Option(None, "--google-base-url", envvar="GOOGLE_BASE_URL", help="Google Gemini 接口地址"),
 ) -> None:
     """离线经验学习：跑基线 → 复盘训练集提炼候选经验 → 带上候选重跑 → 留出集和全体都不退化才整批生效。"""
     from .agent import resolve_post_models
@@ -146,7 +148,8 @@ def learn(
                        style="muted"))
 
     def specs(include: list[int]) -> list[RunSpec]:
-        return [RunSpec(case=c, model=name, structured="auto", base_url=base_url, max_steps=max_steps, budget=budget,
+        return [RunSpec(case=c, model=name, structured="auto", base_url=base_url, google_base_url=google_base_url,
+                        max_steps=max_steps, budget=budget,
                         timeout=timeout, experience_db=str(store_path), experience_include=include)
                 for _ in range(repeat) for c in [*train, *held]]
 
@@ -156,7 +159,7 @@ def learn(
         baseline = run_eval(first, jobs=jobs, on_result=_progress_printer(len(first), target / "baseline.jsonl"))
 
         console.print(Text("\n[2/3] 复盘训练集，提炼候选经验", style="accent"))
-        models = resolve_post_models(name, base_url)
+        models = resolve_post_models(name, base_url, google_base_url=google_base_url)
         train_runs = [r for r in baseline if r["case"] in set(train_names)]
         reflected = reflect_on_eval(models, store, train, train_runs, batch)
         include = [e.id for e in store.batch(batch) if e.status == "candidate"]

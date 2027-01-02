@@ -21,7 +21,9 @@ TOKEN = "settings-token"
 OWNER = {"Authorization": f"Bearer {TOKEN}"}
 WRITE = {**OWNER, "X-Log-Agent-Request": "1"}
 KEY = "sk-test-0123456789abcdef"
-_ENV = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "LOG_AGENT_MODEL", "LOG_AGENT_TIMEOUT", "LOG_AGENT_MAX_RETRIES",
+GOOGLE_KEY = "AIzaSyTest0123456789abcdef"
+_ENV = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_BASE_URL",
+        "LOG_AGENT_MODEL", "LOG_AGENT_TIMEOUT", "LOG_AGENT_MAX_RETRIES",
         "LOG_AGENT_TIMEZONE", "LOG_AGENT_SUBAGENT_MODEL", "LOG_AGENT_POST_MODEL", "LOG_AGENT_FALLBACK_MODELS")
 
 
@@ -182,3 +184,95 @@ def test_connection_test_without_key(tmp_path: Path) -> None:
     client, _ = make_client(tmp_path)
     result = client.post("/api/settings/test", headers=WRITE, json={}).json()
     assert result["ok"] is False and "API Key" in result["message"]
+
+
+def test_google_key_and_base_url_enables_chat_independently(tmp_path: Path) -> None:
+    client, config = make_client(tmp_path)
+    assert client.get("/api/meta", headers=OWNER).json()["can_chat"] is False
+
+    response = client.put("/api/settings", headers=WRITE, json={
+        "values": {
+            "google_base_url": "https://gemini-gw.example.com/v1beta",
+            "model": "google_genai:gemini-2.5-pro",
+        },
+        "google_api_key": f"  {GOOGLE_KEY}\n",
+    })
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert GOOGLE_KEY not in response.text
+    assert body["api_key"]["set"] is False
+    assert body["google_api_key"] == {
+        "set": True, "masked": "AIz…cdef", "source": "file", "locked": False, "saved": True, "env": None,
+    }
+    assert body["fields"]["google_base_url"]["source"] == "user"
+    assert config.google_base_url == "https://gemini-gw.example.com/v1beta"
+    assert os.environ["GOOGLE_BASE_URL"] == "https://gemini-gw.example.com/v1beta"
+    assert os.environ["GOOGLE_API_KEY"] == GOOGLE_KEY
+    assert config.default_model == "google_genai:gemini-2.5-pro"
+    assert client.get("/api/meta", headers=OWNER).json()["can_chat"] is True
+
+    # 清除 Google Key 与 URL
+    cleared = client.put("/api/settings", headers=WRITE, json={
+        "clear_google_api_key": True, "values": {"google_base_url": None},
+    })
+    assert cleared.status_code == 200
+    assert cleared.json()["google_api_key"]["set"] is False
+    assert config.google_base_url is None and config.can_chat is False
+    assert "GOOGLE_BASE_URL" not in os.environ and "GOOGLE_API_KEY" not in os.environ
+
+
+def test_google_env_values_are_locked_and_masked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GOOGLE_BASE_URL", "https://user:secret@gemini-env.example.com/v1beta")
+    monkeypatch.setenv("GEMINI_API_KEY", GOOGLE_KEY)
+    client, config = make_client(
+        tmp_path,
+        env_locked=frozenset({"GOOGLE_BASE_URL"}),
+        google_key_from_env=True,
+        google_key_env="GEMINI_API_KEY",
+    )
+    client.put("/api/settings", headers=WRITE, json={"values": {"google_base_url": "https://file.example.com"}})
+    body = client.get("/api/settings", headers=OWNER).json()
+    field = body["fields"]["google_base_url"]
+    assert field["locked"] is True and field["source"] == "env"
+    assert "secret" not in field["effective"]
+    assert body["google_api_key"]["locked"] is True and body["google_api_key"]["env"] == "GEMINI_API_KEY"
+    assert config.google_base_url == "https://user:secret@gemini-env.example.com/v1beta"
+
+
+def test_google_connection_test_uses_unsaved_credentials(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    from log_agent import probe
+
+    client, _ = make_client(tmp_path)
+    missing = client.post("/api/settings/test", headers=WRITE, json={"model": "google_genai:gemini-2.5-pro"}).json()
+    assert missing["ok"] is False and "Google API Key" in missing["message"]
+
+    captured: dict = {}
+
+    def fake_ping(model, base_url, *, google_base_url=None, chat_model=None, **kw):
+        captured["model"] = model
+        captured["google_base_url"] = google_base_url
+        captured["chat_model"] = chat_model
+        return probe.ProbeResult(True, "返回“ok”", 0.42, "gemini-2.5-pro-001")
+
+    monkeypatch.setattr(probe, "ping", fake_ping)
+    res = client.post("/api/settings/test", headers=WRITE, json={
+        "model": "google_genai:gemini-2.5-pro",
+        "provider": "google_genai",
+        "google_base_url": "https://gemini-gw.example.com/v1beta",
+        "google_api_key": GOOGLE_KEY,
+    })
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["ok"] is True and data["endpoint"] == "gemini-gw.example.com" and data["served_model"] == "gemini-2.5-pro-001"
+    assert isinstance(captured["chat_model"], ChatGoogleGenerativeAI)
+    assert captured["chat_model"].base_url == "https://gemini-gw.example.com"
+    assert captured["chat_model"].api_version == "v1beta"
+    assert "GOOGLE_API_KEY" not in os.environ  # 未保存测试不污染进程环境
+
+
+def test_invalid_google_base_url_is_rejected(tmp_path: Path) -> None:
+    client, _ = make_client(tmp_path)
+    response = client.put("/api/settings", headers=WRITE, json={"values": {"google_base_url": "https://gw.example.com?key=abc"}})
+    assert response.status_code == 400 and "Google 接口地址" in response.json()["detail"]

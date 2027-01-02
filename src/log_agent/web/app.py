@@ -50,6 +50,7 @@ class WebConfig:
     token: str | None
     agent_factory: Callable[..., Any] | None = None
     base_url: str | None = None
+    google_base_url: str | None = None
     can_chat: bool = True
     public_url: str | None = None
     redact_owner: bool = True
@@ -391,6 +392,8 @@ def create_app(config: WebConfig) -> FastAPI:
 
         if not config.can_chat:
             return {"default": config.default_model, "models": []}
+        if config.google_base_url is not None:
+            return list_models(config.base_url, config.default_model, google_base_url=config.google_base_url)
         return list_models(config.base_url, config.default_model)
 
     uploads_root = (config.uploads_dir or (config.db_path.parent / "uploads")).expanduser().resolve()
@@ -459,16 +462,20 @@ def create_app(config: WebConfig) -> FastAPI:
 
         if config.agent_factory is None or not config.can_chat:
             raise HTTPException(503, "当前服务不能新建分析：还没有 API Key（可在「设置」页填写），或启动时用了 --read-only")
+        from ..providers import normalize_model_id
+
         mcp_cwd = config.settings.cwd if config.settings is not None else None
         logs, code, settings = validate_request(body, cwd=mcp_cwd, skill_sources=_skill_sources(config))
-        model = (body.model or "").strip() or config.default_model
-        if ":" not in model:
-            model = f"openai:{model}"
+        model = normalize_model_id((body.model or "").strip() or config.default_model)
         if body.model and body.model.strip():
             from .workspace import list_models
 
             # 拿不到模型列表（接口不支持 /models 等）时无从校验，按用户填写的放行
-            known = list_models(config.base_url, config.default_model)["models"]
+            known = (
+                list_models(config.base_url, config.default_model, google_base_url=config.google_base_url)["models"]
+                if config.google_base_url is not None
+                else list_models(config.base_url, config.default_model)["models"]
+            )
             if known and model not in known:
                 raise HTTPException(400, f"模型列表里没有「{body.model.strip()}」，请从下拉列表中选择")
         config.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -748,7 +755,7 @@ def create_app(config: WebConfig) -> FastAPI:
     @app.post("/api/sessions/{name}/chat")
     async def chat(request: Request, scope: Scope = Depends(owner_scope)):
         if config.agent_factory is None or not config.can_chat:
-            raise HTTPException(503, "当前服务不能续问：缺少 OPENAI_API_KEY，或启动时用了 --read-only")
+            raise HTTPException(503, "当前服务不能续问：缺少 API Key（OPENAI_API_KEY / GOOGLE_API_KEY），或启动时用了 --read-only")
         try:
             body = await request.json()
         except ValueError as exc:
@@ -832,9 +839,10 @@ def create_app(config: WebConfig) -> FastAPI:
         if not config.can_chat:
             return []
         from ..agent import resolve_post_models
+        from ..providers import normalize_model_id
 
-        model = config.default_model if ":" in config.default_model else f"openai:{config.default_model}"
-        return resolve_post_models(model, config.base_url)
+        model = normalize_model_id(config.default_model)
+        return resolve_post_models(model, config.base_url, google_base_url=config.google_base_url)
 
     experience_api.register(app, require_owner=require_owner, experience_path=config.experience_path,
                             post_models=experience_models)
@@ -913,7 +921,7 @@ def _register_read_routes(router: APIRouter, dep, config: WebConfig) -> None:
             payload = store.turn(scope.name, number)
         if payload is None:
             raise HTTPException(404, f"第 {number} 轮不存在或未保存报告")
-        payload = {**payload, "settings": {k: v for k, v in payload.get("settings", {}).items() if k != "base_url"}}
+        payload = {**payload, "settings": {k: v for k, v in payload.get("settings", {}).items() if k not in ("base_url", "google_base_url")}}
         if scope.read_only:
             # 历史案例指向分享对象看不到的其他会话
             payload = _shared_turn(payload, info)
@@ -972,7 +980,7 @@ def _register_read_routes(router: APIRouter, dep, config: WebConfig) -> None:
             payload = store.turn(scope.name, turn)
         if payload is None:
             raise HTTPException(404, f"第 {turn} 轮不存在或未保存报告")
-        payload = {**payload, "settings": {k: v for k, v in payload.get("settings", {}).items() if k != "base_url"}}
+        payload = {**payload, "settings": {k: v for k, v in payload.get("settings", {}).items() if k not in ("base_url", "google_base_url")}}
         if scope.read_only:
             payload = _shared_turn(payload, info)
         payload = _redacted_copy(payload, scope.redact, ViewSourceResolver(info.logs, info.code))
@@ -1052,7 +1060,8 @@ def _start_turn(config: WebConfig, info: SessionInfo, question: str, body: dict[
         try:
             run_turn(
                 db_path=config.db_path, info=info, question=question, emit=emit, cancelled=live.cancelled,
-                agent_factory=config.agent_factory, base_url=config.base_url, thread_id=thread_id, run_id=run_id,
+                agent_factory=config.agent_factory, base_url=config.base_url, google_base_url=config.google_base_url,
+                thread_id=thread_id, run_id=run_id,
                 redact_owner=config.redact_owner, memory_path=config.memory_path, memory_mode=config.memory_mode,
                 prefix=prefix, experience_path=config.experience_path, attachments=attachments,
                 mcp_cwd=config.settings.cwd if config.settings is not None else None,

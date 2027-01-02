@@ -62,6 +62,7 @@ class ChatSession:
     linker: CitationLinker
     mem: MemorySession | None
     base_url: str | None = None
+    google_base_url: str | None = None
     skill_sources: list[SkillSource] = field(default_factory=list)
     no_redact: bool = False
     baseline_window: TimeWindow | None = None

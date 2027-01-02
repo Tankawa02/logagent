@@ -210,7 +210,10 @@ def remove_source(state: ChatSession, command: str, arg: str) -> None:
 
 @register("/sources", "查看当前会话使用的日志、源码、MCP 与日志查询 skill")
 def show_sources(state: ChatSession, command: str, arg: str) -> None:
-    rows = _base_rows(state.log_paths, state.code_paths, state.model, state.base_url, state.skill_sources, mcp=state.mcp,
+    from .providers import is_google_model
+
+    shown_url = state.google_base_url if is_google_model(state.model) else state.base_url
+    rows = _base_rows(state.log_paths, state.code_paths, state.model, shown_url, state.skill_sources, mcp=state.mcp,
                       log_skills=state.log_skills, code_only=state.code_only)
     console.print(info_panel(rows, "当前会话", state.session))
 

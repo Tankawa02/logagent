@@ -91,8 +91,9 @@ _opt_skills = typer.Option(
     "~/.log-agent/skills 与项目内 .log-agent/skills 会自动加载",
     exists=True, file_okay=False,
 )
-_opt_model = typer.Option(None, "--model", "-m", help=f"模型，provider:model 格式；默认读 LOG_AGENT_MODEL，否则 {DEFAULT_MODEL}")
+_opt_model = typer.Option(None, "--model", "-m", help=f"模型，provider:model 格式（支持 openai: / google_genai:）；默认读 LOG_AGENT_MODEL，否则 {DEFAULT_MODEL}")
 _opt_base_url = typer.Option(None, "--base-url", help="自定义 OpenAI 兼容接口地址；默认读环境变量 OPENAI_BASE_URL")
+_opt_google_base_url = typer.Option(None, "--google-base-url", help="自定义 Google Gemini 接口地址；默认读环境变量 GOOGLE_BASE_URL")
 _opt_encoding = typer.Option(None, "--encoding", envvar="LOG_AGENT_ENCODING", help="强制指定日志编码（如 gbk、utf-16）；默认自动探测")
 _opt_timezone = typer.Option(
     "UTC", "--timezone", envvar="LOG_AGENT_TIMEZONE",
@@ -166,9 +167,17 @@ def _load_config(ctx: typer.Context) -> None:
     ctx.default_map = existing
 
 
-def _check_api_key() -> None:
-    from .onboarding import print_key_hints
+def _check_api_key(model: str | None = None) -> None:
+    from .onboarding import print_google_key_hints, print_key_hints
+    from .providers import google_api_key_from_env, is_google_model
 
+    target = _resolve_model(model)
+    if is_google_model(target):
+        if google_api_key_from_env():
+            return
+        console.print(Text("缺少 GOOGLE_API_KEY（或 GEMINI_API_KEY）环境变量。", style="bold err"))
+        print_google_key_hints()
+        raise typer.Exit(code=1)
     if os.environ.get("OPENAI_API_KEY"):
         return
     console.print(Text("缺少 OPENAI_API_KEY 环境变量。", style="bold err"))
@@ -363,6 +372,7 @@ def analyze(
     view: ReportView = typer.Option(ReportView.detailed, "--view", help="导出用途：brief 速览 / detailed 详细分析 / ticket 工单"),
     model: str = _opt_model,
     base_url: str = _opt_base_url,
+    google_base_url: str = _opt_google_base_url,
     since: str = _opt_since,
     until: str = _opt_until,
     encoding: str = _opt_encoding,
@@ -402,13 +412,14 @@ def analyze(
     selected_skills = _select_log_skills(log_skill, skills)
     if not code_only and not log and not _has_selected_mcp(mcp, disabled=no_mcp):
         _require_runnable(selected_skills, "请用 -l 指定日志文件，或配置/通过 --mcp 启用至少一个 MCP 服务，或用 --log-skill 指定日志查询 skill。")
-    _check_api_key()
+    model = _resolve_model(model)
+    _check_api_key(model)
     _configure_timezone(timezone)
     token_budget = _make_budget(budget)
     baseline_window = _parse_baseline(baseline)
     log_paths, code_paths = _prepare(log, code, encoding, no_redact, since, until)
-    model = _resolve_model(model)
     base_url = base_url or os.environ.get("OPENAI_BASE_URL")
+    google_base_url = google_base_url or os.environ.get("GOOGLE_BASE_URL")
     skill_sources = [] if code_only else _skill_sources(skills)
 
     import sys
@@ -417,10 +428,13 @@ def analyze(
     from .experience import open_session as open_experience
     from .mcp_cli import open_mcp_for_cli
     from .memory_cli import after_turn, end_session, open_session, status_row
+    from .providers import is_google_model
 
     settings: dict = {"since": since, "until": until, "timezone": timezone, "baseline": baseline,
                       "encoding": encoding, "budget": budget, "max_steps": max_steps,
                       "base_url": base_url, "no_redact": no_redact}
+    if google_base_url:
+        settings["google_base_url"] = google_base_url
     if code_only:
         settings["mode"] = mode.value
     saved_session = None if no_save else _open_analyze_session(db, session)
@@ -447,7 +461,8 @@ def analyze(
         if exp is not None and saved_session:
             exp.turn = 1  # analyze 每次都新开会话（同名已存在时直接报错），只有一轮
         reset_cursor_line()
-        rows = _base_rows(log_paths, code_paths, model, base_url, skill_sources, mcp=mcp_session,
+        shown_url = google_base_url if is_google_model(model) else base_url
+        rows = _base_rows(log_paths, code_paths, model, shown_url, skill_sources, mcp=mcp_session,
                           log_skills=log_skills, code_only=code_only)
         _extra_rows(rows, token_budget, baseline_window)
         memory_row = status_row(mem, "analyze")
@@ -459,6 +474,8 @@ def analyze(
                 "model": model, "base_url": base_url, "skill_dirs": skills or [], "memory": mem, "budget": token_budget,
                 "checkpointer": saved_session.checkpointer if saved_session else None, "experience": exp,
             }
+            if google_base_url:
+                agent_kwargs["google_base_url"] = google_base_url
             if mcp_session is not None:
                 agent_kwargs["mcp"] = mcp_session
             if log_skills is not None:
@@ -702,6 +719,7 @@ def chat(
     code: list[str] = _opt_code,
     model: str = _opt_model,
     base_url: str = _opt_base_url,
+    google_base_url: str = _opt_google_base_url,
     session: str = typer.Option(
         None, "--session", "-s",
         help="会话名称；用相同名称可续上之前的对话。不指定时自动生成（形如 chat-20260609-165130）",
@@ -768,15 +786,19 @@ def chat(
     if stored:
         model = restored_value(ctx, "model", model, {"model": stored.model})
         base_url = restored_value(ctx, "base_url", base_url, saved_settings)
+        google_base_url = restored_value(ctx, "google_base_url", google_base_url, saved_settings)
         no_redact = restored_value(ctx, "no_redact", no_redact, saved_settings)
     _configure_timezone(timezone)
     token_budget = _make_budget(budget)
     baseline_window = _parse_baseline(baseline)
-    _check_api_key()
-    log_paths, code_paths = _prepare(log, code, encoding, no_redact, since, until)
     model = _resolve_model(model)
+    _check_api_key(model)
+    log_paths, code_paths = _prepare(log, code, encoding, no_redact, since, until)
     base_url = base_url or os.environ.get("OPENAI_BASE_URL")
+    google_base_url = google_base_url or os.environ.get("GOOGLE_BASE_URL")
     settings.update(base_url=base_url, no_redact=no_redact)
+    if google_base_url:
+        settings["google_base_url"] = google_base_url
     skill_sources = [] if code_only else _skill_sources(skills)
 
     from langgraph.checkpoint.sqlite import SqliteSaver
@@ -842,7 +864,10 @@ def chat(
                 ("Ctrl+C", "accent"), (" 中断当前回答", "muted"),
             )
         )
-        rows = _base_rows(log_paths, code_paths, model, base_url, skill_sources, mcp=mcp_session,
+        from .providers import is_google_model
+
+        shown_url = google_base_url if is_google_model(model) else base_url
+        rows = _base_rows(log_paths, code_paths, model, shown_url, skill_sources, mcp=mcp_session,
                           log_skills=log_skills, code_only=code_only)
         _extra_rows(rows, token_budget, baseline_window)
         rows.append(("会话", session_value))
@@ -858,6 +883,8 @@ def chat(
                 "model": model, "checkpointer": checkpointer, "base_url": base_url, "skill_dirs": skills or [],
                 "memory": mem, "budget": token_budget, "experience": exp,
             }
+            if google_base_url:
+                agent_kwargs["google_base_url"] = google_base_url
             if mcp_session is not None:
                 agent_kwargs["mcp"] = mcp_session
             if log_skills is not None:
@@ -897,6 +924,7 @@ def chat(
         state = ChatSession(
             store=store, session=session, log_paths=log_paths, code_paths=code_paths,
             model=model, settings=settings, linker=linker, mem=mem, base_url=base_url,
+            google_base_url=google_base_url,
             skill_sources=skill_sources, no_redact=no_redact, baseline_window=baseline_window,
             first_turn=first_turn, source_note=source_note, suggestions=suggestions,
             last=last, last_question=last_question, mcp=mcp_session, log_skills=log_skills,
@@ -936,6 +964,7 @@ def watch(
     once: bool = typer.Option(False, "--once", help="分析一次后退出：适合复现一次问题、看完结果就走"),
     model: str = _opt_model,
     base_url: str = _opt_base_url,
+    google_base_url: str = _opt_google_base_url,
     encoding: str = _opt_encoding,
     timezone: str = _opt_timezone,
     no_redact: bool = _opt_no_redact,
@@ -947,16 +976,18 @@ def watch(
     """追踪模式：像 tail -F 一样盯着日志，出现新的错误时自动分析这一批。"""
     if "-" in log:
         _fail("watch 需要跟随真实文件，不能用 -l - 从管道读取。")
-    _check_api_key()
+    model = _resolve_model(model)
+    _check_api_key(model)
     _configure_timezone(timezone)
     token_budget = _make_budget(budget)
     log_paths, code_paths = _prepare(log, code, encoding, no_redact)
-    model = _resolve_model(model)
     base_url = base_url or os.environ.get("OPENAI_BASE_URL")
+    google_base_url = google_base_url or os.environ.get("GOOGLE_BASE_URL")
     skill_sources = _skill_sources(skills)
 
     import time
 
+    from .providers import is_google_model
     from .watch import POLL_INTERVAL, FollowError, LogFollower, TriggerBatch, batch_question, build_matcher
 
     try:
@@ -968,7 +999,8 @@ def watch(
     from .agent import build_agent
     from .citations import CitationLinker
 
-    rows = _base_rows(log_paths, code_paths, model, base_url, skill_sources)
+    shown_url = google_base_url if is_google_model(model) else base_url
+    rows = _base_rows(log_paths, code_paths, model, shown_url, skill_sources)
     rule = Text(f"正则 {pattern}", style="accent") if pattern else Text("ERROR / FATAL 级别", style="accent")
     rule.append(f"  攒 {debounce:g} 秒 {glyphs.sep} 间隔至少 {cooldown:g} 秒", style="muted")
     rows.append(("触发", rule))
@@ -976,7 +1008,10 @@ def watch(
     reset_cursor_line()
     console.print(info_panel(rows, "log-agent", f"追踪模式 {glyphs.sep} v{__version__}"))
     with console.status(Text("正在加载模型与工具…", style="muted"), spinner=glyphs.spinner):
-        agent = build_agent(model=model, base_url=base_url, skill_dirs=skills or [], budget=token_budget)
+        watch_kwargs: dict = {"model": model, "base_url": base_url, "skill_dirs": skills or [], "budget": token_budget}
+        if google_base_url:
+            watch_kwargs["google_base_url"] = google_base_url
+        agent = build_agent(**watch_kwargs)
     linker = CitationLinker(log_paths, code_paths)
 
     def waiting() -> None:
@@ -1100,8 +1135,14 @@ def doctor(
     if local_failed:
         console.print(Text("请修正配置；依赖缺失或版本不匹配时运行 uv sync。", style="warn"))
     if ping_failed:
-        console.print(Text("按上面的提示检查 OPENAI_API_KEY、网关地址（--base-url / OPENAI_BASE_URL）和模型名（-m / LOG_AGENT_MODEL）。",
-                           style="warn"))
+        from .providers import is_google_model
+
+        if is_google_model(str(values.get("model") or "")):
+            console.print(Text("按上面的提示检查 GOOGLE_API_KEY（或 GEMINI_API_KEY）、网关地址（--google-base-url / GOOGLE_BASE_URL）和模型名（-m / LOG_AGENT_MODEL）。",
+                               style="warn"))
+        else:
+            console.print(Text("按上面的提示检查 OPENAI_API_KEY、网关地址（--base-url / OPENAI_BASE_URL）和模型名（-m / LOG_AGENT_MODEL）。",
+                               style="warn"))
     if local_failed or ping_failed:
         raise typer.Exit(1)
 
@@ -1110,17 +1151,28 @@ def _doctor_ping(values: dict, timeout: float) -> bool:
     """doctor --ping：用有效配置里的模型和接口发一次最小请求。返回是否通过。"""
     from .probe import api_key, endpoint_label
     from .probe import ping as probe_ping
+    from .providers import google_api_key_from_env, is_google_model
 
     if "model" not in values:
         console.print(Text("该命令不调用模型，跳过 --ping。", style="muted"))
         return True
-    if not api_key():
-        console.print(Text(f"{glyphs.fail} 未设置 OPENAI_API_KEY，无法连接模型服务", style="err"))
-        return False
-    model, base_url = values["model"], values.get("base_url")
-    with console.status("正在向模型服务发送最小请求…", spinner=glyphs.spinner):
-        result = probe_ping(model, base_url, timeout=timeout)
-    where = f"{model} @ {endpoint_label(base_url)}"
+    model = values["model"]
+    if is_google_model(model):
+        if not google_api_key_from_env():
+            console.print(Text(f"{glyphs.fail} 未设置 GOOGLE_API_KEY（或 GEMINI_API_KEY），无法连接 Google 模型服务", style="err"))
+            return False
+        g_url = values.get("google_base_url")
+        with console.status("正在向 Google 模型服务发送最小请求…", spinner=glyphs.spinner):
+            result = probe_ping(model, None, google_base_url=g_url, timeout=timeout)
+        where = f"{model} @ {endpoint_label(g_url)}"
+    else:
+        if not api_key():
+            console.print(Text(f"{glyphs.fail} 未设置 OPENAI_API_KEY，无法连接模型服务", style="err"))
+            return False
+        base_url = values.get("base_url")
+        with console.status("正在向模型服务发送最小请求…", spinner=glyphs.spinner):
+            result = probe_ping(model, base_url, timeout=timeout)
+        where = f"{model} @ {endpoint_label(base_url)}"
     if not result.ok:
         console.print(Text(f"{glyphs.fail} 模型服务不可用（{where}）：{result.message}", style="err"))
         return False
@@ -1154,8 +1206,9 @@ _CONFIG_TEMPLATE = """\
 # log-agent 项目配置：命令行没写的参数从这里取默认值（命令行 > 环境变量 > 本文件）。
 # 相对路径以本文件所在目录为准。
 
-# model = "openai:gpt-4.1"
+# model = "openai:gpt-4.1"                           # 也支持 google_genai:gemini-2.5-pro
 # base_url = "https://your-gateway.example.com/v1"   # API key 仍放在环境变量 OPENAI_API_KEY
+# google_base_url = "https://your-gemini-gateway.example.com"  # Google Gemini 自定义地址，Key 放 GOOGLE_API_KEY
 # code = ["./"]
 # skills = ["./ops/skills"]   # 额外的 skill 目录；.log-agent/skills 与 ~/.log-agent/skills 会自动加载
 # max_steps = 120
@@ -1320,16 +1373,21 @@ _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
 def _web_agent_factory(
-    *, model: str, checkpointer, base_url: str | None, budget, skill_dirs: tuple[str, ...] = (), memory=None,
+    *, model: str, checkpointer, base_url: str | None, budget, google_base_url: str | None = None,
+    skill_dirs: tuple[str, ...] = (), memory=None,
     experience=None, mcp=None, log_skills=None, task_mode: TaskMode = TaskMode.DIAGNOSE,
 ):
     # 调用时再取 build_agent，测试里替换 agent.build_agent 就能换成脚本化模型
     from . import agent as agent_module
 
-    return agent_module.build_agent(
-        model=model, checkpointer=checkpointer, base_url=base_url, skill_dirs=list(skill_dirs), memory=memory, budget=budget,
-        experience=experience, mcp=mcp, log_skills=log_skills, task_mode=task_mode,
-    )
+    kwargs: dict = {
+        "model": model, "checkpointer": checkpointer, "base_url": base_url, "skill_dirs": list(skill_dirs),
+        "memory": memory, "budget": budget, "experience": experience, "mcp": mcp, "log_skills": log_skills,
+        "task_mode": task_mode,
+    }
+    if google_base_url is not None:
+        kwargs["google_base_url"] = google_base_url
+    return agent_module.build_agent(**kwargs)
 
 
 @app.command()
@@ -1338,6 +1396,7 @@ def serve(
     port: int = typer.Option(8765, "--port", "-p", min=1, max=65535, help="监听端口"),
     db: Path = typer.Option(None, "--db", help="会话数据库文件路径（默认与 analyze / chat 相同：~/.log-agent/sessions.db）"),
     base_url: str = _opt_base_url,
+    google_base_url: str = _opt_google_base_url,
     token: str = typer.Option(
         None, "--token", envvar="LOG_AGENT_WEB_TOKEN",
         help="本人访问令牌；默认每次启动随机生成。分享链接不受影响，各自独立",
@@ -1368,7 +1427,7 @@ def serve(
     import secrets
 
     from .config import ConfigError, apply_log_settings, apply_to_environment, load_config, set_loaded
-    from .credentials import key_source
+    from .credentials import google_key_env_name, google_key_source, key_source
     from .sessions import default_db_path
     from .web.settings import SettingsContext, snapshot_env
     from .web.settings import apply as apply_settings
@@ -1392,8 +1451,13 @@ def serve(
     db_value = db or (Path(values["db"]) if values.get("db") else None)
     db_path = db_value.expanduser().resolve() if db_value else default_db_path()
     settings = SettingsContext(
-        default_model=DEFAULT_MODEL, read_only=read_only, cli_base_url=base_url or None,
-        env_locked=env_locked, key_from_env=key_source() == "env",
+        default_model=DEFAULT_MODEL, read_only=read_only,
+        cli_base_url=base_url or None,
+        cli_google_base_url=google_base_url or None,
+        env_locked=env_locked,
+        key_from_env=key_source() == "env",
+        google_key_from_env=google_key_source() == "env",
+        google_key_env=google_key_env_name(),
     )
     access = None if no_token else (token or secrets.token_urlsafe(18))
     skill_dirs = tuple(str(item) for item in values.get("skills") or ())

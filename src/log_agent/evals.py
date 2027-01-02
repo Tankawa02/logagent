@@ -205,6 +205,7 @@ class RunSpec:
     model: str
     structured: str
     base_url: str | None = None
+    google_base_url: str | None = None
     max_steps: int = 80
     budget: str | None = None
     # 单个案例的墙钟上限（秒）：某个模型卡住时记为超时，不拖住整批评测；0 表示不限
@@ -267,8 +268,13 @@ def _run_case(spec: RunSpec) -> dict[str, Any]:
             # 评测里学到 / 用到的经验都是全局的：案例各自的代码库不代表用户的项目
             experience = ExperienceSession(store=ExperienceStore(Path(spec.experience_db)), project=None,
                                            source=f"eval:{case.name}", include=frozenset(spec.experience_include))
-        agent = build_agent(model=spec.model, base_url=spec.base_url, skill_dirs=[], budget=budget,
-                            structured=spec.structured, experience=experience)
+        agent_kwargs: dict[str, Any] = {
+            "model": spec.model, "base_url": spec.base_url, "skill_dirs": [], "budget": budget,
+            "structured": spec.structured, "experience": experience,
+        }
+        if spec.google_base_url:
+            agent_kwargs["google_base_url"] = spec.google_base_url
+        agent = build_agent(**agent_kwargs)
         baseline = parse_range(case.settings["baseline"]) if case.settings.get("baseline") else None
         message = _build_context_message(case.logs, case.code, case.question, baseline)
         console.quiet = True

@@ -198,7 +198,7 @@ def effective_config(app, command: str) -> tuple[object, dict, dict]:
 
 
 def safe_config_value(key: str, value) -> str:
-    if key == "base_url" and value:
+    if key in ("base_url", "google_base_url") and value:
         # 网关 URL 可能包含密码或 query token；诊断仅显示协议和主机。
         try:
             url = urlsplit(str(value))
@@ -245,9 +245,23 @@ def configuration_checks(values: dict) -> list[tuple[bool, str]]:
         except ValueError:
             valid = False
         checks.append((valid, "模型接口地址格式" + ("有效" if valid else "无效，需要 http(s) 地址")))
+    if values.get("google_base_url"):
+        try:
+            url = urlsplit(values["google_base_url"])
+            valid = url.scheme in {"http", "https"} and bool(url.hostname)
+        except ValueError:
+            valid = False
+        checks.append((valid, "Google 模型接口地址格式" + ("有效" if valid else "无效，需要 http(s) 地址")))
     if "model" in values:
-        present = bool(os.environ.get("OPENAI_API_KEY"))
-        checks.append((present, "OPENAI_API_KEY " + ("已设置（仅检查存在；用 doctor --ping 验证是否有效）" if present else "未设置")))
+        from .providers import google_api_key_env_name, google_api_key_from_env, is_google_model
+
+        if is_google_model(str(values["model"] or "")):
+            env_name = google_api_key_env_name() or "GOOGLE_API_KEY"
+            present = bool(google_api_key_from_env())
+            checks.append((present, f"{env_name} " + ("已设置（仅检查存在；用 doctor --ping 验证是否有效）" if present else "未设置（也可设置 GEMINI_API_KEY）")))
+        else:
+            present = bool(os.environ.get("OPENAI_API_KEY"))
+            checks.append((present, "OPENAI_API_KEY " + ("已设置（仅检查存在；用 doctor --ping 验证是否有效）" if present else "未设置")))
     return checks
 
 
