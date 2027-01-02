@@ -475,6 +475,12 @@ export const ChatPanel = memo(function ChatPanel({
     enabled: latestTurn !== undefined && !isLoading,
   })
   const followUps = useMemo(() => followUpsFor(latestPayload.data), [latestPayload.data])
+  const latestSavedRecord = saved[activeQuestion.current]
+  const latestTurnStatus =
+    latestPayload.data?.status ??
+    (latestSavedTurn && latestSavedTurn >= (turns.at(-1)?.turn ?? 0) ? latestSavedRecord?.status : undefined) ??
+    turns.at(-1)?.status
+  const latestFailed = Boolean(serverError || error || latestTurnStatus === 'error')
 
   const toggleRetry = useCallback(() => setRetrying((v) => !v), [])
   const { lastAssistant, lastUserIndex, questions, lastQuestion, answering } = useMemo(() => {
@@ -610,7 +616,7 @@ export const ChatPanel = memo(function ChatPanel({
                 <MemoryConfirm memory={memory.data} />
               </div>
             )}
-            {!isLoading && messages.length > 0 && !latestPayload.isLoading && (
+            {!isLoading && messages.length > 0 && !latestPayload.isLoading && !latestFailed && followUps.length > 0 && (
               <section aria-labelledby="related-heading" className="mt-10">
                 <h3 id="related-heading" className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium text-foreground">
                   <span className="inline-flex shrink-0 items-center gap-2">

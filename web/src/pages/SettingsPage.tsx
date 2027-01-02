@@ -1147,20 +1147,22 @@ function ConnectionHealthCard({
           }`}
         >
           {test.error ? (
-            <span className="inline-flex items-center gap-1.5">
-              <CircleAlert className="size-3.5 shrink-0" aria-hidden />
-              {test.error.message}
-            </span>
+            <div className="flex min-w-0 items-start gap-1.5">
+              <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              <span className="min-w-0 flex-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{test.error.message}</span>
+            </div>
           ) : result ? (
-            <div className="space-y-0.5">
-              <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex min-w-0 items-start gap-1.5 font-medium tabular-nums">
                 {result.ok ? (
-                  <Check className="size-3.5 shrink-0" aria-hidden />
+                  <Check className="mt-0.5 size-3.5 shrink-0" aria-hidden />
                 ) : (
-                  <CircleAlert className="size-3.5 shrink-0" aria-hidden />
+                  <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
                 )}
-                {result.ok ? `连接成功 · ${result.latency}s · ${result.message}` : result.message}
-              </span>
+                <span className="min-w-0 flex-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                  {result.ok ? `连接成功 · ${result.latency}s · ${result.message}` : result.message}
+                </span>
+              </div>
               <p className="font-mono text-[11px] opacity-80 [overflow-wrap:anywhere]">
                 {result.endpoint} · {result.served_model || result.model}
               </p>

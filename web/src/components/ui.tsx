@@ -87,7 +87,17 @@ export function Notice({
   className?: string
   children: ReactNode
 }) {
-  return <div className={twMerge('rounded-xl border px-3.5 py-2.5 text-sm leading-relaxed', NOTICE_TONE[tone], className)}>{children}</div>
+  return (
+    <div
+      className={twMerge(
+        'min-w-0 max-w-full break-words rounded-xl border px-3.5 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]',
+        NOTICE_TONE[tone],
+        className,
+      )}
+    >
+      {children}
+    </div>
+  )
 }
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
@@ -310,7 +320,7 @@ export function ErrorBox({ error }: { error: unknown }) {
   return (
     <div
       role="alert"
-      className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+      className="min-w-0 max-w-full whitespace-pre-wrap break-words rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm leading-relaxed text-red-700 [overflow-wrap:anywhere] dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
     >
       {message}
     </div>

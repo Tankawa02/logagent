@@ -32,7 +32,7 @@ import { useCopy } from '../lib/hooks'
 import { findTimes, useTimeJump } from '../lib/time-jump'
 import type { Evidence, EvidenceCheck, EvidenceItem, EvidenceRepair, Issue, SimilarCase, SourceTarget, TurnPayload } from '../lib/types'
 import { Markdown } from './Markdown'
-import { Badge, Collapse, Notice } from './ui'
+import { Badge, Collapse, ErrorBox, Notice } from './ui'
 
 function itemFor(check: EvidenceCheck | null, issue: number, index: number): EvidenceItem | undefined {
   return check?.items.find((it) => it.issue === issue && it.index === index)
@@ -93,7 +93,9 @@ export const ReportView = memo(function ReportView({
               </span>
             </Badge>
           )}
-          {payload.status !== 'ok' && <Badge tone="amber">{payload.status === 'interrupted' ? '已中断' : payload.error || '出错'}</Badge>}
+          {payload.status !== 'ok' && (
+            <Badge tone={payload.status === 'interrupted' ? 'amber' : 'red'}>{payload.status === 'interrupted' ? '已中断' : '出错'}</Badge>
+          )}
           {payload.budget_hit && <Badge tone="amber">触达 tokens 预算</Badge>}
           {payload.structured_source === 'extracted' && (
             <Badge title="模型没有写出合格的结构化附录，正文写完后单独抽取了一次">附录由补抽生成</Badge>
@@ -119,6 +121,7 @@ export const ReportView = memo(function ReportView({
         </div>
       </header>
 
+      {payload.status === 'error' && payload.error && <ErrorBox error={payload.error} />}
       {payload.evidence_repair?.adopted && <RepairNote repair={payload.evidence_repair} />}
       {payload.similar_cases && payload.similar_cases.length > 0 && <SimilarCases cases={payload.similar_cases} />}
 
