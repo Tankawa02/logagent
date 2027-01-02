@@ -43,12 +43,14 @@ const sampleSettings: Settings = {
   read_only: false,
   can_chat: true,
   api_key: { set: true, masked: 'sk-••••8f2a', source: 'file', locked: false, saved: true },
+  google_api_key: { set: false, masked: null, source: null, locked: false, saved: false, env: null },
   fields: {
     model: field('openai:gpt-4.1', 'openai:gpt-4.1'),
     subagent_model: field(null, ''),
     post_model: field(null, ''),
     fallback_models: field(null, ''),
     base_url: field('https://llm-gateway.example.com/v1', ''),
+    google_base_url: field(null, ''),
     timeout: field(120, 120),
     max_retries: field(3, 3),
     timezone: field('Asia/Shanghai', 'UTC'),
@@ -166,4 +168,49 @@ it('opens behavior tab directly when linked with #experience', async () => {
   await setup('#experience')
   expect(screen.getByText('长期记忆策略')).toBeTruthy()
   expect(screen.getByText('在线经验复盘')).toBeTruthy()
+})
+
+it('configures, tests, and saves Google Gemini key, base url, and model', async () => {
+  const testConnection = vi.spyOn(api, 'testConnection').mockResolvedValue({
+    ok: true,
+    message: '返回“ok”',
+    latency: 0.35,
+    served_model: 'gemini-2.5-pro-001',
+    model: 'google_genai:gemini-2.5-pro',
+    endpoint: 'gemini-gw.example.com',
+  })
+  const { saveSettings } = await setup()
+
+  // 切换连接凭证面板至 Google Gemini
+  fireEvent.click(screen.getByRole('button', { name: 'Google Gemini' }))
+  fireEvent.change(screen.getByLabelText('Google API Key'), { target: { value: 'AIzaSyTestKey1234567890' } })
+  fireEvent.change(screen.getByLabelText('Google 接口地址'), { target: { value: 'https://gemini-gw.example.com/v1beta' } })
+
+  // 一键切换主分析模型为 Google Gemini
+  fireEvent.click(screen.getByRole('button', { name: '设为 google_genai:gemini-2.5-pro' }))
+
+  // 测试连接应带上未保存的 Google 凭证
+  fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
+  await waitFor(() =>
+    expect(testConnection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'google_genai:gemini-2.5-pro',
+        provider: 'google_genai',
+        google_base_url: 'https://gemini-gw.example.com/v1beta',
+        google_api_key: 'AIzaSyTestKey1234567890',
+      }),
+    ),
+  )
+
+  // 保存时写入 google_base_url、model 与 google_api_key
+  fireEvent.click(screen.getByRole('button', { name: /保存/ }))
+  await waitFor(() =>
+    expect(saveSettings).toHaveBeenCalledWith({
+      values: {
+        model: 'google_genai:gemini-2.5-pro',
+        google_base_url: 'https://gemini-gw.example.com/v1beta',
+      },
+      google_api_key: 'AIzaSyTestKey1234567890',
+    }),
+  )
 })

@@ -293,7 +293,7 @@ export function Workspace({
                 )}
                 {owner && meta.data && !meta.data.can_chat && (
                   <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
-                    网页提问不可用：服务未配置 OPENAI_API_KEY 或为只读模式，仅可查看已保存的回答。
+                    网页提问不可用：服务未配置模型 API Key 或为只读模式，仅可查看已保存的回答。
                   </div>
                 )}
                 <div className="mx-auto max-w-4xl">{report}</div>

@@ -273,8 +273,14 @@ export const api = {
   settings: (ctx?: SignalSource) => request<Settings>('/api/settings', { signal: signalOf(ctx) }),
   saveSettings: (body: SettingsUpdate) =>
     request<Settings>('/api/settings', { method: 'PUT', headers: CSRF_HEADERS, body: JSON.stringify(body) }),
-  testConnection: (body: { model?: string; base_url?: string; api_key?: string }) =>
-    request<ConnectionTestResult>('/api/settings/test', { method: 'POST', headers: CSRF_HEADERS, body: JSON.stringify(body) }),
+  testConnection: (body: {
+    model?: string
+    provider?: 'openai' | 'google_genai'
+    base_url?: string
+    api_key?: string
+    google_base_url?: string
+    google_api_key?: string
+  }) => request<ConnectionTestResult>('/api/settings/test', { method: 'POST', headers: CSRF_HEADERS, body: JSON.stringify(body) }),
 
   mcp: (ctx?: SignalSource) => request<McpConfigResponse>('/api/mcp', { signal: signalOf(ctx) }),
   saveMcpDefaults: (body: { default_timeout: number | null; connect_timeout: number | null; max_output_chars: number | null }) =>

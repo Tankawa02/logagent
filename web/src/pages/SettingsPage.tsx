@@ -4,14 +4,16 @@ import { Check, CircleAlert, Cpu, Eye, EyeOff, FolderCog, Lock, PlugZap, Sliders
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useToast } from '../components/Feedback'
 import { McpSettingsSection } from '../components/McpSettingsSection'
-import { isUnknownModel, ModelCombobox } from '../components/ModelCombobox'
+import { isGoogleModel, isUnknownModel, ModelCombobox } from '../components/ModelCombobox'
 import { Presence, usePresenceProps } from '../components/Presence'
+import { SegmentThumb } from '../components/SegmentThumb'
 import { TopBar, TopBarTitle } from '../components/TopBar'
 import { Badge, Button, ErrorBox, FormSkeleton, inputClass, Kbd, Notice, Spinner, Switch } from '../components/ui'
 import { api } from '../lib/api'
 import { invalidateSettings } from '../lib/query-keys'
 import { hasActiveModal, hasMod, MOD } from '../lib/shortcuts'
 import type {
+  ApiKeyInfo,
   ConnectionTestResult,
   McpConfigResponse,
   SettingField,
@@ -48,6 +50,7 @@ const MODEL_KEYS: ReadonlySet<SettingKey> = new Set([
   'post_model',
   'fallback_models',
   'base_url',
+  'google_base_url',
   'timeout',
   'max_retries',
 ])
@@ -60,12 +63,15 @@ const KEYS: SettingKey[] = [
   'post_model',
   'fallback_models',
   'base_url',
+  'google_base_url',
   'timeout',
   'max_retries',
   'timezone',
   'memory',
   'experience_reflection',
 ]
+
+type ProviderId = 'openai' | 'google_genai'
 
 /** 开关类配置：页面上用 'true' / 'false' 表示，'' 表示沿用默认值 */
 const SWITCH_KEYS: ReadonlySet<SettingKey> = new Set(['experience_reflection'])
@@ -182,6 +188,13 @@ function SettingsWorkspace({
   const [draft, setDraft] = useState<Draft>(initial)
   const [apiKey, setApiKey] = useState('')
   const [clearKey, setClearKey] = useState(false)
+  const [googleApiKey, setGoogleApiKey] = useState('')
+  const [clearGoogleKey, setClearGoogleKey] = useState(false)
+  const [credProvider, setCredProvider] = useState<ProviderId>(() =>
+    isGoogleModel(initial.model || text(settings.fields.model.effective)) || (!settings.api_key.set && settings.google_api_key.set)
+      ? 'google_genai'
+      : 'openai',
+  )
   const prevInitialRef = useRef(initial)
   const { fields } = settings
 
@@ -203,15 +216,19 @@ function SettingsWorkspace({
   }
 
   const changed = KEYS.filter((key) => !fields[key].locked && draft[key].trim() !== initial[key].trim())
-  const keyChanged = !settings.api_key.locked && (apiKey.trim() !== '' || clearKey)
-  const dirtyCount = changed.length + (keyChanged ? 1 : 0)
+  const openaiKeyChanged = !settings.api_key.locked && (apiKey.trim() !== '' || clearKey)
+  const googleKeyChanged = !settings.google_api_key.locked && (googleApiKey.trim() !== '' || clearGoogleKey)
+  const keyChanged = openaiKeyChanged || googleKeyChanged
+  const dirtyCount = changed.length + (openaiKeyChanged ? 1 : 0) + (googleKeyChanged ? 1 : 0)
   const dirty = dirtyCount > 0
   const modelDirty = keyChanged || changed.some((k) => MODEL_KEYS.has(k))
   const behaviorDirty = changed.some((k) => BEHAVIOR_KEYS.has(k))
+  const openaiCredDirty = openaiKeyChanged || changed.includes('base_url')
+  const googleCredDirty = googleKeyChanged || changed.includes('google_base_url')
 
   const models = useQuery({ queryKey: ['models'], queryFn: api.models, staleTime: 300_000, enabled: settings.can_chat })
   // 模型列表是按已保存的接口地址拉的；正在改地址或 Key 时列表可能对不上，先不拦
-  const validateModel = !changed.includes('base_url') && !keyChanged
+  const validateModel = !changed.includes('base_url') && !changed.includes('google_base_url') && !keyChanged
   const modelOptions = models.data?.models ?? []
   const checkModels = validateModel && !models.isFetching
   const modelUnknown = checkModels && changed.includes('model') && isUnknownModel(draft.model, modelOptions)
@@ -225,9 +242,14 @@ function SettingsWorkspace({
   const invalidModelLabel = modelUnknown ? '主分析模型' : subagentUnknown ? '子代理模型' : postUnknown ? '收尾模型' : '备用模型'
 
   const mainModel = draft.model.trim() || text(fields.model.effective) || text(fields.model.default)
+  const mainIsGoogle = isGoogleModel(mainModel)
+  const activeProvider: ProviderId = mainIsGoogle ? 'google_genai' : 'openai'
   // 收尾模型留空时沿用子代理模型，子代理也没配才用主模型（与 agent._post_models 一致）
   const postDefault = draft.subagent_model.trim() || mainModel
-  const effectiveGateway = draft.base_url.trim() || text(fields.base_url.effective) || 'OpenAI 官方接口'
+  const effectiveOpenaiGateway = draft.base_url.trim() || text(fields.base_url.effective) || 'OpenAI 官方接口'
+  const effectiveGoogleGateway = draft.google_base_url.trim() || text(fields.google_base_url.effective) || 'Google Gemini 官方接口'
+  const effectiveGateway = mainIsGoogle ? effectiveGoogleGateway : effectiveOpenaiGateway
+  const activeKeyInfo = mainIsGoogle ? settings.google_api_key : settings.api_key
   const effectiveMemory = draft.memory || text(fields.memory.effective) || 'suggest'
   const effectiveReflection =
     draft.experience_reflection === ''
@@ -239,9 +261,12 @@ function SettingsWorkspace({
     mutationFn: () =>
       api.testConnection({
         model: draft.model.trim() || undefined,
+        provider: activeProvider,
         // 未改动 base_url 时传 undefined，由服务端直接使用当前生效配置（避免覆盖项目配置或回传脱敏占位文案）
         base_url: fields.base_url.locked || !changed.includes('base_url') ? undefined : draft.base_url.trim(),
         api_key: clearKey ? undefined : apiKey.trim() || undefined,
+        google_base_url: fields.google_base_url.locked || !changed.includes('google_base_url') ? undefined : draft.google_base_url.trim(),
+        google_api_key: clearGoogleKey ? undefined : googleApiKey.trim() || undefined,
       }),
   })
 
@@ -255,12 +280,16 @@ function SettingsWorkspace({
       }
       if (clearKey) body.clear_api_key = true
       else if (apiKey.trim()) body.api_key = apiKey.trim()
+      if (clearGoogleKey) body.clear_google_api_key = true
+      else if (googleApiKey.trim()) body.google_api_key = googleApiKey.trim()
       return api.saveSettings(body)
     },
     onSuccess: (next) => {
       setDraft(initialDraft(next))
       setApiKey('')
       setClearKey(false)
+      setGoogleApiKey('')
+      setClearGoogleKey(false)
       client.setQueryData(['settings'], next)
       invalidateSettings(client)
       toast('设置已保存，立即生效')
@@ -280,6 +309,8 @@ function SettingsWorkspace({
     setDraft(initial)
     setApiKey('')
     setClearKey(false)
+    setGoogleApiKey('')
+    setClearGoogleKey(false)
     save.reset()
   }
 
@@ -426,44 +457,141 @@ function SettingsWorkspace({
           {/* Tab 1: 模型与连接 */}
           {activeTab === 'model' && (
             <form onSubmit={onSubmit} className="animate-tab-in space-y-5 motion-reduce:animate-none">
-              <ConnectionHealthCard settings={settings} mainModel={mainModel} gateway={effectiveGateway} test={test} />
+              <ConnectionHealthCard
+                settings={settings}
+                provider={activeProvider}
+                keyInfo={activeKeyInfo}
+                mainModel={mainModel}
+                gateway={effectiveGateway}
+                test={test}
+              />
 
-              <Panel id="connection" title="连接凭证" caption="OpenAI 兼容接口">
-                <ApiKeyField
-                  settings={settings}
-                  value={apiKey}
-                  onChange={(v) => {
-                    setApiKey(v)
-                    setClearKey(false)
-                  }}
-                  clear={clearKey}
-                  onClear={() => {
-                    setApiKey('')
-                    setClearKey((v) => !v)
-                  }}
-                />
-                <Row
-                  label="接口地址"
-                  field={fields.base_url}
-                  hint="OpenAI 兼容网关，如 https://llm-gateway.example.com/v1。留空使用 OpenAI 官方接口。"
-                >
-                  {(id) => (
-                    <input
-                      id={id}
-                      value={draft.base_url}
-                      onChange={(e) => set('base_url')(e.target.value)}
-                      disabled={fields.base_url.locked}
-                      placeholder="留空使用 OpenAI 官方接口"
-                      inputMode="url"
-                      autoComplete="off"
-                      spellCheck={false}
-                      className={`${FIELD} font-mono sm:max-w-md`}
+              <Panel
+                id="connection"
+                title="连接凭证"
+                headerRight={
+                  <div role="group" aria-label="模型提供商" className="relative grid grid-cols-2 gap-0.5 rounded-lg bg-muted p-0.5">
+                    <SegmentThumb active={credProvider} className="rounded-md" />
+                    {(
+                      [
+                        { id: 'openai', label: 'OpenAI 兼容', configured: settings.api_key.set, dirty: openaiCredDirty },
+                        { id: 'google_genai', label: 'Google Gemini', configured: settings.google_api_key.set, dirty: googleCredDirty },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-segment={item.id}
+                        aria-pressed={credProvider === item.id}
+                        onClick={() => setCredProvider(item.id)}
+                        className={`relative inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                          credProvider === item.id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        <span
+                          aria-hidden
+                          className={`size-1.5 rounded-full ${
+                            item.dirty ? 'bg-amber-500' : item.configured ? 'bg-emerald-500' : 'bg-muted-foreground/35'
+                          }`}
+                        />
+                        <span>{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                }
+              >
+                {credProvider === 'openai' ? (
+                  <>
+                    <ApiKeyField
+                      keyInfo={settings.api_key}
+                      label="API Key"
+                      placeholder="sk-..."
+                      envName="OPENAI_API_KEY"
+                      value={apiKey}
+                      onChange={(v) => {
+                        setApiKey(v)
+                        setClearKey(false)
+                      }}
+                      clear={clearKey}
+                      onClear={() => {
+                        setApiKey('')
+                        setClearKey((v) => !v)
+                      }}
                     />
-                  )}
-                </Row>
+                    <Row
+                      label="接口地址"
+                      field={fields.base_url}
+                      hint="OpenAI 兼容网关，如 https://llm-gateway.example.com/v1。留空使用 OpenAI 官方接口。"
+                    >
+                      {(id) => (
+                        <input
+                          id={id}
+                          value={draft.base_url}
+                          onChange={(e) => set('base_url')(e.target.value)}
+                          disabled={fields.base_url.locked}
+                          placeholder="留空使用 OpenAI 官方接口"
+                          inputMode="url"
+                          autoComplete="off"
+                          spellCheck={false}
+                          className={`${FIELD} font-mono sm:max-w-md`}
+                        />
+                      )}
+                    </Row>
+                  </>
+                ) : (
+                  <>
+                    <ApiKeyField
+                      keyInfo={settings.google_api_key}
+                      label="Google API Key"
+                      placeholder="AIza..."
+                      envName={settings.google_api_key.env || 'GOOGLE_API_KEY'}
+                      envHint="GOOGLE_API_KEY（或 GEMINI_API_KEY）"
+                      value={googleApiKey}
+                      onChange={(v) => {
+                        setGoogleApiKey(v)
+                        setClearGoogleKey(false)
+                      }}
+                      clear={clearGoogleKey}
+                      onClear={() => {
+                        setGoogleApiKey('')
+                        setClearGoogleKey((v) => !v)
+                      }}
+                    />
+                    <Row
+                      label="Google 接口地址"
+                      field={fields.google_base_url}
+                      hint="Google Gemini 协议网关（基于 langchain-google-genai），如 https://your-gateway.example.com 或带 /v1beta 后缀。留空使用 Google 官方接口。"
+                    >
+                      {(id) => (
+                        <input
+                          id={id}
+                          value={draft.google_base_url}
+                          onChange={(e) => set('google_base_url')(e.target.value)}
+                          disabled={fields.google_base_url.locked}
+                          placeholder="留空使用 Google Gemini 官方接口"
+                          inputMode="url"
+                          autoComplete="off"
+                          spellCheck={false}
+                          className={`${FIELD} font-mono sm:max-w-md`}
+                        />
+                      )}
+                    </Row>
+                    {!mainIsGoogle && !fields.model.locked && (settings.google_api_key.set || googleApiKey.trim() !== '') && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/25 px-4 py-2.5 text-xs text-muted-foreground">
+                        <span>
+                          当前主分析模型仍为 <code className="font-mono text-foreground">{mainModel}</code>；如需默认走 Google
+                          Gemini，可一键切换。
+                        </span>
+                        <Button type="button" variant="secondary" size="xs" onClick={() => set('model')('google_genai:gemini-2.5-pro')}>
+                          设为 google_genai:gemini-2.5-pro
+                        </Button>
+                      </div>
+                    )}
+                  </>
+                )}
               </Panel>
 
-              <Panel id="tiering" title="三级模型分层与请求策略" caption="按任务复杂度自动分流">
+              <Panel id="tiering" title="三级模型分层与请求策略" caption="支持 OpenAI 与 Google 混搭分流">
                 <div className="grid gap-3 p-4 md:grid-cols-3">
                   <TierCard
                     label="主分析模型"
@@ -473,7 +601,7 @@ function SettingsWorkspace({
                       </Badge>
                     }
                     field={fields.model}
-                    hint="负责根因推理与结论生成，新建分析默认使用"
+                    hint="负责根因推理与结论生成，支持 openai: 与 google_genai: 前缀（如 google_genai:gemini-2.5-pro）"
                   >
                     {(id) =>
                       fields.model.locked ? (
@@ -865,18 +993,24 @@ function KpiCard({
 
 function ConnectionHealthCard({
   settings,
+  provider,
+  keyInfo,
   mainModel,
   gateway,
   test,
 }: {
   settings: Settings
+  provider: ProviderId
+  keyInfo: ApiKeyInfo
   mainModel: string
   gateway: string
   test: ReturnType<typeof useMutation<ConnectionTestResult>>
 }) {
   const result = test.data
   const failed = Boolean(test.error) || (result != null && !result.ok)
-  const healthy = result?.ok || (!failed && settings.can_chat)
+  const providerReady = keyInfo.set && !settings.read_only
+  const healthy = result?.ok || (!failed && providerReady)
+  const providerLabel = provider === 'google_genai' ? 'Google Gemini' : 'OpenAI 兼容'
 
   return (
     <div
@@ -905,10 +1039,13 @@ function ConnectionHealthCard({
                     ? '接口连接失败'
                     : result?.ok
                       ? '接口已连通'
-                      : settings.can_chat
+                      : providerReady
                         ? '接口配置已就绪'
-                        : '等待配置 API Key'}
+                        : `等待配置 ${providerLabel} API Key`}
               </span>
+              <Badge tone="gray" size="xs">
+                {providerLabel}
+              </Badge>
               {mainModel && (
                 <Badge tone="blue" size="xs" className="font-mono">
                   {mainModel}
@@ -922,9 +1059,9 @@ function ConnectionHealthCard({
             </div>
             <p className="truncate font-mono text-xs text-muted-foreground">
               {gateway} ·{' '}
-              {settings.api_key.set
-                ? `Key ${settings.api_key.masked}${settings.api_key.source === 'env' ? '（环境变量）' : '（本机凭证）'}`
-                : '未设置 API Key'}
+              {keyInfo.set
+                ? `Key ${keyInfo.masked}${keyInfo.source === 'env' ? '（环境变量）' : '（本机凭证）'}`
+                : `未设置 ${providerLabel} API Key`}
             </p>
           </div>
         </div>
@@ -975,12 +1112,14 @@ function Panel({
   title,
   caption,
   badge,
+  headerRight,
   children,
 }: {
   id: string
   title: string
   caption?: string
   badge?: ReactNode
+  headerRight?: ReactNode
   children: ReactNode
 }) {
   return (
@@ -992,7 +1131,7 @@ function Panel({
           </h2>
           {badge}
         </div>
-        {caption && <span className="text-[11px] text-muted-foreground">{caption}</span>}
+        {headerRight ?? (caption && <span className="text-[11px] text-muted-foreground">{caption}</span>)}
       </div>
       <div className="divide-y divide-border">{children}</div>
     </section>
@@ -1154,13 +1293,21 @@ function Row({
 }
 
 function ApiKeyField({
-  settings,
+  keyInfo,
+  label,
+  placeholder,
+  envName,
+  envHint,
   value,
   onChange,
   clear,
   onClear,
 }: {
-  settings: Settings
+  keyInfo: ApiKeyInfo
+  label: string
+  placeholder: string
+  envName: string
+  envHint?: string
   value: string
   onChange: (value: string) => void
   clear: boolean
@@ -1168,13 +1315,13 @@ function ApiKeyField({
 }) {
   const id = useId()
   const [visible, setVisible] = useState(false)
-  const key = settings.api_key
+  const key = keyInfo
 
   return (
     <div className={ROW}>
       <div className="flex flex-wrap items-start gap-1.5 sm:pt-2">
         <label htmlFor={id} className="text-[13px] font-medium text-foreground">
-          API Key
+          {label}
         </label>
         {key.set ? (
           <Badge tone="green" size="xs">
@@ -1195,7 +1342,7 @@ function ApiKeyField({
         {key.locked ? (
           <p className="flex items-center gap-1 pt-1 text-xs text-muted-foreground">
             <Lock className="size-3" aria-hidden />
-            由环境变量 <code className="font-mono">OPENAI_API_KEY</code> 提供，网页里不能修改。
+            由环境变量 <code className="font-mono">{envName}</code> 提供，网页里不能修改。
           </p>
         ) : (
           <>
@@ -1206,7 +1353,7 @@ function ApiKeyField({
                   type={visible ? 'text' : 'password'}
                   value={value}
                   onChange={(e) => onChange(e.target.value)}
-                  placeholder={key.saved ? '粘贴新的 Key 替换（留空保持不变）' : 'sk-...'}
+                  placeholder={key.saved ? '粘贴新的 Key 替换（留空保持不变）' : placeholder}
                   autoComplete="new-password"
                   spellCheck={false}
                   disabled={clear}
@@ -1232,7 +1379,7 @@ function ApiKeyField({
                 '保存后会删除已保存的 Key。'
               ) : (
                 <>
-                  Key 仅保存在本机（权限 0600），页面不回显完整内容。环境变量 <code className="font-mono">OPENAI_API_KEY</code>{' '}
+                  Key 仅保存在本机（权限 0600），页面不回显完整内容。环境变量 <code className="font-mono">{envHint ?? envName}</code>{' '}
                   存在时优先使用环境变量。
                 </>
               )}

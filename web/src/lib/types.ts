@@ -314,6 +314,7 @@ export type SettingKey =
   | 'post_model'
   | 'fallback_models'
   | 'base_url'
+  | 'google_base_url'
   | 'timeout'
   | 'max_retries'
   | 'timezone'
@@ -333,13 +334,23 @@ export interface SettingField {
   env: string | null
 }
 
+export interface ApiKeyInfo {
+  set: boolean
+  masked: string | null
+  source: 'env' | 'file' | null
+  locked: boolean
+  saved: boolean
+  env?: string | null
+}
+
 export interface Settings {
   config_path: string
   credentials_path: string
   project_config: string | null
   read_only: boolean
   can_chat: boolean
-  api_key: { set: boolean; masked: string | null; source: 'env' | 'file' | null; locked: boolean; saved: boolean }
+  api_key: ApiKeyInfo
+  google_api_key: ApiKeyInfo
   fields: Record<SettingKey, SettingField>
 }
 
@@ -347,6 +358,8 @@ export interface SettingsUpdate {
   values: Partial<Record<SettingKey, SettingValue>>
   api_key?: string
   clear_api_key?: boolean
+  google_api_key?: string
+  clear_google_api_key?: boolean
 }
 
 export interface ConnectionTestResult {
