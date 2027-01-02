@@ -160,8 +160,12 @@ export const ChatPanel = memo(function ChatPanel({
   const [serverError, setServerError] = useState<string | null>(null)
   // 重答时问题文字可以完全相同。用本次用户消息的 id 绑定存档，不按文本或最后一条回答猜轮号。
   const activeQuestion = useRef('')
-  // 同步防连点锁：在 React 提交 isLoading=true 前挡住同帧二次触发
+  // 同步防连点锁 + 覆盖 sendMessage / reload 的收尾窗口：ChatClient 会先回调
+  // onLoadingChange(false)，等内部清理结束后才把 sendInFlight 置回 false；把 sending
+  // 并入 isLoading，避免紧随其后的续发或「仍然发送」命中 queue:'drop' 被静默丢弃。
+  const [sending, setSending] = useState(false)
   const submittingRef = useRef(false)
+  const sendTokenRef = useRef(0)
   const [saved, setSaved] = useState<Record<string, Pick<TurnBrief, 'turn' | 'status'>>>({})
   const [stopping, setStopping] = useState(false)
   const [phase, setPhase] = useState<FinishPhase | null>(null)
@@ -190,6 +194,7 @@ export const ChatPanel = memo(function ChatPanel({
 
   useEffect(
     () => () => {
+      sendTokenRef.current += 1
       titleNotice.current?.cleanup()
     },
     [],
@@ -221,7 +226,7 @@ export const ChatPanel = memo(function ChatPanel({
     messages: streamMessages,
     sendMessage,
     reload,
-    isLoading,
+    isLoading: chatLoading,
     error,
   } = useChat({
     connection,
@@ -291,6 +296,8 @@ export const ChatPanel = memo(function ChatPanel({
     },
   })
 
+  const isLoading = chatLoading || sending
+
   // 首个文本块前被中断时，流中可能完全没有 assistant 消息。只在显示层补卡片，不把占位文本发回模型。
   const messages = useMemo(
     () =>
@@ -310,7 +317,9 @@ export const ChatPanel = memo(function ChatPanel({
       setQueued({ text: question, files: attached })
       return true
     }
+    const token = ++sendTokenRef.current
     submittingRef.current = true
+    setSending(true)
     setTools([])
     thoughts.reset()
     setStartedAt(Date.now())
@@ -326,9 +335,13 @@ export const ChatPanel = memo(function ChatPanel({
     // 重答：问题原样存档，服务端在发给模型的消息前加上「重新核实」和补充要求
     if (retry) body.retry = retry
     if (attached.length > 0) body.attachments = attached.map(toUpload)
-    Promise.resolve(sendMessage({ content: question, id }, Object.keys(body).length > 0 ? { body } : undefined)).catch(() => {
-      submittingRef.current = false
-    })
+    Promise.resolve(sendMessage({ content: question, id }, Object.keys(body).length > 0 ? { body } : undefined))
+      .catch(() => {})
+      .finally(() => {
+        if (sendTokenRef.current !== token) return
+        submittingRef.current = false
+        setSending(false)
+      })
     return true
   }
 
@@ -336,7 +349,9 @@ export const ChatPanel = memo(function ChatPanel({
   useEffect(() => {
     if (resumeQuestion === null) return
     const timer = setTimeout(() => {
+      const token = ++sendTokenRef.current
       submittingRef.current = true
+      setSending(true)
       setTools([])
       thoughts.reset()
       setStartedAt(live?.started ? live.started * 1000 : Date.now())
@@ -344,9 +359,13 @@ export const ChatPanel = memo(function ChatPanel({
       setServerError(null)
       activeQuestion.current = initialMessages.at(-1)!.id
       connection.resumeNext(live?.run_id)
-      Promise.resolve(reload()).catch(() => {
-        submittingRef.current = false
-      })
+      Promise.resolve(reload())
+        .catch(() => {})
+        .finally(() => {
+          if (sendTokenRef.current !== token) return
+          submittingRef.current = false
+          setSending(false)
+        })
     }, 0)
     return () => clearTimeout(timer)
   }, [session]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -357,7 +376,6 @@ export const ChatPanel = memo(function ChatPanel({
       wasLoading.current = true
       return
     }
-    submittingRef.current = false
     setStopping(false)
     setPhase(null)
     if (!wasLoading.current) return
