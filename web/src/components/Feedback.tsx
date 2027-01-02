@@ -258,7 +258,7 @@ function Toast({ item, onDismiss }: { item: ToastItem; onDismiss: (id: number) =
       className={TOAST_CARD}
     >
       <ToastIcon tone={item.tone} />
-      <span className="min-w-0 flex-1">{item.message}</span>
+      <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{item.message}</span>
       {item.action && (
         <ToastActionButton
           label={item.action.label}

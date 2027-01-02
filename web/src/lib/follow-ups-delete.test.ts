@@ -60,6 +60,11 @@ describe('followUpsFor', () => {
     expect(followUpsFor(payload({ issues: [confident] }))[0]).toContain('修复建议')
   })
 
+  it('returns no follow-ups when the turn ended with an error', () => {
+    const errored = { ...payload({ issues: [issue()] }), status: 'error' as const, follow_ups: ['不应显示的追问'] }
+    expect(followUpsFor(errored)).toEqual([])
+  })
+
   it('strips inline markdown backticks from suggested follow-ups', () => {
     const result = followUpsFor(
       payload({

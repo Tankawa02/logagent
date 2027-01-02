@@ -400,3 +400,80 @@ def test_cli_analyze_google_model_requires_google_key_only(
     assert captured["model"] == "google_genai:gemini-2.5-pro"
     assert captured["google_base_url"] == "https://gemini-gw.example.com/v1beta"
     assert "Google 分析完成" in out_file.read_text(encoding="utf-8")
+
+
+def test_google_sse_compat_handles_no_space_data_prefix_sync_and_async() -> None:
+    """中转 API 返回不带空格的 `data:{}`、注释行 `: keep-alive` 与 `data:[DONE]` 时，同步/异步流式均正常解析。"""
+    import asyncio
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    chunk1 = {
+        "candidates": [{"content": {"role": "model", "parts": [{"text": "你好"}]}, "index": 0}],
+        "modelVersion": "gemini-2.5-pro",
+    }
+    chunk2 = {
+        "candidates": [{"content": {"role": "model", "parts": [{"text": "，世界"}]}, "finishReason": "STOP", "index": 0}],
+        "usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 4, "totalTokenCount": 9},
+        "modelVersion": "gemini-2.5-pro",
+    }
+    sse_body = (
+        ": keep-alive\n\n"
+        "event: message\n"
+        f"data:{json.dumps(chunk1, ensure_ascii=False)}\n\n"
+        f"data: {json.dumps(chunk2, ensure_ascii=False)}\n\n"
+        "data:[DONE]\n\n"
+    ).encode()
+
+    class SseHandler(BaseHTTPRequestHandler):
+        def log_message(self, *args: Any) -> None:
+            pass
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length") or "0")
+            if length:
+                self.rfile.read(length)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Content-Length", str(len(sse_body)))
+            self.end_headers()
+            self.wfile.write(sse_body)
+
+    srv = HTTPServer(("127.0.0.1", 0), SseHandler)
+    port = srv.server_address[1]
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    try:
+        llm = _resolve_chat_model(
+            "google_genai:gemini-2.5-pro",
+            None,
+            google_base_url=f"http://127.0.0.1:{port}/v1beta",
+            api_key=GOOGLE_KEY,
+            timeout=10.0,
+            retries=0,
+        )
+        # 同步 stream()
+        sync_text = "".join(str(c.content) for c in llm.stream("hi"))
+        assert sync_text == "你好，世界"
+
+        # 异步 astream()
+        async def collect_async() -> str:
+            parts: list[str] = []
+            async for c in llm.astream("hi"):
+                parts.append(str(c.content))
+            return "".join(parts)
+
+        assert asyncio.run(collect_async()) == "你好，世界"
+    finally:
+        srv.shutdown()
+
+
+def test_sse_accumulator_preserves_multiline_json_error_responses() -> None:
+    from log_agent.providers import _SseLineAccumulator
+
+    acc = _SseLineAccumulator()
+    lines = ["{", '  "error": {', '    "code": 400,', '    "message": "bad request"', "  }", "}"]
+    emitted = [out for line in lines if (out := acc.feed(line)) is not None] + acc.flush()
+    assert len(emitted) == 1
+    assert '"code": 400' in emitted[0]

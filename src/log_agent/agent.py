@@ -308,6 +308,7 @@ def _resolve_chat_model(
     from .netguard import install_retry_watch, max_retries, request_timeout
     from .providers import (
         google_base_url_from_env,
+        install_google_sse_compat,
         is_google_model,
         split_google_base_url,
         strip_provider,
@@ -319,6 +320,8 @@ def _resolve_chat_model(
 
     if is_google_model(model):
         from langchain_google_genai import ChatGoogleGenerativeAI
+
+        install_google_sse_compat()
 
         eff_google_url = google_base_url if google_base_url is not None else google_base_url_from_env()
         root_url, api_version = split_google_base_url(eff_google_url)

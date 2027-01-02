@@ -17,6 +17,7 @@ function clip(text: string, length = 36): string {
  * 再落到修复验证；报告缺失或没有结构化结果时退回通用追问。
  */
 export function followUpsFor(payload: TurnPayload | undefined | null): string[] {
+  if (payload?.status === 'error') return []
   if (payload?.follow_ups?.length) return payload.follow_ups.slice(0, MAX)
   if (payload?.settings?.mode === 'code')
     return ['从入口到这里的完整调用链是什么？', '哪些配置会改变这段逻辑？', '有哪些测试覆盖了这些分支？']

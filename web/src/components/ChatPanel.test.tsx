@@ -130,4 +130,23 @@ describe('ChatPanel 存档与排队', () => {
     await screen.findByText(/已保存为第 3 轮/)
     expect(pending).toHaveLength(3)
   })
+
+  it('回答报错时不展示相关追问，且错误提示框支持强制换行避免撑破卡片', async () => {
+    const { finish } = setup()
+    ask('分析这次接口报错')
+    await screen.findByRole('button', { name: '停止' })
+    await finish(1, 'error')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('模型请求失败')
+    expect(alert.className).toContain('break-words')
+    expect(alert.className).toContain('[overflow-wrap:anywhere]')
+    expect(screen.queryByRole('heading', { name: /相关追问/ })).toBeNull()
+
+    // 下一轮回答成功后恢复展示相关追问
+    ask('重试一次')
+    await finish(2, 'ok')
+    await screen.findByText(/已保存为第 2 轮/)
+    expect(await screen.findByRole('heading', { name: /相关追问/ })).toBeTruthy()
+  })
 })
