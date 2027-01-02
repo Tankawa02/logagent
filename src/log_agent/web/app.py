@@ -462,7 +462,7 @@ def create_app(config: WebConfig) -> FastAPI:
 
         if config.agent_factory is None or not config.can_chat:
             raise HTTPException(503, "当前服务不能新建分析：还没有 API Key（可在「设置」页填写），或启动时用了 --read-only")
-        from ..providers import normalize_model_id
+        from ..providers import model_provider, normalize_model_id
 
         mcp_cwd = config.settings.cwd if config.settings is not None else None
         logs, code, settings = validate_request(body, cwd=mcp_cwd, skill_sources=_skill_sources(config))
@@ -470,13 +470,15 @@ def create_app(config: WebConfig) -> FastAPI:
         if body.model and body.model.strip():
             from .workspace import list_models
 
-            # 拿不到模型列表（接口不支持 /models 等）时无从校验，按用户填写的放行
+            # 拿不到对应 provider 的模型列表（例如代理未开放 /models）时无从校验，按用户填写的放行
             known = (
                 list_models(config.base_url, config.default_model, google_base_url=config.google_base_url)["models"]
                 if config.google_base_url is not None
                 else list_models(config.base_url, config.default_model)["models"]
             )
-            if known and model not in known:
+            target_provider = model_provider(model)
+            known_same_provider = [m for m in known if model_provider(m) == target_provider]
+            if known_same_provider and model not in known_same_provider:
                 raise HTTPException(400, f"模型列表里没有「{body.model.strip()}」，请从下拉列表中选择")
         config.db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = connect_db(config.db_path, check_same_thread=False)

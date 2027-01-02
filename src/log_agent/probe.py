@@ -152,16 +152,154 @@ def _natural_key(name: str) -> list[tuple[int, int | str]]:
     return [(0, int(part)) if part.isdigit() else (1, part) for part in re.split(r"(\d+)", name.lower())]
 
 
-def list_models(base_url: str | None, *, timeout: float = 10.0) -> list[str]:
+_OPENAI_SKIP = (
+    "embed", "whisper", "tts", "dall-e", "moderation", "image", "audio",
+    "transcribe", "realtime", "rerank", "asr", "video",
+)
+_GOOGLE_SKIP = (
+    "embed", "imagen", "veo", "aqa", "tts", "audio", "image",
+    "video", "robotics", "bison", "gecko", "whisper", "dall-e", "moderation",
+    "transcribe", "rerank", "asr",
+)
+
+
+def list_models(base_url: str | None, *, api_key: str | None = None, timeout: float = 10.0) -> list[str]:
     """列出 OpenAI 兼容接口上可用的模型 id（网关常常只开放一部分）。失败时抛出异常，由调用方决定是否忽略。"""
     from openai import OpenAI
 
-    client = OpenAI(base_url=base_url or None, timeout=timeout, max_retries=0)
+    kwargs: dict[str, Any] = {"base_url": base_url or None, "timeout": timeout, "max_retries": 0}
+    if api_key and api_key.strip():
+        kwargs["api_key"] = api_key.strip()
+    client = OpenAI(**kwargs)
     ids = sorted({item.id for item in client.models.list()}, key=_natural_key)
     # 嵌入 / 语音 / 图片 / 视频模型不能用来对话
-    skip = ("embed", "whisper", "tts", "dall-e", "moderation", "image", "audio", "transcribe", "realtime", "rerank",
-            "asr", "video")
-    return [name for name in ids if not any(word in name.lower() for word in skip)]
+    return [name for name in ids if not any(word in name.lower() for word in _OPENAI_SKIP)]
+
+
+def _clean_google_model_name(raw: Any) -> str:
+    text = str(raw or "").strip()
+    if text.startswith("models/"):
+        text = text[len("models/"):]
+    return text
+
+
+def _extract_google_models_payload(payload: Any, *, prefer_gemini_for_openai: bool = False) -> list[str]:
+    """从 Gemini 原生格式（models）或中转网关 OpenAI 格式（data）里提取可用对话模型名。"""
+    if not isinstance(payload, dict):
+        return []
+    native_items = payload.get("models") or payload.get("tunedModels") or payload.get("publisherModels")
+    if isinstance(native_items, list):
+        names: set[str] = set()
+        for item in native_items:
+            if not isinstance(item, dict):
+                continue
+            clean = _clean_google_model_name(item.get("name") or item.get("id"))
+            if not clean:
+                continue
+            actions = item.get("supportedGenerationMethods") or item.get("supported_actions")
+            if isinstance(actions, list) and actions and "generateContent" not in actions:
+                continue
+            if any(word in clean.lower() for word in _GOOGLE_SKIP):
+                continue
+            names.add(clean)
+        if names:
+            return sorted(names, key=_natural_key)
+
+    openai_items = payload.get("data")
+    if isinstance(openai_items, list):
+        all_chat: set[str] = set()
+        for item in openai_items:
+            if not isinstance(item, dict):
+                continue
+            clean = _clean_google_model_name(item.get("id") or item.get("name"))
+            if not clean:
+                continue
+            if any(word in clean.lower() for word in _GOOGLE_SKIP):
+                continue
+            all_chat.add(clean)
+        if not all_chat:
+            return []
+        if prefer_gemini_for_openai:
+            gemini_only = {name for name in all_chat if "gemini" in name.lower() or "gemma" in name.lower()}
+            if gemini_only:
+                return sorted(gemini_only, key=_natural_key)
+        return sorted(all_chat, key=_natural_key)
+    return []
+
+
+def _fetch_google_models_http(
+    root_url: str | None,
+    api_version: str | None,
+    api_key: str,
+    timeout: float,
+) -> list[str]:
+    """SDK 列表调用失败或返回空时的 HTTP 兜底：兼容 ?key= / Bearer 鉴权与 /v1/models 代理格式。"""
+    import httpx
+
+    base = (root_url or "https://generativelanguage.googleapis.com").rstrip("/")
+    primary_ver = api_version or "v1beta"
+    # 候选端点：(url, 是否为跨协议 /v1/models 兜底)
+    candidates: list[tuple[str, bool]] = [(f"{base}/{primary_ver}/models", primary_ver == "v1")]
+    if root_url:
+        if primary_ver != "v1beta":
+            candidates.append((f"{base}/v1beta/models", False))
+        if primary_ver != "v1":
+            candidates.append((f"{base}/v1/models", True))
+
+    deadline = time.monotonic() + timeout
+    with httpx.Client(follow_redirects=True) as http:
+        for url, is_v1_fallback in candidates:
+            auth_attempts: list[tuple[dict[str, str], dict[str, str]]] = (
+                [
+                    ({"Authorization": f"Bearer {api_key}", "x-goog-api-key": api_key}, {}),
+                    ({"x-goog-api-key": api_key}, {"key": api_key}),
+                ]
+                if is_v1_fallback
+                else [
+                    ({"x-goog-api-key": api_key}, {}),
+                    ({}, {"key": api_key}),
+                    ({"Authorization": f"Bearer {api_key}"}, {}),
+                ]
+            )
+            for headers, base_params in auth_attempts:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0.2:
+                    return []
+                try:
+                    collected: list[str] = []
+                    page_token: str | None = None
+                    for _ in range(5):
+                        rem = deadline - time.monotonic()
+                        if rem <= 0.2:
+                            break
+                        params = dict(base_params)
+                        if not is_v1_fallback:
+                            params.setdefault("pageSize", "200")
+                        if page_token:
+                            params["pageToken"] = page_token
+                        resp = http.get(url, headers=headers, params=params, timeout=rem)
+                        if resp.status_code in (401, 403):
+                            collected = []
+                            break
+                        if resp.status_code != 200:
+                            collected = []
+                            page_token = None
+                            break
+                        data = resp.json()
+                        batch = _extract_google_models_payload(data, prefer_gemini_for_openai=is_v1_fallback)
+                        collected.extend(batch)
+                        nxt = data.get("nextPageToken") if isinstance(data, dict) else None
+                        if not nxt or nxt == page_token:
+                            break
+                        page_token = str(nxt)
+                    if collected:
+                        return sorted(set(collected), key=_natural_key)
+                    # 404/405/5xx 时没必要对同一 URL 再换鉴权方式
+                    if resp.status_code not in (401, 403):
+                        break
+                except Exception:  # noqa: BLE001 — 继续尝试下一个鉴权或端点
+                    continue
+    return []
 
 
 def list_google_models(
@@ -188,18 +326,22 @@ def list_google_models(
         http_opts_kwargs["base_url"] = root_url
     if api_version:
         http_opts_kwargs["api_version"] = api_version
-    client = Client(api_key=key, http_options=types.HttpOptions(**http_opts_kwargs))
-    skip = ("embed", "imagen", "veo", "aqa", "tts", "audio", "image", "video", "robotics", "bison", "gecko")
     names: set[str] = set()
-    for item in client.models.list():
-        raw_name = str(getattr(item, "name", "") or "").strip()
-        if not raw_name:
-            continue
-        clean = raw_name[len("models/"):] if raw_name.startswith("models/") else raw_name
-        actions = getattr(item, "supported_actions", None)
-        if actions and "generateContent" not in actions:
-            continue
-        if any(word in clean.lower() for word in skip):
-            continue
-        names.add(clean)
-    return sorted(names, key=_natural_key)
+    try:
+        client = Client(api_key=key, http_options=types.HttpOptions(**http_opts_kwargs))
+        for item in client.models.list():
+            clean = _clean_google_model_name(getattr(item, "name", "") or getattr(item, "id", ""))
+            if not clean:
+                continue
+            actions = getattr(item, "supported_actions", None)
+            if actions and "generateContent" not in actions:
+                continue
+            if any(word in clean.lower() for word in _GOOGLE_SKIP):
+                continue
+            names.add(clean)
+    except Exception:  # noqa: BLE001 — 很多第三方代理不完全符合 google-genai Pager/Schema，退回宽松 HTTP 探测
+        if names:
+            return sorted(names, key=_natural_key)
+    if names:
+        return sorted(names, key=_natural_key)
+    return _fetch_google_models_http(root_url, api_version, key, timeout)

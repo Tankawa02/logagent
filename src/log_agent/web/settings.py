@@ -452,6 +452,13 @@ class ConnectionTest(BaseModel):
     google_api_key: str | None = Field(default=None, max_length=credentials.MAX_KEY_LENGTH + 64)
 
 
+class ModelsPreviewRequest(BaseModel):
+    base_url: str | None = Field(default=None, max_length=2048)
+    api_key: str | None = Field(default=None, max_length=credentials.MAX_KEY_LENGTH + 64)
+    google_base_url: str | None = Field(default=None, max_length=2048)
+    google_api_key: str | None = Field(default=None, max_length=credentials.MAX_KEY_LENGTH + 64)
+
+
 def register(app: FastAPI, *, require_owner: Callable[..., None], config: Any) -> None:
     def context() -> SettingsContext:
         if config.settings is None:
@@ -599,3 +606,40 @@ def register(app: FastAPI, *, require_owner: Callable[..., None], config: Any) -
         result = ping(model, base_url, chat_model=chat_model)
         return {"ok": result.ok, "message": result.message, "latency": round(result.latency, 2),
                 "served_model": result.served_model, "model": model, "endpoint": endpoint_label(base_url)}
+
+    @app.post("/api/settings/models", dependencies=[Depends(require_owner)])
+    def preview_models(body: ModelsPreviewRequest) -> dict[str, Any]:
+        from .workspace import list_models_preview
+
+        context()
+        base_url = config.base_url
+        if body.base_url is not None:
+            try:
+                base_url = validate_value("base_url", body.base_url)
+            except ValueError as exc:
+                raise HTTPException(400, f"接口地址：{exc}") from exc
+        google_base_url = getattr(config, "google_base_url", None)
+        if body.google_base_url is not None:
+            try:
+                google_base_url = validate_value("google_base_url", body.google_base_url)
+            except ValueError as exc:
+                raise HTTPException(400, f"Google 接口地址：{exc}") from exc
+        api_key = None
+        if body.api_key and body.api_key.strip():
+            try:
+                api_key = credentials.validate_api_key(body.api_key)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+        google_api_key = None
+        if body.google_api_key and body.google_api_key.strip():
+            try:
+                google_api_key = credentials.validate_api_key(body.google_api_key)
+            except ValueError as exc:
+                raise HTTPException(400, f"Google {exc}") from exc
+        return list_models_preview(
+            default=config.default_model,
+            base_url=base_url,
+            api_key=api_key,
+            google_base_url=google_base_url,
+            google_api_key=google_api_key,
+        )

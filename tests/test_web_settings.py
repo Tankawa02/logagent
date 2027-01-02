@@ -276,3 +276,50 @@ def test_invalid_google_base_url_is_rejected(tmp_path: Path) -> None:
     client, _ = make_client(tmp_path)
     response = client.put("/api/settings", headers=WRITE, json={"values": {"google_base_url": "https://gw.example.com?key=abc"}})
     assert response.status_code == 400 and "Google 接口地址" in response.json()["detail"]
+
+
+def test_preview_models_uses_unsaved_google_credentials_without_mutating_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from log_agent import probe
+
+    monkeypatch.setenv("OPENAI_API_KEY", KEY)
+    client, _ = make_client(tmp_path, key_from_env=True)
+    captured: dict = {}
+
+    monkeypatch.setattr(probe, "list_models", lambda url, **kw: ["gpt-4.1"])
+
+    def fake_google_models(url=None, *, api_key=None, **kw):
+        captured["url"] = url
+        captured["api_key"] = api_key
+        return ["gemini-2.5-pro", "gemini-2.5-flash"]
+
+    monkeypatch.setattr(probe, "list_google_models", fake_google_models)
+    res = client.post("/api/settings/models", headers=WRITE, json={
+        "google_base_url": "https://gemini-gw.example.com/v1beta",
+        "google_api_key": GOOGLE_KEY,
+    })
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["models"] == ["openai:gpt-4.1", "google_genai:gemini-2.5-pro", "google_genai:gemini-2.5-flash"]
+    assert data["counts"] == {"openai": 1, "google_genai": 2}
+    assert captured == {"url": "https://gemini-gw.example.com/v1beta", "api_key": GOOGLE_KEY}
+    assert "GOOGLE_API_KEY" not in os.environ
+
+
+def test_create_session_validates_model_per_provider(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from log_agent.web import workspace
+
+    log_file = tmp_path / "app.log"
+    log_file.write_text("2026-01-01 00:00:00 ERROR boom\n", encoding="utf-8")
+    monkeypatch.setenv("OPENAI_API_KEY", KEY)
+    monkeypatch.setenv("GOOGLE_API_KEY", GOOGLE_KEY)
+    client, _ = make_client(tmp_path, key_from_env=True, google_key_from_env=True)
+
+    # 仅返回 OpenAI 列表（Google 列表为空）时：未知 OpenAI 仍拒绝，但手动输入的 Google 模型应放行
+    monkeypatch.setattr(workspace, "list_models", lambda *a, **kw: {"default": "openai:gpt-4.1", "models": ["openai:gpt-4.1"]})
+    bad_openai = client.post("/api/sessions", headers=WRITE, json={"logs": [str(log_file)], "model": "openai:no-such-model"})
+    assert bad_openai.status_code == 400
+    ok_google = client.post("/api/sessions", headers=WRITE, json={"logs": [str(log_file)], "model": "google_genai:gemini-2.5-pro"})
+    assert ok_google.status_code == 200, ok_google.text
+    assert ok_google.json()["model"] == "google_genai:gemini-2.5-pro"

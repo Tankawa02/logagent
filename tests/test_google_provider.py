@@ -193,6 +193,114 @@ def test_probe_list_google_models_filters_and_strips_prefix(monkeypatch: pytest.
     }
 
 
+def test_probe_list_google_models_falls_back_to_http_on_v1_openai_proxy() -> None:
+    """自定义中转网关 /v1beta/models 404 但 /v1/models 返回 OpenAI 格式时，兜底拉出 Gemini 模型并过滤非 Gemini 项。"""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class ProxyHandler(BaseHTTPRequestHandler):
+        def log_message(self, *args: Any) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            if self.path.startswith("/v1/models"):
+                if self.headers.get("Authorization") != f"Bearer {GOOGLE_KEY}":
+                    self.send_response(401)
+                    self.end_headers()
+                    return
+                body = json.dumps({
+                    "object": "list",
+                    "data": [
+                        {"id": "gpt-4.1"},
+                        {"id": "gemini-2.5-pro"},
+                        {"id": "models/gemini-2.5-flash"},
+                        {"id": "gemini-embedding-001"},
+                    ],
+                }).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(404)
+            self.end_headers()
+
+    srv = HTTPServer(("127.0.0.1", 0), ProxyHandler)
+    port = srv.server_address[1]
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    try:
+        items = probe.list_google_models(f"http://127.0.0.1:{port}/v1beta", api_key=GOOGLE_KEY, timeout=5.0)
+        assert items == ["gemini-2.5-flash", "gemini-2.5-pro"]
+    finally:
+        srv.shutdown()
+
+
+def test_probe_list_google_models_falls_back_to_query_key_auth() -> None:
+    """网关在 GET /v1beta/models 上只认 ?key= 查询参数时也能成功拉取列表。"""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from urllib.parse import parse_qs, urlsplit
+
+    class QueryKeyHandler(BaseHTTPRequestHandler):
+        def log_message(self, *args: Any) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            parsed = urlsplit(self.path)
+            qs = parse_qs(parsed.query)
+            if parsed.path == "/v1beta/models" and qs.get("key") == [GOOGLE_KEY]:
+                body = json.dumps({
+                    "models": [
+                        {"name": "models/gemini-2.5-pro", "supportedGenerationMethods": ["generateContent"]},
+                        {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
+                    ]
+                }).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(401)
+            self.end_headers()
+
+    srv = HTTPServer(("127.0.0.1", 0), QueryKeyHandler)
+    port = srv.server_address[1]
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    try:
+        items = probe.list_google_models(f"http://127.0.0.1:{port}", api_key=GOOGLE_KEY, timeout=5.0)
+        assert items == ["gemini-2.5-pro"]
+    finally:
+        srv.shutdown()
+
+
+def test_workspace_list_models_does_not_cache_failed_google_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", OPENAI_KEY)
+    monkeypatch.setenv("GOOGLE_API_KEY", GOOGLE_KEY)
+    monkeypatch.setattr(probe, "list_models", lambda url, **kw: ["gpt-4.1"])
+    calls = {"google": 0}
+
+    def flaky_google(url=None, **kw):
+        calls["google"] += 1
+        if calls["google"] == 1:
+            raise RuntimeError("temporary gateway error")
+        return ["gemini-2.5-pro"]
+
+    monkeypatch.setattr(probe, "list_google_models", flaky_google)
+    first = workspace.list_models("https://openai.example.com/v1", "openai:gpt-4.1", google_base_url="https://gw.example.com")
+    assert first["models"] == ["openai:gpt-4.1"]
+
+    # 失败结果不被缓存 5 分钟：下一次立刻重试并拿到 Google 模型
+    second = workspace.list_models("https://openai.example.com/v1", "openai:gpt-4.1", google_base_url="https://gw.example.com")
+    assert second["models"] == ["openai:gpt-4.1", "google_genai:gemini-2.5-pro"]
+    assert calls["google"] == 2
+
+
 def test_netguard_translates_google_genai_api_errors() -> None:
     from google.genai.errors import ClientError, ServerError
 

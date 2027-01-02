@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation } from '@tanstack/react-router'
-import { Check, CircleAlert, Cpu, Eye, EyeOff, FolderCog, Lock, PlugZap, SlidersHorizontal } from 'lucide-react'
+import { Check, CircleAlert, Cpu, Eye, EyeOff, FolderCog, Lock, PlugZap, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useToast } from '../components/Feedback'
 import { McpSettingsSection } from '../components/McpSettingsSection'
-import { isGoogleModel, isUnknownModel, ModelCombobox } from '../components/ModelCombobox'
+import { isGoogleModel, isUnknownModel, ModelCombobox, normalizeModel } from '../components/ModelCombobox'
 import { Presence, usePresenceProps } from '../components/Presence'
 import { SegmentThumb } from '../components/SegmentThumb'
 import { TopBar, TopBarTitle } from '../components/TopBar'
@@ -190,6 +190,7 @@ function SettingsWorkspace({
   const [clearKey, setClearKey] = useState(false)
   const [googleApiKey, setGoogleApiKey] = useState('')
   const [clearGoogleKey, setClearGoogleKey] = useState(false)
+  const [previewedModels, setPreviewedModels] = useState<string[] | null>(null)
   const [credProvider, setCredProvider] = useState<ProviderId>(() =>
     isGoogleModel(initial.model || text(settings.fields.model.effective)) || (!settings.api_key.set && settings.google_api_key.set)
       ? 'google_genai'
@@ -227,19 +228,34 @@ function SettingsWorkspace({
   const googleCredDirty = googleKeyChanged || changed.includes('google_base_url')
 
   const models = useQuery({ queryKey: ['models'], queryFn: api.models, staleTime: 300_000, enabled: settings.can_chat })
-  // 模型列表是按已保存的接口地址拉的；正在改地址或 Key 时列表可能对不上，先不拦
-  const validateModel = !changed.includes('base_url') && !changed.includes('google_base_url') && !keyChanged
-  const modelOptions = models.data?.models ?? []
-  const checkModels = validateModel && !models.isFetching
-  const modelUnknown = checkModels && changed.includes('model') && isUnknownModel(draft.model, modelOptions)
-  const subagentUnknown = checkModels && changed.includes('subagent_model') && isUnknownModel(draft.subagent_model, modelOptions)
-  const postUnknown = checkModels && changed.includes('post_model') && isUnknownModel(draft.post_model, modelOptions)
-  const unknownFallbacks =
-    checkModels && changed.includes('fallback_models')
-      ? splitModels(draft.fallback_models).filter((m) => isUnknownModel(m, modelOptions))
-      : []
-  const invalidModel = modelUnknown || subagentUnknown || postUnknown || unknownFallbacks.length > 0
-  const invalidModelLabel = modelUnknown ? '主分析模型' : subagentUnknown ? '子代理模型' : postUnknown ? '收尾模型' : '备用模型'
+  const refreshModels = useMutation({
+    mutationFn: (_notify?: boolean) =>
+      api.previewModels({
+        base_url: fields.base_url.locked || !changed.includes('base_url') ? undefined : draft.base_url.trim(),
+        api_key: clearKey ? undefined : apiKey.trim() || undefined,
+        google_base_url: fields.google_base_url.locked || !changed.includes('google_base_url') ? undefined : draft.google_base_url.trim(),
+        google_api_key: clearGoogleKey ? undefined : googleApiKey.trim() || undefined,
+      }),
+    onSuccess: (res, notify) => {
+      setPreviewedModels(res.models)
+      if (!changed.includes('base_url') && !changed.includes('google_base_url') && !keyChanged) {
+        client.setQueryData(['models'], { default: res.default, models: res.models })
+      }
+      if (notify) {
+        const openaiN = res.counts?.openai ?? 0
+        const googleN = res.counts?.google_genai ?? 0
+        if (res.models.length === 0) {
+          toast('接口未返回模型列表，可直接手动输入模型名')
+        } else {
+          const parts = [openaiN ? `OpenAI ${openaiN}` : '', googleN ? `Google ${googleN}` : ''].filter(Boolean)
+          toast(`已拉取 ${res.models.length} 个模型${parts.length ? `（${parts.join(' · ')}）` : ''}`)
+        }
+      }
+    },
+    onError: (err, notify) => {
+      if (notify) toast(err instanceof Error ? err.message : '拉取模型列表失败')
+    },
+  })
 
   const mainModel = draft.model.trim() || text(fields.model.effective) || text(fields.model.default)
   const mainIsGoogle = isGoogleModel(mainModel)
@@ -268,7 +284,27 @@ function SettingsWorkspace({
         google_base_url: fields.google_base_url.locked || !changed.includes('google_base_url') ? undefined : draft.google_base_url.trim(),
         google_api_key: clearGoogleKey ? undefined : googleApiKey.trim() || undefined,
       }),
+    onSuccess: (res) => {
+      if (res.ok) refreshModels.mutate(false)
+    },
   })
+
+  // 模型列表是按已保存的接口地址拉的；正在改地址或 Key 时列表可能对不上，先不拦
+  const validateModel = !changed.includes('base_url') && !changed.includes('google_base_url') && !keyChanged
+  const modelOptions = previewedModels ?? models.data?.models ?? []
+  const modelsLoading = models.isFetching || refreshModels.isPending
+  const checkModels = validateModel && !modelsLoading
+  const testedOkModel = test.data?.ok ? normalizeModel(test.data.model) : null
+  const modelVerifiedByTest = Boolean(testedOkModel && draft.model.trim() && normalizeModel(draft.model) === testedOkModel)
+  const modelUnknown = checkModels && !modelVerifiedByTest && changed.includes('model') && isUnknownModel(draft.model, modelOptions)
+  const subagentUnknown = checkModels && changed.includes('subagent_model') && isUnknownModel(draft.subagent_model, modelOptions)
+  const postUnknown = checkModels && changed.includes('post_model') && isUnknownModel(draft.post_model, modelOptions)
+  const unknownFallbacks =
+    checkModels && changed.includes('fallback_models')
+      ? splitModels(draft.fallback_models).filter((m) => isUnknownModel(m, modelOptions))
+      : []
+  const invalidModel = modelUnknown || subagentUnknown || postUnknown || unknownFallbacks.length > 0
+  const invalidModelLabel = modelUnknown ? '主分析模型' : subagentUnknown ? '子代理模型' : postUnknown ? '收尾模型' : '备用模型'
 
   const save = useMutation({
     mutationFn: () => {
@@ -290,6 +326,7 @@ function SettingsWorkspace({
       setClearKey(false)
       setGoogleApiKey('')
       setClearGoogleKey(false)
+      setPreviewedModels(null)
       client.setQueryData(['settings'], next)
       invalidateSettings(client)
       toast('设置已保存，立即生效')
@@ -311,6 +348,7 @@ function SettingsWorkspace({
     setClearKey(false)
     setGoogleApiKey('')
     setClearGoogleKey(false)
+    setPreviewedModels(null)
     save.reset()
   }
 
@@ -591,7 +629,25 @@ function SettingsWorkspace({
                 )}
               </Panel>
 
-              <Panel id="tiering" title="三级模型分层与请求策略" caption="支持 OpenAI 与 Google 混搭分流">
+              <Panel
+                id="tiering"
+                title="三级模型分层与请求策略"
+                headerRight={
+                  <div className="flex items-center gap-2">
+                    <span className="hidden text-[11px] text-muted-foreground sm:inline">支持 OpenAI 与 Google 混搭分流</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => refreshModels.mutate(true)}
+                      disabled={refreshModels.isPending || (!settings.can_chat && !apiKey.trim() && !googleApiKey.trim())}
+                    >
+                      <RefreshCw className={`size-3 ${refreshModels.isPending ? 'animate-spin' : ''}`} aria-hidden />
+                      <span>拉取模型</span>
+                    </Button>
+                  </div>
+                }
+              >
                 <div className="grid gap-3 p-4 md:grid-cols-3">
                   <TierCard
                     label="主分析模型"
@@ -613,8 +669,8 @@ function SettingsWorkspace({
                           onChange={set('model')}
                           options={modelOptions}
                           defaultModel={text(fields.model.default)}
-                          loading={models.isFetching}
-                          validate={validateModel && changed.includes('model')}
+                          loading={modelsLoading}
+                          validate={validateModel && !modelVerifiedByTest && changed.includes('model')}
                           className={`${FIELD} font-mono`}
                         />
                       )
@@ -641,7 +697,7 @@ function SettingsWorkspace({
                           onChange={set('subagent_model')}
                           options={modelOptions}
                           defaultModel={mainModel}
-                          loading={models.isFetching}
+                          loading={modelsLoading}
                           validate={validateModel && changed.includes('subagent_model')}
                           className={`${FIELD} font-mono`}
                         />
@@ -669,7 +725,7 @@ function SettingsWorkspace({
                           onChange={set('post_model')}
                           options={modelOptions}
                           defaultModel={postDefault}
-                          loading={models.isFetching}
+                          loading={modelsLoading}
                           validate={validateModel && changed.includes('post_model')}
                           className={`${FIELD} font-mono`}
                         />
