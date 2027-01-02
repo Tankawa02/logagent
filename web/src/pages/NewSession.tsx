@@ -238,7 +238,7 @@ export function NewSession({ from }: { from?: string }) {
     if (ready) create.mutate()
   }
 
-  const defaultModel = models.data?.default ?? meta.data?.default_model ?? ''
+  const defaultModel = meta.data?.default_model ?? models.data?.default ?? ''
   // 收起时也能看出设了什么，免得漏了某个时间过滤
   const extras = codeOnly
     ? []

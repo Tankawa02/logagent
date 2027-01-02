@@ -232,7 +232,39 @@ it('configures, tests, and saves Google Gemini key, base url, and model', async 
 })
 
 it('allows saving a manually typed Google model when only OpenAI models were fetched', async () => {
-  const { saveSettings } = await setup()
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  queryClient.setQueryData(['meta'], {
+    version: '0.1.0',
+    authenticated: true,
+    can_chat: true,
+    share_base: 'http://localhost/s/',
+    loopback: true,
+    db: '/tmp/sessions.db',
+    default_model: 'openai:gpt-4.1',
+  })
+  vi.spyOn(api, 'settings').mockResolvedValue(sampleSettings)
+  vi.spyOn(api, 'mcp').mockResolvedValue(sampleMcp)
+  // 模拟 /api/models 保存后重拉较慢：第一次返回旧列表，之后挂起
+  let modelsCalls = 0
+  vi.spyOn(api, 'models').mockImplementation(() => {
+    modelsCalls += 1
+    if (modelsCalls === 1) return Promise.resolve({ default: 'openai:gpt-4.1', models: ['openai:gpt-4.1', 'openai:gpt-4.1-mini'] })
+    return new Promise(() => {})
+  })
+  const saveSettings = vi.spyOn(api, 'saveSettings').mockResolvedValue({
+    ...sampleSettings,
+    fields: { ...sampleSettings.fields, model: field('google_genai:gemini-2.5-pro', 'openai:gpt-4.1') },
+  })
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <FeedbackProvider>
+        <SettingsPage />
+      </FeedbackProvider>
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('tablist', { name: '设置分类' })
+
   const modelInput = screen.getByLabelText('主分析模型')
   fireEvent.change(modelInput, { target: { value: 'google_genai:gemini-2.5-pro' } })
 
@@ -242,6 +274,11 @@ it('allows saving a manually typed Google model when only OpenAI models were fet
 
   fireEvent.click(saveBtn)
   await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ values: { model: 'google_genai:gemini-2.5-pro' } }))
+  // 即使 /api/models 尚未返回，meta 和 models 缓存里的默认模型也已立即同步为新模型
+  await waitFor(() => {
+    expect(queryClient.getQueryData<{ default_model: string }>(['meta'])?.default_model).toBe('google_genai:gemini-2.5-pro')
+    expect(queryClient.getQueryData<{ default: string }>(['models'])?.default).toBe('google_genai:gemini-2.5-pro')
+  })
 })
 
 it('unblocks saving a manually typed model once connection test passes even if absent from partial list', async () => {
