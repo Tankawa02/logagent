@@ -16,6 +16,8 @@ import type {
   ApiKeyInfo,
   ConnectionTestResult,
   McpConfigResponse,
+  Meta,
+  ModelList,
   SettingField,
   SettingKey,
   Settings,
@@ -321,13 +323,20 @@ function SettingsWorkspace({
       return api.saveSettings(body)
     },
     onSuccess: (next) => {
+      const nextDefault = text(next.fields.model.effective) || text(next.fields.model.default)
       setDraft(initialDraft(next))
       setApiKey('')
       setClearKey(false)
       setGoogleApiKey('')
       setClearGoogleKey(false)
-      setPreviewedModels(null)
       client.setQueryData(['settings'], next)
+      client.setQueryData<Meta>(['meta'], (prev) =>
+        prev ? { ...prev, can_chat: next.can_chat, default_model: nextDefault || prev.default_model } : prev,
+      )
+      client.setQueryData<ModelList>(['models'], (prev) =>
+        prev || previewedModels ? { default: nextDefault || prev?.default || '', models: previewedModels ?? prev?.models ?? [] } : prev,
+      )
+      setPreviewedModels(null)
       invalidateSettings(client)
       toast('设置已保存，立即生效')
     },
