@@ -1,8 +1,10 @@
+import { TASK_LABEL, taskMode } from '../lib/tasks'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   Activity,
   Brain,
+  FolderKanban,
   FolderGit2,
   History,
   Keyboard,
@@ -68,8 +70,14 @@ function makeGroupClassifier() {
   }
 }
 
-const NAV: { to: '/trace' | '/repositories' | '/skills' | '/memory' | '/experience'; icon: LucideIcon; label: string; hint: string }[] = [
+const NAV: {
+  to: '/trace' | '/projects' | '/repositories' | '/skills' | '/memory' | '/experience'
+  icon: LucideIcon
+  label: string
+  hint: string
+}[] = [
   { to: '/trace', icon: Activity, label: '执行记录', hint: 'Trace · 模型、耗时与工具调用' },
+  { to: '/projects', icon: FolderKanban, label: '项目', hint: '项目管理 · 复用仓库和日志来源' },
   { to: '/repositories', icon: FolderGit2, label: '仓库', hint: '源码仓库 · 分支、版本与本地缓存' },
   { to: '/skills', icon: Sparkles, label: '技能', hint: 'Skills · 排查手册' },
   { to: '/memory', icon: Brain, label: '记忆', hint: 'Memory · 偏好、术语与事实' },
@@ -470,8 +478,14 @@ function SessionRow({
   const renaming = useRef(false)
   const tone = s.last?.assessment ? ASSESSMENT[s.last.assessment].tone : 'gray'
   const label = s.title || '新的分析'
-  const codeOnly = s.settings.mode === 'code'
-  const status = codeOnly ? '源码问答' : s.last?.assessment ? ASSESSMENT[s.last.assessment].label : s.turns ? '暂无结论' : '未提问'
+  const codeOnly = taskMode(s.settings) !== 'diagnose'
+  const status = codeOnly
+    ? TASK_LABEL[taskMode(s.settings)]
+    : s.last?.assessment
+      ? ASSESSMENT[s.last.assessment].label
+      : s.turns
+        ? '暂无结论'
+        : '未提问'
   const mcp = sessionMcpServers(s.settings)
   const skills = sessionLogSkills(s.settings)
   const baseSource = codeOnly

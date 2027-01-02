@@ -31,6 +31,8 @@ import {
 import { useCopy } from '../lib/hooks'
 import { findTimes, useTimeJump } from '../lib/time-jump'
 import type { Evidence, EvidenceCheck, EvidenceItem, EvidenceRepair, Issue, SimilarCase, SourceTarget, TurnPayload } from '../lib/types'
+import { comparisonOf, taskMode } from '../lib/tasks'
+import { ChangeStats } from './ChangeRange'
 import { Markdown } from './Markdown'
 import { Badge, Collapse, ErrorBox, Notice } from './ui'
 
@@ -70,6 +72,7 @@ export const ReportView = memo(function ReportView({
   onOpen: (target: SourceTarget) => void
 }) {
   const analysis = payload.analysis
+  const comparison = comparisonOf(payload.settings)
   const check = payload.evidence_check
   const report = visibleReport(payload.report || '')
   const cacheRate = cacheHitRate(payload.usage)
@@ -125,7 +128,8 @@ export const ReportView = memo(function ReportView({
       {payload.evidence_repair?.adopted && <RepairNote repair={payload.evidence_repair} />}
       {payload.similar_cases && payload.similar_cases.length > 0 && <SimilarCases cases={payload.similar_cases} />}
 
-      {!analysis && payload.settings?.mode !== 'code' && (
+      {comparison && <ChangeStats value={comparison} />}
+      {!analysis && taskMode(payload.settings) === 'diagnose' && (
         <Notice tone="amber">
           结构化数据不可用（{payload.structured_status === 'invalid' ? '附录格式不合法' : '模型没有输出附录'}），
           以下为原始回答，异常状态无法自动判定。

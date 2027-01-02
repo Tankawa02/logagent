@@ -198,7 +198,7 @@ export function RepositoryPanel({
     if (
       await confirm({
         danger: true,
-        title: oldOnly ? '清理所有仓库的闲置旧版本？' : force ? '强制清理被历史会话引用的快照？' : '清理这个本地快照？',
+        title: oldOnly ? '清理所有仓库的闲置旧版本？' : force ? '强制清理被项目或会话引用的快照？' : '清理这个本地快照？',
         description: (
           <div className="space-y-1.5">
             <span className="block break-all">
@@ -207,7 +207,7 @@ export function RepositoryPanel({
             </span>
             {force && single && (
               <span className="block text-amber-800 dark:text-amber-200">
-                当前被 {single.sessions} 个历史会话引用{formatSessionTitles(single)}。清理后报告文字不受影响，仅无法再打开该版本源码原文。
+                共有 {single.sessions} 项引用{formatSessionTitles(single)}。清理后历史报告文字会保留，项目中的该目录和旧源码引用将失效。
               </span>
             )}
             <span className="block">本地文件及其中的修改将永久删除。远程仓库不受影响。</span>
@@ -324,7 +324,7 @@ export function RepositoryPanel({
                 <span title={new Date(item.updated_at * 1000).toLocaleString()}>
                   {formatDayTime(new Date(item.updated_at * 1000).toISOString())}
                 </span>
-                {item.sessions > 0 && <span>{item.sessions} 个会话引用</span>}
+                {item.sessions > 0 && <span>{item.sessions} 项引用</span>}
               </div>
               <div className="ml-auto flex items-center gap-1">
                 <CopyPath path={item.path} />
@@ -338,7 +338,7 @@ export function RepositoryPanel({
                         : selectedInForm
                           ? '当前表单已选择此快照，请先取消选择'
                           : item.sessions > 0
-                            ? '强制清理快照（被历史会话引用）'
+                            ? '强制清理快照（被项目或会话引用）'
                             : '清理快照'
                     }
                     aria-label={'清理快照 ' + item.version}

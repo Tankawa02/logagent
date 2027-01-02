@@ -15,6 +15,8 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { ChangeRange, useChangeRange } from '../components/ChangeRange'
+import { comparisonOf, taskMode } from '../lib/tasks'
 import { isUnknownModel, ModelCombobox } from '../components/ModelCombobox'
 import { LogSourcePicker, logSourceTabId } from '../components/LogSourcePicker'
 import { SignalBand } from '../components/SignalBand'
@@ -44,7 +46,15 @@ const SUGGESTIONS = [
 const MODES = [
   { mode: 'diagnose', label: '问题排查', icon: Bug },
   { mode: 'code', label: '源码问答', icon: CodeXml },
+  { mode: 'impact', label: '变更分析', icon: GitCompare },
 ] as const
+
+const IMPACT_QUESTION = '分析这次变更的业务影响、兼容性风险和优先回归的场景。'
+const IMPACT_SUGGESTIONS = [
+  { tag: '发布影响', icon: GitCompare, text: IMPACT_QUESTION },
+  { tag: '调用方', icon: Network, text: '哪些接口或调用方会感知到行为变化？' },
+  { tag: '回归测试', icon: Activity, text: '按优先级列出需要回归的场景、操作步骤和预期结果。' },
+]
 
 const CODE_SUGGESTIONS = [
   { tag: '项目结构', icon: FolderTree, text: '这个项目从哪里启动？梳理核心模块和各自的职责。' },
@@ -79,7 +89,11 @@ export function NewSession({ from }: { from?: string }) {
   // 复用来源时以来源会话为准；否则接着上次没提交的输入
   const [initial] = useState(() => (from ? EMPTY_DRAFT : readDraft()))
   const [mode, setMode] = useState(initial.mode)
-  const codeOnly = mode === 'code'
+  const impact = mode === 'impact'
+  const codeOnly = mode !== 'diagnose'
+  const [projectId, setProjectId] = useState(initial.projectId)
+  const [repository, setRepository] = useState(initial.repository)
+  const [range, setRange] = useState({ base: initial.base, head: initial.head, merge_base: initial.mergeBase })
   const [logs, setLogs] = useState<string[]>(initial.logs)
   const [code, setCode] = useState<string[]>(initial.code)
   const [mcpChoice, setMcpChoice] = useState<string[] | null>(initial.mcp)
@@ -95,6 +109,22 @@ export function NewSession({ from }: { from?: string }) {
   const [advanced, setAdvanced] = useState(false)
   const [logValidity, setLogValidity] = useState(NO_ISSUES)
   const [codeValidity, setCodeValidity] = useState(NO_ISSUES)
+
+  const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects, retry: false })
+  const path = code.includes(repository) ? repository : (code[0] ?? '')
+  const preview = useChangeRange(impact ? path : '', range)
+  function chooseProject(id: string) {
+    const item = projects.data?.items.find((p) => p.id === id)
+    setProjectId(id)
+    create.reset()
+    if (!item) return
+    setCode(item.code)
+    setLogs(item.logs)
+    setMcpChoice(item.mcp)
+    setSkills(item.log_skills)
+    setChosenTab(null)
+    setRepository('')
+  }
 
   const meta = useQuery({ queryKey: ['meta'], queryFn: api.meta })
   const mcpConfig = useQuery({ queryKey: ['mcp'], queryFn: api.mcp, enabled: !codeOnly, staleTime: 30_000 })
@@ -124,7 +154,10 @@ export function NewSession({ from }: { from?: string }) {
   useEffect(() => {
     if (!from || !source.data || hydratedFrom.current === from) return
     hydratedFrom.current = from
-    setMode(source.data.settings.mode === 'code' ? 'code' : 'diagnose')
+    setMode(taskMode(source.data.settings))
+    const comparison = comparisonOf(source.data.settings)
+    if (comparison) setRange({ base: comparison.base, head: comparison.head, merge_base: comparison.merge_base })
+    setProjectId(String(source.data.settings.project_id ?? ''))
     setLogs(source.data.logs.filter((l) => l.exists !== false && !isQueriedLog(l.path)).map((l) => l.path))
     setSkills(sessionLogSkills(source.data.settings))
     setCode(source.data.code.map((c) => c.path))
@@ -141,15 +174,42 @@ export function NewSession({ from }: { from?: string }) {
   useEffect(() => {
     // 复用页在回填完成前不覆写用户原草稿
     if (from && hydratedFrom.current !== from) return
-    writeDraft({ mode, question, logs, code, mcp: mcpChoice, skills, model, since, until, timezone, baseline, encoding })
-  }, [from, mode, question, logs, code, mcpChoice, skills, model, since, until, timezone, baseline, encoding])
+    writeDraft({
+      mode,
+      projectId,
+      repository,
+      base: range.base,
+      head: range.head,
+      mergeBase: range.merge_base,
+      question,
+      logs,
+      code,
+      mcp: mcpChoice,
+      skills,
+      model,
+      since,
+      until,
+      timezone,
+      baseline,
+      encoding,
+    })
+  }, [from, mode, projectId, repository, range, question, logs, code, mcpChoice, skills, model, since, until, timezone, baseline, encoding])
 
   const create = useMutation({
     mutationFn: () =>
       api.createSession(
         codeOnly
-          ? { mode, code, model: model || undefined }
+          ? {
+              mode,
+              code: impact ? [path] : code,
+              project_id: projectId || undefined,
+              model: model || undefined,
+              ...(impact
+                ? { ...range, expected_base_sha: preview.comparison?.base_sha, expected_head_sha: preview.comparison?.head_sha }
+                : {}),
+            }
           : {
+              project_id: projectId || undefined,
               logs,
               code,
               mcp: selectedMcp,
@@ -163,7 +223,7 @@ export function NewSession({ from }: { from?: string }) {
             },
       ),
     onSuccess: (session) => {
-      setPendingQuestion(session.name, question.trim())
+      setPendingQuestion(session.name, question.trim() || IMPACT_QUESTION)
       clearDraft()
       void client.invalidateQueries({ queryKey: ['sessions'] })
       void navigate({ to: '/sessions/$name', params: { name: session.name } })
@@ -192,7 +252,9 @@ export function NewSession({ from }: { from?: string }) {
   // 每个原因带上要去的输入框：点一下就跳过去，不用自己找
   function firstBlocker(): { text: string; field?: string; tab?: LogSourceTab; advanced?: boolean } | null {
     if (!canChat) return { text: '还没有配置 API Key，暂时不能提问' }
-    if (!question.trim()) return { text: codeOnly ? '先写下源码问题' : '先写下要排查的问题', field: 'question' }
+    if (projectId && projects.data && !projects.data.items.some((p) => p.id === projectId))
+      return { text: '原项目已删除，请重新选择项目或取消关联', field: 'project-select' }
+    if (!impact && !question.trim()) return { text: codeOnly ? '先写下源码问题' : '先写下要排查的问题', field: 'question' }
     if (sourceProblem) {
       return {
         text: sourceProblem,
@@ -207,6 +269,11 @@ export function NewSession({ from }: { from?: string }) {
     if (codeOnly && !code.length) return { text: '请至少选择一个源码目录', field: 'code-path-input' }
     if (codeValidity.invalid) return { text: '有源码目录不存在或类型不对，先修正标红的路径', field: 'code-path-input' }
     if ((!codeOnly && logValidity.checking) || codeValidity.checking) return { text: '正在检查路径…' }
+    if (impact && !preview.comparison)
+      return {
+        text: preview.error ? '请检查对比版本' : !range.base.trim() || !range.head.trim() ? '请填写对比版本' : '正在核对版本…',
+        field: 'git-base',
+      }
     if (timeInvalid) return { text: '时间设置有误', field: firstBadTime, advanced: true }
     if (modelUnknown) return { text: '模型不在可用列表里，请重新选择', field: 'model-input', advanced: true }
     return null
@@ -258,6 +325,32 @@ export function NewSession({ from }: { from?: string }) {
     <div className="flex h-full min-h-0 flex-col">
       <TopBar>
         <TopBarTitle>新建分析</TopBarTitle>
+        <div className="ml-auto flex min-w-0 items-center gap-2">
+          {projectId || projects.data?.items.length ? (
+            <select
+              id="project-select"
+              aria-label="选择项目"
+              disabled={create.isPending}
+              className="h-8 max-w-48 rounded-lg border border-border bg-card px-2 text-sm"
+              value={projectId}
+              onChange={(e) => chooseProject(e.target.value)}
+            >
+              <option value="">不关联项目</option>
+              {projectId && !projects.data?.items.some((p) => p.id === projectId) && (
+                <option value={projectId}>{projects.isPending ? '加载项目…' : '项目已不存在'}</option>
+              )}
+              {projects.data?.items.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          <Link to="/projects" className={buttonClass('ghost', 'xs')}>
+            <FolderTree className="size-4" aria-hidden />
+            管理项目
+          </Link>
+        </div>
       </TopBar>
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
         <div className="group/canvas relative isolate mx-auto max-w-3xl px-4 pb-12 pt-8 sm:px-6 sm:pt-12">
@@ -286,12 +379,14 @@ export function NewSession({ from }: { from?: string }) {
           </div>
           <div className="stagger text-center">
             <h2 className="text-balance font-heading text-3xl font-semibold tracking-tight text-foreground sm:text-[2.5rem] sm:leading-[1.15]">
-              {codeOnly ? '想了解哪段源码？' : '要排查什么问题？'}
+              {impact ? '这次变更会影响什么？' : codeOnly ? '想了解哪段源码？' : '要排查什么问题？'}
             </h2>
             <p className="mx-auto mt-3 max-w-2xl text-balance text-[15px] leading-6 text-muted-foreground">
-              {codeOnly
-                ? '选择一个或多个仓库，了解项目结构、业务流程和调用链。点击文件行号即可查看源码。'
-                : '对照日志与源码定位报错、超时和连锁故障的根因，每条结论都能点回原文核对。'}
+              {impact
+                ? '选择一个 Git 仓库，对比两个版本的业务变化、兼容性风险和回归重点。'
+                : codeOnly
+                  ? '选择一个或多个仓库，了解项目结构、业务流程和调用链。点击文件行号即可查看源码。'
+                  : '对照日志与源码定位报错、超时和连锁故障的根因，每条结论都能点回原文核对。'}
             </p>
           </div>
 
@@ -325,7 +420,7 @@ export function NewSession({ from }: { from?: string }) {
             <div
               role="group"
               aria-label="任务模式"
-              className="mx-4 mt-4 inline-flex gap-1 rounded-full border border-border bg-muted/60 p-1"
+              className="mx-2 mt-4 inline-flex max-w-full flex-wrap gap-1 rounded-2xl sm:mx-4 sm:rounded-full border border-border bg-muted/60 p-1"
             >
               {MODES.map(({ mode: value, label, icon: Icon }) => (
                 <button
@@ -338,7 +433,7 @@ export function NewSession({ from }: { from?: string }) {
                     create.reset()
                     document.getElementById('question')?.focus()
                   }}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${mode === value ? 'bg-card text-brand-strong shadow-card' : 'text-muted-foreground hover:text-foreground'}`}
+                  className={`inline-flex items-center gap-1 rounded-full px-2 sm:px-3.5 py-1.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${mode === value ? 'bg-card text-brand-strong shadow-card' : 'text-muted-foreground hover:text-foreground'}`}
                 >
                   <Icon className="size-4" aria-hidden />
                   {label}
@@ -346,7 +441,7 @@ export function NewSession({ from }: { from?: string }) {
               ))}
             </div>
             <label htmlFor="question" className="sr-only">
-              {codeOnly ? '源码问题' : '要排查的问题'}
+              {codeOnly ? (impact ? '变更分析重点' : '源码问题') : '要排查的问题'}
             </label>
             <textarea
               id="question"
@@ -357,9 +452,11 @@ export function NewSession({ from }: { from?: string }) {
               autoFocus
               {...{ [PRIMARY_INPUT_ATTR]: '' }}
               placeholder={
-                codeOnly
-                  ? '例如，订单提交后，库存扣减和支付回调分别在哪里处理？'
-                  : '描述你想排查的问题，例如：下单接口 14:00 之后大量 500，原因是什么？'
+                impact
+                  ? '可选，补充关注点。留空会自动分析业务影响、兼容性和回归风险。'
+                  : codeOnly
+                    ? '例如，订单提交后，库存扣减和支付回调分别在哪里处理？'
+                    : '描述你想排查的问题，例如：下单接口 14:00 之后大量 500，原因是什么？'
               }
               className="block w-full resize-none rounded-t-2xl bg-transparent px-5 pb-2 pt-5 text-base leading-7 text-foreground outline-none placeholder:text-muted-foreground"
             />
@@ -390,6 +487,7 @@ export function NewSession({ from }: { from?: string }) {
               />
             </div>
 
+            {impact && <ChangeRange path={path} paths={code} select={setRepository} value={range} change={setRange} preview={preview} />}
             <Collapse open={advanced} id="advanced-settings">
               <div className="grid gap-3 border-t border-border px-4 py-4 sm:grid-cols-2 sm:px-5">
                 <div className="space-y-1.5 sm:col-span-2">
@@ -522,7 +620,7 @@ export function NewSession({ from }: { from?: string }) {
                     'group rounded-full px-4 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none',
                   )}
                 >
-                  {codeOnly ? '开始提问' : '开始分析'}
+                  {impact ? '分析变更' : codeOnly ? '开始提问' : '开始分析'}
                   {create.isPending ? (
                     <Spinner />
                   ) : (
@@ -556,7 +654,7 @@ export function NewSession({ from }: { from?: string }) {
             </div>
           )}
           <p className="mt-2 hidden text-center text-xs text-muted-foreground sm:block">
-            Enter {codeOnly ? '开始提问' : '开始分析'} · Shift + Enter 换行
+            Enter {impact ? '分析变更' : codeOnly ? '开始提问' : '开始分析'} · Shift + Enter 换行
           </p>
 
           <Collapse open={!question.trim()} className="-mx-2">
@@ -565,7 +663,7 @@ export function NewSession({ from }: { from?: string }) {
                 试试这样问
               </h3>
               <div className="stagger grid gap-3 sm:grid-cols-2">
-                {(codeOnly ? CODE_SUGGESTIONS : SUGGESTIONS).map(({ tag, text, icon: Icon }) => (
+                {(impact ? IMPACT_SUGGESTIONS : codeOnly ? CODE_SUGGESTIONS : SUGGESTIONS).map(({ tag, text, icon: Icon }) => (
                   <button
                     key={text}
                     type="button"

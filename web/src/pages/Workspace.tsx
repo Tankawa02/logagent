@@ -38,6 +38,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react'
+import { comparisonOf, rangeLabel, TASK_LABEL, taskMode } from '../lib/tasks'
 import type { AskRequest } from '../components/ChatPanel'
 import {
   DropdownMenu,
@@ -58,6 +59,7 @@ import { TimelinePane } from '../components/TimelinePane'
 
 // 只在本人视图 / 触发对应弹窗时再加载，让只读分享页首屏不带上聊天 SDK 与本机文件浏览器
 const ChatPanel = lazy(() => import('../components/ChatPanel').then((m) => ({ default: m.ChatPanel })))
+
 const SessionSourcesDialog = lazy(() => import('../components/SessionSourcesDialog').then((m) => ({ default: m.SessionSourcesDialog })))
 const SharePanel = lazy(() => import('../components/SharePanel').then((m) => ({ default: m.SharePanel })))
 import { useToast } from '../components/Feedback'
@@ -136,7 +138,8 @@ export function Workspace({
   const owner = scope.kind === 'owner'
   const canChat = owner && !!meta.data?.can_chat
   // 能提问时主区是对话；只读（分享链接 / 未配置模型）时主区直接是报告
-  const codeOnly = session.data?.settings.mode === 'code'
+  const mode = taskMode(session.data?.settings)
+  const codeOnly = mode !== 'diagnose'
   const panels: Panel[] = canChat ? ['report', 'source'] : ['source']
   if (!codeOnly) panels.push('timeline')
   const panel = search.panel && panels.includes(search.panel) ? search.panel : undefined
@@ -261,7 +264,7 @@ export function Workspace({
           panels={panels}
           onPanel={(p) => openPanel(panel === p ? undefined : p)}
           onShare={owner ? () => setSharing(true) : undefined}
-          onEditSources={canChat ? () => setEditingSources(true) : undefined}
+          onEditSources={canChat && mode !== 'impact' ? () => setEditingSources(true) : undefined}
         />
 
         <div ref={row} className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -276,6 +279,7 @@ export function Workspace({
                   key={scope.name}
                   session={scope.name}
                   codeOnly={codeOnly}
+                  comparison={comparisonOf(info.settings)}
                   turns={info.turn_list}
                   live={live.data ?? null}
                   ask={ask}
@@ -288,7 +292,7 @@ export function Workspace({
               <div className="h-full overflow-auto">
                 {scope.kind === 'share' && (
                   <div className="border-b border-border bg-brand-soft px-4 py-2 text-xs text-brand-strong">
-                    只读分享视图 · {codeOnly ? '源码问答' : '日志内容已脱敏'} · 由 log-agent {meta.data?.version} 提供
+                    只读分享视图 · {codeOnly ? TASK_LABEL[mode] : '日志内容已脱敏'} · 由 log-agent {meta.data?.version} 提供
                   </div>
                 )}
                 {owner && meta.data && !meta.data.can_chat && (
@@ -342,7 +346,7 @@ export function Workspace({
                 {/* 大屏上标题栏的分段按钮一直可见，这里只放面板名；小屏覆盖层盖住了标题栏，才需要自己的切换 */}
                 {overlayPanel ? (
                   <PanelSwitch
-                    codeOnly={info.settings.mode === 'code'}
+                    codeOnly={taskMode(info.settings) !== 'diagnose'}
                     panels={panels}
                     panel={shownPanel}
                     onPanel={openPanel}
@@ -419,7 +423,7 @@ export function Workspace({
                       setAsk({ text, nonce: Date.now() })
                       openPanel(undefined)
                     }}
-                    onEditSources={canChat ? () => setEditingSources(true) : undefined}
+                    onEditSources={canChat && mode !== 'impact' ? () => setEditingSources(true) : undefined}
                   />
                 )}
               </div>
@@ -815,7 +819,7 @@ function MoreMenu({
                   <span className="min-w-0 flex-1">
                     复用来源
                     <span className="block text-xs text-muted-foreground">
-                      {codeOnly ? '使用相同源码新建问答' : '用同样的日志来源和源码新建分析'}
+                      {codeOnly ? '复用源码新建会话' : '用同样的日志来源和源码新建分析'}
                     </span>
                   </span>
                 </Link>
@@ -832,6 +836,7 @@ function MoreMenu({
 function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEditSources?: () => void }) {
   const [open, setOpen] = useState(false)
   const settings = info.settings as Record<string, string | number | null>
+  const comparison = comparisonOf(info.settings)
   const mcpServers = sessionMcpServers(info.settings)
   const logSkills = sessionLogSkills(info.settings)
   const range = settings.since || settings.until ? `${settings.since || '开头'} → ${settings.until || '结尾'}` : null
@@ -844,8 +849,11 @@ function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEd
   const missing = [...info.logs, ...info.code].some((ref) => ref.exists === false)
   const rows = [
     { label: '模型', value: info.model || '默认模型' },
-    ...(settings.mode === 'code'
-      ? [{ label: '任务', value: '源码问答' }]
+    ...(taskMode(settings) !== 'diagnose'
+      ? [
+          { label: '任务', value: TASK_LABEL[taskMode(settings)] },
+          ...(comparison ? [{ label: '对比范围', value: rangeLabel(comparison) }] : []),
+        ]
       : [
           { label: '时间范围', value: range ?? (info.logs.length === 0 && mcpServers.length + logSkills.length > 0 ? '不限' : '整份日志') },
           { label: '时区', value: settings.timezone ? String(settings.timezone) : 'UTC' },
@@ -1089,7 +1097,7 @@ function SessionHeader({
             {info.title || '新的分析'}
           </h1>
         )}
-        {info.settings.mode === 'code' && <Badge>源码问答</Badge>}
+        {taskMode(info.settings) !== 'diagnose' && <Badge>{TASK_LABEL[taskMode(info.settings)]}</Badge>}
         {assessment && (
           <span className="hidden shrink-0 @3xl:inline-flex">
             <Badge dot tone={assessment.tone}>
@@ -1122,9 +1130,9 @@ function SessionHeader({
                   <SessionInfoPopover info={info} onEditSources={onEditSources} />
                 </div>
               )}
-              <PanelSwitch codeOnly={info.settings.mode === 'code'} panels={panels} panel={panel} onPanel={onPanel} />
+              <PanelSwitch codeOnly={taskMode(info.settings) !== 'diagnose'} panels={panels} panel={panel} onPanel={onPanel} />
               <MoreMenu
-                codeOnly={info.settings.mode === 'code'}
+                codeOnly={taskMode(info.settings) !== 'diagnose'}
                 scope={scope}
                 turnNumber={turnNumber}
                 canChat={!!meta?.can_chat}
@@ -1227,14 +1235,14 @@ function ReportPane({
       )}
       {info.turn_list.length === 0 && (
         <Empty>
-          {info.settings.mode === 'code'
+          {taskMode(info.settings) !== 'diagnose'
             ? '提出第一个问题后，就能在这里查看回答和源码引用。'
             : '还没有报告。提出第一个问题后，结构化报告与证据核对会出现在这里。'}
         </Empty>
       )}
       {turn.isLoading && (
         <div className="animate-appear">
-          <Empty>{info.settings.mode === 'code' ? '加载回答…' : '加载报告…'}</Empty>
+          <Empty>{taskMode(info.settings) !== 'diagnose' ? '加载回答…' : '加载报告…'}</Empty>
         </div>
       )}
       {turn.error && (

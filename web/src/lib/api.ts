@@ -6,6 +6,9 @@ import type {
   ExperienceItem,
   Settings,
   SettingsUpdate,
+  Comparison,
+  ComparisonInput,
+  Project,
   CreateSessionBody,
   FeedbackRating,
   FsGlob,
@@ -136,6 +139,29 @@ function query(params: Record<string, string | number | undefined>): string {
 }
 
 export const api = {
+  projects: (ctx?: SignalSource) => request<{ items: Project[]; read_only: boolean }>('/api/projects', { signal: signalOf(ctx) }),
+  saveProject: ({ id, ...body }: Project) =>
+    request<Project>(id ? '/api/projects/' + encodeURIComponent(id) : '/api/projects', {
+      method: id ? 'PUT' : 'POST',
+      headers: CSRF_HEADERS,
+      body: JSON.stringify(body),
+    }),
+  deleteProject: (id: string) =>
+    request<{ ok: boolean }>('/api/projects/' + encodeURIComponent(id), { method: 'DELETE', headers: CSRF_HEADERS }),
+  revisions: (path: string, signal?: AbortSignal) =>
+    request<{ refs: string[]; commits: string[]; truncated: boolean }>('/api/git/revisions', {
+      method: 'POST',
+      headers: CSRF_HEADERS,
+      body: JSON.stringify({ path }),
+      signal,
+    }),
+  compare: (path: string, range: ComparisonInput, signal?: AbortSignal) =>
+    request<Comparison>('/api/git/compare', {
+      method: 'POST',
+      headers: CSRF_HEADERS,
+      body: JSON.stringify({ path, ...range }),
+      signal,
+    }),
   meta: (ctx?: SignalSource) => request<Meta>('/api/meta', { signal: signalOf(ctx), timeoutMs: 10_000 }),
   sessions: (q = '', signal?: AbortSignal) => request<SessionSummary[]>(`/api/sessions?${query({ q })}`, { signal }),
   session: (scope: Scope, signal?: AbortSignal) => request<SessionDetail>(scopeBase(scope), { signal }),

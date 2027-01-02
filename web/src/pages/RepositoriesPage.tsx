@@ -233,7 +233,7 @@ export function RepositoriesPage() {
     if (
       await confirm({
         danger: true,
-        title: oldOnly ? '清理所有仓库的闲置旧版本？' : force ? '强制清理被历史会话引用的快照？' : '清理这个本地快照？',
+        title: oldOnly ? '清理所有仓库的闲置旧版本？' : force ? '强制清理被项目或会话引用的快照？' : '清理这个本地快照？',
         description: (
           <div className="space-y-1.5">
             <span className="block break-all">
@@ -242,8 +242,8 @@ export function RepositoriesPage() {
             </span>
             {force && single && (
               <span className="block text-amber-800 dark:text-amber-200">
-                当前被 {single.sessions} 个历史会话引用{formatSessionTitles(single)}
-                。清理后这些会话的报告文字与结论不受影响，仅无法再在线查看该版本源码原文；如需继续追问，可在会话来源设置中切换至新版快照。
+                共有 {single.sessions} 项引用{formatSessionTitles(single)}
+                。清理后历史报告文字会保留，项目中的该目录和旧源码引用将失效。
               </span>
             )}
             {unbindDraft && <span className="block">将同时从「新建分析」草稿中移除该源码。</span>}
@@ -259,7 +259,12 @@ export function RepositoriesPage() {
 
   const applySnapshot = (item: RepositorySnapshot, group: RepositorySnapshot[], mode?: TaskMode) => {
     const currentDraft = readDraft()
-    writeDraft({ ...currentDraft, mode: mode ?? currentDraft.mode, code: selectSnapshot(currentDraft.code, item, group) })
+    writeDraft({
+      ...currentDraft,
+      mode: mode ?? currentDraft.mode,
+      ...(mode === 'impact' ? { repository: item.path, base: 'HEAD~1', head: 'HEAD', mergeBase: false } : {}),
+      code: selectSnapshot(currentDraft.code, item, group),
+    })
     void navigate({ to: '/' })
   }
 
@@ -458,7 +463,7 @@ export function RepositoriesPage() {
                     闲置旧版本 {old.length} 个（{formatBytes(oldBytes)} 可释放）
                   </span>
                 ) : (
-                  <span className="text-muted-foreground">{items.length} 个快照均在默认或会话引用中</span>
+                  <span className="text-muted-foreground">{items.length} 个快照均为当前版本或已被引用</span>
                 )}
               </div>
             </div>
@@ -534,6 +539,11 @@ export function RepositoriesPage() {
                       <Button size="sm" disabled={busy} onClick={() => applySnapshot(activeGroup[0], activeGroup, 'code')}>
                         源码问答
                       </Button>
+                      {activeGroup[0].method === 'git' && (
+                        <Button size="sm" disabled={busy} onClick={() => applySnapshot(activeGroup[0], activeGroup, 'impact')}>
+                          变更分析
+                        </Button>
+                      )}
                       <Button
                         variant="primary"
                         size="sm"
@@ -612,7 +622,7 @@ export function RepositoriesPage() {
                               </Badge>
                             ) : snap.sessions > 0 ? (
                               <Badge tone="green" size="xs" title={snap.session_titles?.join('、') || undefined}>
-                                {snap.sessions} 会话引用
+                                {snap.sessions} 项引用
                               </Badge>
                             ) : inDraft ? (
                               <Badge tone="blue" size="xs">
@@ -639,7 +649,7 @@ export function RepositoriesPage() {
                                   running
                                     ? '有分析会话正在运行，暂不可清理'
                                     : snap.sessions > 0
-                                      ? '强制清理快照（被历史会话引用）'
+                                      ? '强制清理快照（被项目或会话引用）'
                                       : inDraft
                                         ? '清理快照（同时从新建草稿移出）'
                                         : '清理快照'
