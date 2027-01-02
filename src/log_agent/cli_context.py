@@ -111,6 +111,7 @@ def _base_rows(
     skill_sources=(),
     mcp=None,
     log_skills=None,
+    code_only: bool = False,
 ) -> list[tuple[str, Text | str]]:
     from . import redact
     from .logfile import open_log
@@ -138,7 +139,7 @@ def _base_rows(
         Text("\n".join(display_path(p, width) for p in code_paths)) if code_paths else Text("（无）", style="muted")
     )
     rows: list[tuple[str, Text | str]] = [
-        ("日志", log_value),
+        ("任务", "源码问答") if code_only else ("日志", log_value),
         ("源码", code_value),
         ("模型", Text(model, style="accent")),
     ]
@@ -153,7 +154,8 @@ def _base_rows(
 
     from .timefilter import default_timezone, default_window
 
-    rows.append(("时区", str(default_timezone())))
+    if not code_only:
+        rows.append(("时区", str(default_timezone())))
     if default_window():
         rows.append(("时间", Text(default_window().describe(), style="accent")))
     rows.append(("脱敏", Text("开启", style="ok") if redact.is_enabled() else Text("已关闭", style="warn")))

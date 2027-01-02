@@ -149,3 +149,24 @@ def test_clip_line_centers_on_match() -> None:
     clipped = clip_line(text, 500, focus=3000)
     assert "provider=nexmo" in clipped
     assert clipped.startswith("… ") and "6014" in clipped
+
+
+def test_code_mode_limits_both_main_and_delegated_tools(code_repo: Path) -> None:
+    from log_agent.task_mode import TaskMode, code_message
+
+    model = _RecordingModel(script=[
+        tool_call("task", "t1", subagent_type="general-purpose", description=f"查 {code_repo} 的支付入口"),
+        tool_call("read_code_file", "r1", code_dir=str(code_repo), rel_path="app/order.py"),
+        AIMessage(content="入口在 `app/order.py:1`。"),
+        AIMessage(content="支付由 `app/order.py:1-3` 处理。"),
+    ], calls=[])
+    graph = build_agent(model=model, task_mode=TaskMode.CODE, structured="extract")
+    graph.invoke({"messages": [{"role": "user", "content": code_message([str(code_repo)], "支付入口？")}]})
+    assert not hasattr(graph, "log_agent_post")
+    assert len(model.calls) == 4
+    assert "task" in model.calls[0]["tools"] and "task" not in model.calls[1]["tools"]
+    for call in model.calls:
+        assert "源码问答" in call["system"]
+        assert {"read_code_file", "grep_code", "list_code_files", "diff_refs"} <= set(call["tools"])
+        assert not set(call["tools"]) & {"log_overview", "read_log_chunk", "search_logs", "execute", "write_file"}
+        assert "log-investigator" not in call["tools"].get("task", "")

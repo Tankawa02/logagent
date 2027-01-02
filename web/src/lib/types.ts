@@ -168,7 +168,7 @@ export interface TurnPayload {
   turn: number
   schema_version?: number
   analysis: Analysis | null
-  structured_status: 'valid' | 'invalid' | 'missing'
+  structured_status: 'valid' | 'invalid' | 'missing' | 'not_applicable'
   evidence_check: EvidenceCheck | null
   generated_at: string | null
   question: string
@@ -408,8 +408,11 @@ export interface ModelList {
   models: string[]
 }
 
+export type TaskMode = 'diagnose' | 'code'
+
 export interface CreateSessionBody {
-  logs: string[]
+  mode?: TaskMode
+  logs?: string[]
   code: string[]
   mcp?: string[]
   log_skills?: string[]
@@ -422,7 +425,7 @@ export interface CreateSessionBody {
 }
 
 export interface SessionSourcesBody {
-  logs: string[]
+  logs?: string[]
   code: string[]
   mcp?: string[]
   log_skills?: string[]

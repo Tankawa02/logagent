@@ -481,10 +481,13 @@ def run_turn(
     from ..compare import parse_range
     from ..experience import open_session as open_experience
     from ..export import build_payload
+    from ..task_mode import TaskMode, code_message
     from .app import _redacted_copy
     from .attachments import build_content, describe
 
     settings = dict(info.settings)
+    mode = TaskMode.from_settings(settings)
+    code_only = mode == TaskMode.CODE
     pending_note = settings.pop("pending_note", None)
     attachments = attachments or []
     similar: list[dict[str, Any]] = []
@@ -532,7 +535,7 @@ def run_turn(
 
         # 先到的停止请求也要形成可追溯的轮次；不连接 MCP、不启动模型，不消费待发送的来源更改。
         if cancelled.is_set():
-            return save(TurnResult(interrupted=True), list(info.logs))
+            return save(TurnResult(interrupted=True, task_mode=mode), list(info.logs))
         with ExitStack() as stack:
             stack.enter_context(timefilter.override_timezone(settings.get("timezone") or "UTC"))
             stack.enter_context(logfile.override_forced_encoding(settings.get("encoding") or None))
@@ -546,7 +549,7 @@ def run_turn(
             config = _run_config(max_steps, info.name)
 
             memory = _open_memory(memory_path, memory_mode, info)
-            experience = open_experience(info.code, info.name, path=experience_path)
+            experience = None if code_only else open_experience(info.code, info.name, path=experience_path)
             if experience is not None:
                 current = store.get(info.name)
                 experience.turn = (current.turns if current else info.turns) + 1
@@ -554,7 +557,7 @@ def run_turn(
             safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", info.name).strip("_") or "session"
             staging_root = (uploads_dir or (db_path.parent / "uploads")).expanduser().resolve()
             skill_session = None
-            requested_skills = settings.get("log_skills")
+            requested_skills = None if code_only else settings.get("log_skills")
             if isinstance(requested_skills, list) and requested_skills:
                 from ..log_skills import LogSkillSession, discover, select
 
@@ -566,7 +569,7 @@ def run_turn(
             can_run_skill = skill_session is not None and skill_session.runnable
 
             mcp_session = None
-            requested_mcp = settings.get("mcp")
+            requested_mcp = None if code_only else settings.get("mcp")
             if isinstance(requested_mcp, list) and requested_mcp:
                 from ..config import ConfigError, load_config
                 from ..mcp_client import McpSession
@@ -593,7 +596,7 @@ def run_turn(
                         )
 
             if cancelled.is_set():
-                return save(TurnResult(interrupted=True), list(info.logs))
+                return save(TurnResult(interrupted=True, task_mode=mode), list(info.logs))
             checkpointer = SqliteSaver(conn)
             factory_kwargs: dict[str, Any] = {
                 "model": info.model,
@@ -607,13 +610,18 @@ def run_turn(
                 factory_kwargs["mcp"] = mcp_session
             if skill_session is not None:
                 factory_kwargs["log_skills"] = skill_session
+            if code_only:
+                factory_kwargs["task_mode"] = mode
             agent = agent_factory(**factory_kwargs)
             try:
                 first_turn = checkpointer.get(config) is None
             except Exception:
                 first_turn = True
-            message = (_build_context_message(info.logs, info.code, question, baseline) if first_turn else question)
-            if first_turn:
+            message = question
+            if first_turn and code_only:
+                message = code_message(info.code, question)
+            elif first_turn:
+                message = _build_context_message(info.logs, info.code, question, baseline)
                 from ..cases import first_turn_hint
 
                 hint, similar = first_turn_hint(conn, info.logs, info.code, info.name)

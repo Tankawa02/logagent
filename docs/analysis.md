@@ -30,7 +30,7 @@ JSON `schema_version: 2` 保留原有 `report`、`logs`、`code`、`settings`、
 | `issues[].open_questions`、`recommendations` | 待确认项、处理建议（字符串列表） |
 | `issues[].reproduction_conditions`、`verification_steps` | 复现条件与验证方法（字符串列表） |
 | `analysis.open_questions` | 整轮分析的待确认项 |
-| `structured_status` | `valid` / `missing` / `invalid`，结构化字段校验结果 |
+| `structured_status` | 问题排查校验结果为 `valid` / `missing` / `invalid`，源码问答为 `not_applicable` |
 | `evidence_check` | 证据回查结果：`status`、各状态计数与逐条 `items`，见下方「证据回查」 |
 | `view`、`rendered_report` | 所选用途及其 Markdown 正文；JSON 始终保留全部结构化数据 |
 
@@ -38,7 +38,9 @@ JSON `schema_version: 2` 保留原有 `report`、`logs`、`code`、`settings`、
 `generated_at` 记录原生成时间。以后修改会话范围或来源不会改写已保存的报告快照。
 来源路径不是文件内容快照；原文件修改或删除后，引用内容不保证仍可复查。
 
-模型在正文末尾提供专用 JSON 附录，本地严格校验字段类型、枚举、行号范围和判定与问题列表的一致性。
+`settings.mode` 为 `code` 时，`report` 保存源码问答的 Markdown 正文。`analysis`、`finding` 和 `evidence_check` 均为 `null`，不会执行故障判定或证据回查。
+
+问题排查模式下，模型在正文末尾提供专用 JSON 附录，本地严格校验字段类型、枚举、行号范围和判定与问题列表的一致性。
 这属于格式校验，不代表证据与根因已经人工核实。缺失或无效时 `analysis: null`、`finding: null`，
 保留原始回答并提示无法判定；旧版纯文本报告仍可导出，但不会从文字猜造问题列表。
 中断或失败时即使已有结构化数据，顶层 `finding` 仍为 `null`，应先检查 `status`。

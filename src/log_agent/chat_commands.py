@@ -50,9 +50,15 @@ def register(name: str, description: str) -> Callable[[Handler], Handler]:
     return decorate
 
 
+_DIAGNOSE_ONLY = {"/add-log", "/remove-log", "/window", "/baseline", "/mcp", "/save-ticket", "/save-brief"}
+
+
 def dispatch(state: ChatSession, text: str) -> CommandResult:
     command, _, arg = text.partition(" ")
     command = command.lower()
+    if command in _DIAGNOSE_ONLY and state.code_only:
+        console.print(Text(f"{command} 仅适用于问题排查模式。", style="warn"))
+        return CommandResult()
     spec = COMMANDS.get(command)
     if spec is None:
         console.print(Text(f"未知命令 {command}，输入 /help 查看可用命令。", style="warn"))
@@ -87,11 +93,13 @@ def _add_sources(command: str, arg: str, log_paths: list[str], code_paths: list[
     return [] if path in code_paths else [path]
 
 
-def _print_help() -> None:
+def _print_help(code_only: bool = False) -> None:
     grid = Table.grid(padding=(0, 2))
     grid.add_column(style="accent", no_wrap=True)
     grid.add_column(style="muted")
     for spec in COMMANDS.values():
+        if code_only and spec.name in _DIAGNOSE_ONLY:
+            continue
         grid.add_row(spec.name, spec.description)
     grid.add_row("Ctrl+C", "回答中按下只中断当前这一轮；在输入框按下退出")
     console.print(grid)
@@ -99,19 +107,21 @@ def _print_help() -> None:
 
 @register("/help", "显示可用命令")
 def show_help(state: ChatSession, command: str, arg: str) -> None:
-    _print_help()
+    _print_help(state.code_only)
 
 
 @register("/history", "列出当前会话历史，/history [关键词] 搜索问题和回答")
 def history(state: ChatSession, command: str, arg: str) -> None:
     entries = state.store.history(state.session, arg.strip())
-    table = Table("轮次", "时间", "状态 / 异常判定", "问题", "结论", box=glyphs.box)
+    table = Table("轮次", "时间", "状态" if state.code_only else "状态 / 异常判定", "问题", "摘要", box=glyphs.box)
     for number, entry in entries:
-        assessment = (entry.get("analysis") or {}).get("assessment", "unknown")
+        status = entry.get("status", "未知")
+        if not state.code_only:
+            status += " / " + (entry.get("analysis") or {}).get("assessment", "unknown")
         table.add_row(
             str(number),
             Text(entry.get("generated_at") or "未知"),
-            Text(f"{entry.get('status', '未知')} / {assessment}"),
+            Text(status),
             Text(entry.get("question", "")),
             Text(entry.get("summary") or "未保存结论"),
         )
@@ -143,7 +153,8 @@ def show_report(state: ChatSession, command: str, arg: str) -> None:
 
 @register("/settings", "查看有效模型、时区、时间范围、基线和预算")
 def show_settings(state: ChatSession, command: str, arg: str) -> None:
-    rows = [(key, str(value) if value is not None else "未设置") for key, value in state.settings.items()]
+    hidden = {"since", "until", "timezone", "baseline", "encoding"} if state.code_only else set()
+    rows = [(key, str(value) if value is not None else "未设置") for key, value in state.settings.items() if key not in hidden]
     rows.extend([("model", state.model), ("脱敏", "关闭" if state.no_redact else "开启")])
     console.print(info_panel(rows, "有效分析设置", state.session))
 
@@ -200,7 +211,7 @@ def remove_source(state: ChatSession, command: str, arg: str) -> None:
 @register("/sources", "查看当前会话使用的日志、源码、MCP 与日志查询 skill")
 def show_sources(state: ChatSession, command: str, arg: str) -> None:
     rows = _base_rows(state.log_paths, state.code_paths, state.model, state.base_url, state.skill_sources, mcp=state.mcp,
-                      log_skills=state.log_skills)
+                      log_skills=state.log_skills, code_only=state.code_only)
     console.print(info_panel(rows, "当前会话", state.session))
 
 
@@ -275,7 +286,7 @@ def add_sources(state: ChatSession, command: str, arg: str) -> None:
             state.mem.project = project_key(state.code_paths)
     state.refresh_sources()
     if not state.first_turn:
-        note = f"补充：我新增了{kind}，之后排查可以一并使用：\n" + "\n".join(f"  - {p}" for p in added)
+        note = f"补充：我新增了{kind}，之后回答时可以一并使用：\n" + "\n".join(f"  - {p}" for p in added)
         state.source_note = f"{state.source_note}\n\n{note}" if state.source_note else note
     for path in added:
         console.print(Text.assemble((f"{glyphs.ok} 已追加{kind} ", "ok"), (path, "accent")))

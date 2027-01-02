@@ -125,7 +125,7 @@ describe('ChatPanel 存档与排队', () => {
     await finish(2, 'ok')
     await screen.findByText(/已保存为第 2 轮/)
     expect(pending).toHaveLength(2)
-    fireEvent.click(screen.getByText('仍然发送'))
+    fireEvent.click(await screen.findByText('仍然发送'))
     await finish(3, 'ok')
     await screen.findByText(/已保存为第 3 轮/)
     expect(pending).toHaveLength(3)

@@ -17,6 +17,7 @@ from .experience import ExperiencePromptMiddleware, ExperienceSession
 from .memory import MemoryPromptMiddleware, MemorySession, build_suggest_tool
 from .report import EXTRACT_INSTRUCTIONS, REPORT_INSTRUCTIONS
 from .skills import build_skills, resolve_skill_sources
+from .task_mode import CODE_PROMPT, TaskMode
 from .tools import as_langchain_tools
 
 # 从模型请求里剔除的 deepagents 内置工具（0.7 起多了 delete）：
@@ -79,9 +80,10 @@ class _HarnessOverrides(AgentMiddleware):
     这里只需要处理工具列表；契约测试会盯住上游是否又往系统提示词里加了东西。
     """
 
-    def __init__(self, task_description: str | None = None):
+    def __init__(self, task_description: str | None = None, *, code_only: bool = False):
         super().__init__()
         self.task_description = task_description
+        self.code_only = code_only
 
     def _patch(self, request):
         tools = []
@@ -90,7 +92,8 @@ class _HarnessOverrides(AgentMiddleware):
             if name in _HIDDEN_TOOLS:
                 continue
             if name == "read_file":
-                tool = _with_description(tool, _READ_FILE_DESCRIPTION)
+                description = "分段读取内部转存的工具结果和压缩历史。读取源码请用 read_code_file。"
+                tool = _with_description(tool, description if self.code_only else _READ_FILE_DESCRIPTION)
             elif name == "task" and self.task_description is not None:
                 tool = _with_description(tool, self.task_description)
             tools.append(tool)
@@ -231,14 +234,14 @@ _SUBAGENT_PROMPT = """你是日志排查团队里负责取证的子代理，由�
 """
 
 _LOG_TOOLS = ("list_log_files", "log_overview", "compare_windows", "aggregate_logs", "search_logs", "trace_request", "read_log_chunk", "decode_value")
-_CODE_TOOLS = ("list_code_files", "grep_code", "read_code_file", "recent_changes", "show_commit", "diff_refs", "blame_lines", "decode_value")
+_CODE_TOOLS = ("list_code_files", "grep_code", "read_code_file", "recent_changes", "show_commit", "diff_refs", "blame_lines")
 
 
 def _subagent_lines(subagents: list[dict]) -> str:
     return "\n".join(f"- {s['name']}: {s['description']}" for s in subagents)
 
 
-def _subagents(tools: list, mcp_tools: Sequence[Any] = ()) -> list[dict]:
+def _subagents(tools: list, mcp_tools: Sequence[Any] = (), *, code_only: bool = False) -> list[dict]:
     by_name = {t.name: t for t in tools}
 
     def pick(names: tuple[str, ...]) -> list:
@@ -248,10 +251,17 @@ def _subagents(tools: list, mcp_tools: Sequence[Any] = ()) -> list[dict]:
         return {
             "name": name,
             "description": description,
-            "system_prompt": _SUBAGENT_PROMPT,
+            "system_prompt": CODE_PROMPT if code_only else _SUBAGENT_PROMPT,
             "tools": spec_tools,
-            "middleware": [_HarnessOverrides()],
+            "middleware": [_HarnessOverrides(code_only=code_only)],
         }
+
+    if code_only:
+        # 同名覆盖上游的默认子代理，保证委派时也只能读取已选源码。
+        return [
+            spec(name, "只读源码，核实指定模块的调用链和分支条件，返回文件路径和行号。", pick(_CODE_TOOLS))
+            for name in ("code-investigator", "general-purpose")
+        ]
 
     general_desc = (
         "同时需要查日志、外部 MCP 数据和读源码的独立子问题，原样返回关键日志行、远程摘录、代码片段与行号。"
@@ -264,7 +274,7 @@ def _subagents(tools: list, mcp_tools: Sequence[Any] = ()) -> list[dict]:
             "只读源码的取证子代理：定位某段逻辑（路由、降级、兜底、配置读取等）并把判断条件和依赖读全，"
             "也能查 git 提交历史与 blame，判断某段代码是不是最近改过，"
             "原样返回关键代码片段与行号。",
-            pick(_CODE_TOOLS),
+            pick((*_CODE_TOOLS, "decode_value")),
         ),
         spec(
             "log-investigator",
@@ -327,11 +337,12 @@ def build_agent(
     subagent_model: str | None = None,
     fallback_models: Sequence[str] | None = None,
     structured: str | None = None,
+    task_mode: TaskMode = TaskMode.DIAGNOSE,
     experience: ExperienceSession | None = None,
     mcp: Any = None,
     log_skills: Any = None,
 ):
-    """创建并返回一个配置好的日志分析 deep agent。
+    """创建问题排查或源码问答 agent。
 
     Args:
         model: provider:model 格式的模型字符串，默认使用 OpenAI。
@@ -348,6 +359,7 @@ def build_agent(
             默认读环境变量 LOG_AGENT_SUBAGENT_MODEL，都没有时与主模型相同。
         fallback_models: 备用模型，主模型重试后仍失败（429 / 5xx / 超时）时按顺序切换；
             默认读 LOG_AGENT_FALLBACK_MODELS（逗号分隔）。
+        task_mode: 问题排查（默认）或仅使用源码与 Git 查询进行问答。
         structured: 结构化报告的产出方式 inline / extract / auto，默认读 LOG_AGENT_STRUCTURED，缺省 auto
             （见 postprocess.py）。
         experience: 本次运行的经验上下文（见 experience.py）。传入后把相关的排查经验追加到系统提示词末尾，
@@ -357,14 +369,19 @@ def build_agent(
     """
     from .postprocess import PostProcessor, normalize_mode
 
+    code_only = task_mode == TaskMode.CODE
+    if code_only:
+        mcp = log_skills = experience = skill_dirs = None
     mode = normalize_mode(structured if structured is not None else os.environ.get("LOG_AGENT_STRUCTURED"))
     resolved_model = _resolve_chat_model(model, base_url)
     sub_name = subagent_model if subagent_model is not None else os.environ.get("LOG_AGENT_SUBAGENT_MODEL", "")
     fallback_names = list(fallback_models) if fallback_models is not None else _env_models("LOG_AGENT_FALLBACK_MODELS")
     fallbacks = [_resolve_chat_model(name, base_url) for name in fallback_names if name and name != model]
     tools = as_langchain_tools()
+    if code_only:
+        tools = [t for t in tools if t.name in _CODE_TOOLS]
     mcp_tools = list(getattr(mcp, "tools", ()) or ()) if mcp is not None else []
-    subagents = _subagents(tools, mcp_tools=mcp_tools)
+    subagents = _subagents(tools, mcp_tools=mcp_tools, code_only=code_only)
     # 按"最后一条用户消息"区分每一轮 / 每次委派，主代理和各子代理共用一个实例也不会串
     readonly_mcp = getattr(mcp, "readonly_tool_names", ()) if mcp is not None else ()
     skill_tools = list(getattr(log_skills, "tools", ()) or ()) if log_skills is not None else []
@@ -380,14 +397,17 @@ def build_agent(
         # 子代理也挂上：子代理模型挂掉时同样切到备用模型，而不是让整个 task 失败
         for spec in subagents:
             spec["middleware"] = [*spec["middleware"], ModelFallbackMiddleware(*fallbacks)]
+    task_description = (
+        "仅委派独立的源码查询，写明目录和具体问题。可用的子代理：\n{agents}" if code_only else _TASK_DESCRIPTION
+    )
     middleware: list[AgentMiddleware] = [
-        _HarnessOverrides(task_description=_TASK_DESCRIPTION.format(agents=_subagent_lines(subagents))),
+        _HarnessOverrides(task_description.format(agents=_subagent_lines(subagents)), code_only=code_only),
         dedupe,
     ]
     if budget is not None:
         # 放在最后：它要看到其它中间件处理完的工具列表和系统提示词，再整体去掉工具、追加收尾指令
         for spec in subagents:
-            spec["middleware"] = [*spec["middleware"], BudgetMiddleware(budget, subagent=True)]
+            spec["middleware"] = [*spec["middleware"], BudgetMiddleware(budget, subagent=True, code_only=code_only)]
     # skill 只挂在主代理上：子代理只做主代理委派的窄取证任务，需要手册里的要点时由主代理写进 description。
     backend, skills_middleware = build_skills(resolve_skill_sources(skill_dirs) if skill_dirs is not None else [])
     if skills_middleware is not None:
@@ -406,19 +426,22 @@ def build_agent(
     if log_skills is not None:
         middleware.append(LogSkillPromptMiddleware(log_skills))
     if budget is not None:
-        middleware.append(BudgetMiddleware(budget))
+        middleware.append(BudgetMiddleware(budget, code_only=code_only))
     if fallbacks:
         # 放在最内层：前面的中间件改好的请求（工具列表、系统提示词）原样交给备用模型
         middleware.append(ModelFallbackMiddleware(*fallbacks))
     graph = create_deep_agent(
         model=resolved_model,
         tools=main_tools,
-        system_prompt=_system_prompt(mode),
+        system_prompt=CODE_PROMPT if code_only else _system_prompt(mode),
         subagents=subagents,
         middleware=middleware,
         backend=backend,
         checkpointer=checkpointer,
     )
+    graph.log_agent_mode = task_mode
+    if code_only:
+        return graph
     # StreamRenderer.run 收尾时取用：结构化抽取与证据修正（测试里的脚本化 agent 没有这个属性，行为不变）
     repair = os.environ.get("LOG_AGENT_EVIDENCE_REPAIR", "on").strip().lower() not in ("off", "false", "0", "no")
     post_model, post_fallbacks = _post_models(model, resolved_model, sub_model, fallbacks, base_url)

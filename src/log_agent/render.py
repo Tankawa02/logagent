@@ -55,6 +55,7 @@ from .render_tools import (
 )
 from .report import visible_report
 from .subtrace import SubagentTracker
+from .task_mode import TaskMode
 from .term import REFRESH_PER_SECOND, console, glyphs
 from .trace_capture import OUTPUT_CHARS, TOOL_OUTPUT_CHARS, clip, input_delta, output_detail, tool_output_text
 from .usage import add_usage, empty_usage
@@ -558,6 +559,7 @@ class StreamRenderer:
         if not self.silent:
             print_stats(elapsed, usage, self._total_tools(), self.interrupted or bool(error))
         result = TurnResult(
+            task_mode=getattr(agent, "log_agent_mode", TaskMode.DIAGNOSE),
             report="\n\n".join(self.answer_parts),
             elapsed=round(elapsed, 3),
             usage=usage,
@@ -581,6 +583,8 @@ class StreamRenderer:
         return result
 
     def _postprocess(self, agent: Any, post: Any, question: str, result: TurnResult) -> None:
+        if result.task_mode == TaskMode.CODE:
+            return
         # 先记下已发生的调用；中断只跳过后续步骤，不丢已返回的结果和用量。
         experience = getattr(agent, "log_agent_experience", None)
         if experience is not None:

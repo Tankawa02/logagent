@@ -20,6 +20,8 @@ from typing import Any
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
+from ..task_mode import TaskMode
+
 MAX_ENTRIES = 2000
 _MODELS_TTL = 300.0
 _models_cache: dict[str | None, tuple[float, list[str]]] = {}
@@ -27,6 +29,7 @@ _models_lock = threading.Lock()
 
 
 class CreateSessionRequest(BaseModel):
+    mode: TaskMode = TaskMode.DIAGNOSE
     logs: list[str] = Field(default_factory=list)
     code: list[str] = Field(default_factory=list)
     mcp: list[str] = Field(default_factory=list)
@@ -252,6 +255,9 @@ def validate_request(
     from ..timefilter import parse_bound, parse_timezone
 
     raw_logs = [p.strip() for p in body.logs if p and p.strip()]
+    code_only = body.mode == TaskMode.CODE
+    if code_only and any((raw_logs, body.mcp, body.log_skills, body.since, body.until, body.baseline, body.encoding)):
+        raise HTTPException(400, "源码问答不支持日志来源、时间范围或基线，请使用问题排查模式")
     mcp_names = parse_mcp_flag(body.mcp)
     if mcp_names:
         try:
@@ -267,7 +273,7 @@ def validate_request(
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
-    if not raw_logs and not mcp_names and not any(skill.runnable for skill in log_skills):
+    if not code_only and not raw_logs and not mcp_names and not any(skill.runnable for skill in log_skills):
         raise HTTPException(400, NOT_RUNNABLE if log_skills else "请至少选择一种日志来源：日志文件、MCP 服务或日志查询 skill")
     if "-" in raw_logs:
         raise HTTPException(400, "网页里不能从标准输入读取日志，请选择日志文件")
@@ -290,6 +296,8 @@ def validate_request(
             raise HTTPException(400, f"源码目录不存在：{path}")
         if str(path) not in code:
             code.append(str(path))
+    if code_only and not code:
+        raise HTTPException(400, "源码问答需要至少一个源码目录")
 
     def clean(value: str | None) -> str | None:
         return value.strip() or None if isinstance(value, str) else None
@@ -320,6 +328,8 @@ def validate_request(
         "encoding": encoding, "budget": None, "max_steps": 120, "base_url": None,
         "no_redact": False, "origin": "chat",
     }
+    if code_only:
+        settings["mode"] = body.mode.value
     if mcp_names:
         settings["mcp"] = mcp_names
     if log_skills:

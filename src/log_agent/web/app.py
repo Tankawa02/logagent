@@ -32,6 +32,7 @@ from ..db import connect_db
 from ..evidence import SourceResolver, parse_mcp_source
 from ..redact import mask_private_keys, redact_log
 from ..sessions import SessionInfo, SessionStore
+from ..task_mode import TaskMode, code_context
 from .shares import ShareStore
 from .sources import ViewSourceResolver
 from .workspace import CreateSessionRequest
@@ -153,7 +154,7 @@ def _session_dict(info: SessionInfo) -> dict[str, Any]:
         "origin": origin,
         "title": info.title,
         "logs": [{"path": p, "name": Path(p).name, "exists": Path(p).is_file()} for p in info.logs],
-        "code": [{"path": p, "name": Path(p).name} for p in info.code],
+        "code": [{"path": p, "name": Path(p).name, "exists": Path(p).is_dir()} for p in info.code],
         "model": info.model,
         "turns": info.turns,
         "total_tokens": info.total_tokens,
@@ -179,7 +180,7 @@ def _shared_session_dict(info: SessionInfo) -> dict[str, Any]:
         "total_tokens": info.total_tokens,
         "created_at": info.created_at,
         "updated_at": info.updated_at,
-        "settings": {key: info.settings[key] for key in ("since", "until", "timezone", "baseline", "mcp", "log_skills")
+        "settings": {key: info.settings[key] for key in ("mode", "since", "until", "timezone", "baseline", "mcp", "log_skills")
                      if key in info.settings},
     }
 
@@ -196,7 +197,7 @@ def _shared_copy(value: Any, info: SessionInfo) -> Any:
         return [_shared_copy(item, info) for item in value]
     if isinstance(value, dict):
         result = {key: _shared_copy(
-            {k: v for k, v in item.items() if k in {"since", "until", "timezone", "baseline", "mcp", "log_skills"}}
+            {k: v for k, v in item.items() if k in {"mode", "since", "until", "timezone", "baseline", "mcp", "log_skills"}}
             if key == "settings" and isinstance(item, dict) else item, info,
         ) for key, item in value.items()}
         # Browser source handles use URL separators, including on Windows hosts.
@@ -281,6 +282,7 @@ class SessionPatchRequest(BaseModel):
 
 
 class SessionSourcesRequest(BaseModel):
+    mode: TaskMode | None = None
     logs: list[str] = Field(default_factory=list)
     code: list[str] = Field(default_factory=list)
     mcp: list[str] | None = None
@@ -428,7 +430,9 @@ def create_app(config: WebConfig) -> FastAPI:
         if live is not None and not live.done:
             raise HTTPException(409, "分析正在进行，请等这一轮结束后再上传日志文件")
         with _connect(config) as conn:
-            _load(conn, scope.name)
+            _, info = _load(conn, scope.name)
+            if TaskMode.from_settings(info.settings) == TaskMode.CODE:
+                raise HTTPException(400, "源码问答不支持上传日志")
 
         result = await _receive_upload(request, filename)
         with _connect(config) as conn:
@@ -535,12 +539,15 @@ def create_app(config: WebConfig) -> FastAPI:
         with _connect(config) as conn:
             store, info = _load(conn, scope.name)
             current = info.settings
+            mode = TaskMode.from_settings(current)
+            if body.mode is not None and body.mode != mode:
+                raise HTTPException(400, "切换任务模式请新建会话")
             next_mcp = list(current.get("mcp") or []) if body.mcp is None else list(body.mcp)
             next_skills = list(current.get("log_skills") or []) if body.log_skills is None else list(body.log_skills)
             mcp_cwd = config.settings.cwd if config.settings is not None else None
             logs, code, checked = validate_request(
                 CreateSessionRequest(
-                    logs=body.logs, code=body.code, mcp=next_mcp, log_skills=next_skills,
+                    mode=mode, logs=body.logs, code=body.code, mcp=next_mcp, log_skills=next_skills,
                     since=body.since, until=body.until, baseline=body.baseline,
                     timezone=current.get("timezone"), encoding=current.get("encoding"),
                 ),
@@ -566,7 +573,9 @@ def create_app(config: WebConfig) -> FastAPI:
             if not changed_sources and not changed_window:
                 return _session_dict(info)
             # 没提问过的会话第一轮本来就会带上完整的来源说明，不用额外提醒
-            if info.turns:
+            if info.turns and mode == TaskMode.CODE:
+                settings["pending_note"] = "源码范围已更新。\n" + code_context(code)
+            elif info.turns:
                 baseline = parse_range(settings["baseline"]) if settings.get("baseline") else None
                 note = describe_source_change(info, logs, code)
                 if checked_mcp != prev_mcp:
@@ -766,7 +775,10 @@ def create_app(config: WebConfig) -> FastAPI:
         missing_code = [p for p in info.code if not Path(p).is_dir()]
         if missing_code:
             raise HTTPException(409, "会话使用的源码快照已被清理或不存在，请先在来源设置里重新选择版本或移除该源码目录")
-        if not info.logs and not info.settings.get("mcp") and not info.settings.get("log_skills"):
+        if TaskMode.from_settings(info.settings) == TaskMode.CODE:
+            if not info.code:
+                raise HTTPException(409, "当前会话没有可用的源码目录，请先在来源设置中添加源码")
+        elif not info.logs and not info.settings.get("mcp") and not info.settings.get("log_skills"):
             raise HTTPException(409, "当前会话没有可用的日志来源，请先在来源设置中添加日志文件、MCP 服务或日志查询 skill")
         return _start_turn(config, info, question, body, attachments)
 

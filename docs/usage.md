@@ -30,10 +30,29 @@ log-agent doctor --ping --ping-timeout 60
 `--command inspect` 不调用模型，`--ping` 会跳过。检查发现问题（含 `--ping` 失败）退出码为 1，参数或配置解析错误为 2。
 依赖缺失或版本不匹配时，可运行 `uv sync` 按项目锁文件同步。
 
-工具提供两种模式：
+用 `analyze` 单次提问，或用 `chat` 进入多轮对话。两个命令都默认使用问题排查模式（`--mode diagnose`），也都支持源码问答。
 
-- **`analyze`** — 单次一问一答，跑完出一份报告就结束。适合快速排查；结果默认存为会话，之后能在网页里看、继续追问。
-- **`chat`** — 多轮对话，agent 记住整段对话和已读过的日志，可以连续追问。适合深入排查。
+## 源码问答
+
+`--mode code` 需要至少一个源码目录。可以多次传入 `-c`，混用本地目录和远程仓库。无需提供日志。
+
+```bash
+# 单次提问，保存为名为 orders 的会话，并导出 Markdown
+log-agent analyze --mode code -c ./orders -q "订单状态在哪些条件下会改变？" -s orders -o answer.md
+
+# 续问时自动恢复模式、源码和对话历史
+log-agent chat -s orders
+
+# 新开多轮会话，跨仓库追踪接口调用
+log-agent chat --mode code -c ./gateway -c ./orders
+```
+
+省略 `-q` 时，`analyze --mode code` 会先梳理项目入口、核心模块和主要流程。多轮会话中可用 `/add-code` 追加目录，`/save` 保存回答。
+模型可以只读搜索源码、阅读指定行和查询已有 Git 历史。ZIP 快照只包含当前版本的文件，无法提供 Git 历史。
+回答以 Markdown 展示，关键位置用 `app/order.py:12-24` 这类引用标注。也可以在 Web 会话页点击引用查看上下文。
+
+源码问答会跳过默认 MCP 服务、排查手册和故障报告生成。日志来源、时间范围、基线和 `--fail-on` 只适用于问题排查。
+每个会话的模式固定，旧会话沿用问题排查。切换任务时新建会话即可。
 
 ## 远程源码仓库
 

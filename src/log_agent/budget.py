@@ -103,10 +103,11 @@ _SUB_WRAP_UP = """## 预算提示（系统自动追加）
 class BudgetMiddleware(AgentMiddleware):
     """超过收尾阈值后：去掉工具，并在系统提示词末尾追加收尾指令。"""
 
-    def __init__(self, budget: TokenBudget, subagent: bool = False) -> None:
+    def __init__(self, budget: TokenBudget, subagent: bool = False, *, code_only: bool = False) -> None:
         super().__init__()
         self.budget = budget
         self.subagent = subagent
+        self.code_only = code_only
 
     def _patch(self, request):
         if not self.budget.should_wrap_up():
@@ -114,6 +115,8 @@ class BudgetMiddleware(AgentMiddleware):
         note = _SUB_WRAP_UP if self.subagent else _MAIN_WRAP_UP.format(
             used=format_tokens(self.budget.used), limit=format_tokens(self.budget.limit)
         )
+        if self.code_only:
+            note = "本轮接近 tokens 上限，请停止调用工具，根据已读源码回答，明确标注尚未核实的部分。"
         blocks: list[Any] = list(request.system_message.content_blocks) if request.system_message else []
         blocks.append({"type": "text", "text": f"\n\n{note}" if blocks else note})
         return request.override(system_message=SystemMessage(content_blocks=blocks), tools=[])

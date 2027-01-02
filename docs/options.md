@@ -4,8 +4,9 @@
 
 | 参数 | 简写 | 说明 |
 |------|------|------|
+| `--mode` | | `analyze` 和 `chat` 的任务类型，`diagnose` 问题排查（默认）或 `code` [源码问答](usage.md#源码问答)。续问自动沿用 |
 | `--log` | `-l` | 日志文件（可重复、支持通配符 / `.gz` / `.zip` / `.tar.gz` / `-`；启用 MCP 或 `--log-skill` 时可省略） |
-| `--code` | `-c` | 源码目录（可选，可重复）。`analyze`、`chat`、`watch` 也接受 [GitHub / GitLab 仓库地址](usage.md#远程源码仓库) |
+| `--code` | `-c` | 源码目录（源码问答必选，可重复）。`analyze`、`chat`、`watch` 也接受 [GitHub / GitLab 仓库地址](usage.md#远程源码仓库) |
 | `--mcp` | | 指定要启用的 MCP 服务名（可重复或逗号分隔，覆盖配置默认值；传 `none` 禁用全部 MCP），见 [MCP 扩展](mcp.md) |
 | `--no-mcp` | | 本次禁用全部已配置的 MCP 服务（analyze / chat） |
 | `--log-skill` | | 用指定的 skill 查日志（可重复，analyze / chat），允许运行它自带的查询脚本，见[用 skill 查日志](memory-and-skills.md#用-skill-查日志) |

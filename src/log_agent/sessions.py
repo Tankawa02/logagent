@@ -293,7 +293,7 @@ class SessionStore:
             f"instr(unicode_casefold({fields}), ?) > 0 ELSE 0 END", (needle,),
         )}
         return [item for item in self.list()
-                if needle in " ".join([item.name, item.title, *item.logs]).casefold()
+                if needle in " ".join([item.name, item.title, *item.logs, *item.code]).casefold()
                 or item.name in matched]
 
     def last_turn(self, name: str) -> dict | None:

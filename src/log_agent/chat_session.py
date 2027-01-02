@@ -11,6 +11,7 @@ from rich.text import Text
 
 from .citations import CitationLinker
 from .render import TurnResult, format_duration
+from .task_mode import TaskMode
 from .term import glyphs
 
 if TYPE_CHECKING:
@@ -72,6 +73,10 @@ class ChatSession:
     totals: ChatTotals = field(default_factory=ChatTotals)
     mcp: Any = None
     log_skills: Any = None
+
+    @property
+    def code_only(self) -> bool:
+        return TaskMode.from_settings(self.settings) == TaskMode.CODE
 
     @property
     def remote_staged_logs(self) -> list[str]:

@@ -3,7 +3,10 @@
  * 关掉标签页就丢掉，不会把半成品长期留在浏览器里。
  */
 
+import type { TaskMode } from './types'
+
 export interface NewSessionDraft {
+  mode: TaskMode
   question: string
   logs: string[]
   code: string[]
@@ -21,6 +24,7 @@ export interface NewSessionDraft {
 const KEY = 'log-agent:new-session-draft'
 
 export const EMPTY_DRAFT: NewSessionDraft = {
+  mode: 'diagnose',
   question: '',
   logs: [],
   code: [],
@@ -44,6 +48,7 @@ export function readDraft(): NewSessionDraft {
       ...Object.fromEntries(
         Object.entries(parsed).filter(([k, v]) => k in EMPTY_DRAFT && typeof v === typeof EMPTY_DRAFT[k as keyof NewSessionDraft]),
       ),
+      mode: parsed.mode === 'code' ? 'code' : 'diagnose',
       logs: Array.isArray(parsed.logs) ? parsed.logs.filter((p): p is string => typeof p === 'string') : [],
       code: Array.isArray(parsed.code) ? parsed.code.filter((p): p is string => typeof p === 'string') : [],
       mcp: Array.isArray(parsed.mcp) ? parsed.mcp.filter((p): p is string => typeof p === 'string') : null,
@@ -56,7 +61,10 @@ export function readDraft(): NewSessionDraft {
 
 export function writeDraft(draft: NewSessionDraft) {
   try {
-    const empty = Object.entries(draft).every(([, v]) => (v === null ? true : Array.isArray(v) ? v.length === 0 : v === ''))
+    const empty = Object.entries(draft).every(([key, value]) => {
+      if (Array.isArray(value)) return value.length === 0
+      return value === EMPTY_DRAFT[key as keyof NewSessionDraft]
+    })
     if (empty) sessionStorage.removeItem(KEY)
     else sessionStorage.setItem(KEY, JSON.stringify(draft))
   } catch {
