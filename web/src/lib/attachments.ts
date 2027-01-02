@@ -63,6 +63,7 @@ const TEXT_EXTENSIONS = [
 ]
 
 export const LOG_UPLOAD_ACCEPT = [...ARCHIVE_SUFFIXES, ...TEXT_EXTENSIONS.map((ext) => `.${ext}`), 'text/*'].join(',')
+export const INLINE_ACCEPT = [...IMAGE_TYPES, ...TEXT_EXTENSIONS.map((ext) => `.${ext}`), 'text/*'].join(',')
 export const ACCEPT = [...IMAGE_TYPES, ...ARCHIVE_SUFFIXES, ...TEXT_EXTENSIONS.map((ext) => `.${ext}`), 'text/*'].join(',')
 
 export function isArchiveOrGzip(name: string): boolean {

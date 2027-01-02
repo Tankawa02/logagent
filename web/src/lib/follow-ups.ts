@@ -18,6 +18,8 @@ function clip(text: string, length = 36): string {
  */
 export function followUpsFor(payload: TurnPayload | undefined | null): string[] {
   if (payload?.follow_ups?.length) return payload.follow_ups.slice(0, MAX)
+  if (payload?.settings?.mode === 'code')
+    return ['从入口到这里的完整调用链是什么？', '哪些配置会改变这段逻辑？', '有哪些测试覆盖了这些分支？']
   const analysis = payload?.analysis
   if (!analysis) return GENERIC
   const result: string[] = []

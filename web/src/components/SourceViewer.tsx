@@ -40,11 +40,13 @@ function useSourceSearch<T>(matches: T[]) {
 }
 
 export function SourceViewer({
+  codeOnly = false,
   scope,
   target,
   turn,
   toolCalls,
 }: {
+  codeOnly?: boolean
   scope: Scope
   target: SourceTarget | null
   turn?: number
@@ -128,12 +130,18 @@ export function SourceViewer({
   if (!target) {
     return (
       <Card className="h-full">
-        <CardHeader title="原文" />
-        <Empty>
-          点击左侧证据、报告里的 <code className="font-mono">文件:行号</code> 引用，或时间线里的错误，
-          <br />
-          在这里查看日志 / 源码原文或 MCP 调用返回。
-        </Empty>
+        <CardHeader title={codeOnly ? '源码' : '原文'} />
+        {codeOnly ? (
+          <Empty>
+            点击回答中的 <code className="font-mono">文件:行号</code>，在这里查看源码和上下文。
+          </Empty>
+        ) : (
+          <Empty>
+            点击左侧证据、报告里的 <code className="font-mono">文件:行号</code> 引用，或时间线里的错误，
+            <br />
+            在这里查看日志 / 源码原文或 MCP 调用返回。
+          </Empty>
+        )}
       </Card>
     )
   }

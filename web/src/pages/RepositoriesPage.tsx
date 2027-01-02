@@ -20,7 +20,7 @@ import {
   selectSnapshot,
   stripSnapshotPaths,
 } from '../lib/repositories'
-import type { RepositorySnapshot } from '../lib/types'
+import type { RepositorySnapshot, TaskMode } from '../lib/types'
 
 type RepoAction =
   | { kind: 'import'; url: string }
@@ -257,9 +257,9 @@ export function RepositoriesPage() {
     }
   }
 
-  const applySnapshot = (item: RepositorySnapshot, group: RepositorySnapshot[]) => {
+  const applySnapshot = (item: RepositorySnapshot, group: RepositorySnapshot[], mode?: TaskMode) => {
     const currentDraft = readDraft()
-    writeDraft({ ...currentDraft, code: selectSnapshot(currentDraft.code, item, group) })
+    writeDraft({ ...currentDraft, mode: mode ?? currentDraft.mode, code: selectSnapshot(currentDraft.code, item, group) })
     void navigate({ to: '/' })
   }
 
@@ -531,7 +531,15 @@ export function RepositoriesPage() {
                           更新版本
                         </Button>
                       )}
-                      <Button variant="primary" size="sm" disabled={busy} onClick={() => applySnapshot(activeGroup[0], activeGroup)}>
+                      <Button size="sm" disabled={busy} onClick={() => applySnapshot(activeGroup[0], activeGroup, 'code')}>
+                        源码问答
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => applySnapshot(activeGroup[0], activeGroup, 'diagnose')}
+                      >
                         用于分析
                       </Button>
                     </div>

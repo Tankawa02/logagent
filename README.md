@@ -1,9 +1,9 @@
 # log-agent
 
-基于 [deepagents](https://docs.langchain.com/oss/python/deepagents/overview) 的日志分析智能体。
-它会结合**日志文件**和**源代码目录**，自动检索异常、关联代码，最终输出带证据行号的根因分析与修复建议；
-每条证据都会回读原文核对，还能从过往排查里积累经验，越用越会查。
-提供 **Web 界面**（推荐，适合日常排查）和**命令行**（适合服务器、脚本与自动化），两边共用同一份配置和会话。
+基于 [deepagents](https://docs.langchain.com/oss/python/deepagents/overview) 的开发助手。Web 界面与命令行共用配置和会话。
+
+- **问题排查**默认开启。结合日志与源码定位异常，回读证据原文，给出根因分析和修复建议。
+- **[源码问答](docs/usage.md#源码问答)** 选择一个或多个源码目录，询问项目入口、业务流程、调用链或配置规则。在网页中可点击回答里的文件行号查看源码。
 
 ## 快速开始
 
@@ -16,7 +16,7 @@ log-agent serve                                                                 
 
 1. 打开侧边栏的 **设置**，填写 API Key、接口地址（用自建网关时）和默认模型，点「测试连接」确认能用，保存后立即生效，不用重启。
    想省钱可以再给子代理、收尾步骤各配一个便宜模型（见[模型分层](docs/configuration.md#模型分层)）。
-2. 回到首页选择日志，按需添加本地源码目录或粘贴 [GitHub / GitLab 仓库地址](docs/usage.md#远程源码仓库)，用一句话描述问题，开始分析。
+2. 在首页选择「问题排查」并添加日志来源，或选择「源码问答」并添加本地目录或 [GitHub / GitLab 仓库地址](docs/usage.md#远程源码仓库)。输入问题后按 Enter 发送。
 3. 在会话页看执行过程、报告与证据原文，继续追问，或生成只读链接分享给同事。
 
 ### 命令行
@@ -24,7 +24,7 @@ log-agent serve                                                                 
 ```bash
 uv tool install git+https://github.com/Tankawa02/logagent  # 安装
 log-agent init                                                 # 检查 Key、选模型、识别日志格式，生成 .log-agent.toml
-log-agent analyze -l app.log                                   # 分析；配置里有 code 时会结合源码定位根因
+log-agent analyze -l app.log                                   # 排查日志中的异常
 ```
 
 还没有 Key？可以在网页「设置」里填，也可以 `export OPENAI_API_KEY="sk-..."`（Windows 见[配置 API Key](docs/configuration.md#配置-api-key)），
@@ -58,7 +58,7 @@ log-agent analyze -l app.log                                   # 分析；配置
 
 **分析能力**
 
-- 输入日志文件 + 源码目录，自动定位问题根因；两种模式：单次分析，或多轮对话连续追问
+- 问题排查与源码问答都支持单次提问和多轮对话。只问源码可运行 `log-agent analyze --mode code -c ./src -q "服务从哪里启动？"`
 - 内置只读工具：日志概览（级别分布 / 高频错误 / 异常类型）、分块读日志、带上下文搜索日志、列源码、按行号读源码、grep 源码（装了 `rg` 自动加速）
 - 按请求追踪：给一个 traceId / requestId / 手机号，跨多份日志把同一请求的所有行按时间合并排好，连带堆栈
 - 异常链聚类：解析 Java / Python / Go / Node.js / .NET 的整段堆栈，按**根因异常 + 首个业务栈帧**归类，同一根因被不同外层包装时合并；

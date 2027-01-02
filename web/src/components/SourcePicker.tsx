@@ -58,6 +58,7 @@ export function SourcePicker({
   onChange,
   onValidity,
   recent = [],
+  required = false,
 }: {
   kind: 'log' | 'code'
   values: string[]
@@ -65,6 +66,7 @@ export function SourcePicker({
   onValidity?: (validity: SourceValidity) => void
   /** 之前会话里用过的路径，点一下就加进来 */
   recent?: string[]
+  required?: boolean
 }) {
   const [browsing, setBrowsing] = useState(false)
   const [managing, setManaging] = useState(false)
@@ -231,7 +233,7 @@ export function SourcePicker({
             <FolderGit2 className="size-3.5 text-muted-foreground" aria-hidden />
             {label}
           </label>
-          <span className="rounded bg-muted px-1.5 text-xs text-muted-foreground">可选</span>
+          <span className="rounded bg-muted px-1.5 text-xs text-muted-foreground">{required ? '必选' : '可选'}</span>
           <Button
             className="ml-auto text-brand-strong"
             size="xs"
@@ -436,7 +438,11 @@ export function SourcePicker({
       ) : (
         values.length === 0 && (
           <p className="mt-2 text-xs text-muted-foreground">
-            {isLog ? '支持本机路径、通配符、直接上传或拖入 .log / .gz / .zip / .tar.gz' : '提供后 agent 会结合代码定位根因'}
+            {isLog
+              ? '支持本机路径、通配符、直接上传或拖入 .log / .gz / .zip / .tar.gz'
+              : required
+                ? '可添加多个目录或仓库，跨项目提问'
+                : '提供后 agent 会结合代码定位根因'}
           </p>
         )
       )}

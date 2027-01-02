@@ -35,6 +35,7 @@ import {
 import { api, scopeKey } from '../lib/api'
 import {
   ACCEPT,
+  INLINE_ACCEPT,
   AttachmentReadError,
   DEFAULT_ATTACHMENT_QUESTION,
   LOG_UPLOAD_MAX_BYTES,
@@ -118,7 +119,7 @@ function historyMessages(turns: TurnBrief[]): UIMessage[] {
     {
       id: `turn-${t.turn}-a`,
       role: 'assistant' as const,
-      parts: [{ type: 'text' as const, content: t.summary || '（本轮没有保存一句话结论，点下方查看完整报告）' }],
+      parts: [{ type: 'text' as const, content: t.summary || '（本轮没有保存一句话结论，点下方查看完整回答）' }],
       metadata: { turn: t.turn },
     },
   ])
@@ -134,6 +135,7 @@ interface ChatComposerHandle {
 
 export const ChatPanel = memo(function ChatPanel({
   session,
+  codeOnly = false,
   turns,
   live,
   ask,
@@ -142,6 +144,7 @@ export const ChatPanel = memo(function ChatPanel({
   onOpen,
 }: {
   session: string
+  codeOnly?: boolean
   turns: TurnBrief[]
   /** 打开页面时服务端正在跑的那一轮（切走后再切回来），需要接回去继续显示 */
   live: LiveRun | null
@@ -508,7 +511,7 @@ export const ChatPanel = memo(function ChatPanel({
                 </span>
                 <h2 className="mt-4 text-lg font-semibold tracking-tight text-foreground">从哪里开始查？</h2>
                 <p className="mx-auto mt-1.5 max-w-sm text-balance text-sm leading-6 text-muted-foreground">
-                  在下方描述现象，agent 会读取这个会话的日志与源码开始排查。
+                  {codeOnly ? '在下方提问，了解项目结构、调用链或业务规则。' : '在下方描述现象，agent 会读取这个会话的日志与源码开始排查。'}
                 </p>
               </div>
             )}
@@ -534,6 +537,7 @@ export const ChatPanel = memo(function ChatPanel({
                   </div>
                 ) : (
                   <AssistantMessage
+                    codeOnly={codeOnly}
                     key={message.id}
                     text={text}
                     brief={turn !== undefined ? briefs.get(turn) : undefined}
@@ -642,6 +646,7 @@ export const ChatPanel = memo(function ChatPanel({
       </div>
 
       <ChatComposer
+        codeOnly={codeOnly}
         ref={composer}
         session={session}
         ownerScope={ownerScope}
@@ -673,6 +678,7 @@ const ChatComposer = forwardRef<
   ChatComposerHandle,
   {
     session: string
+    codeOnly: boolean
     ownerScope: { kind: 'owner'; name: string }
     gutter: number
     isLoading: boolean
@@ -692,6 +698,7 @@ const ChatComposer = forwardRef<
 >(function ChatComposer(
   {
     session,
+    codeOnly,
     ownerScope,
     gutter,
     isLoading,
@@ -816,6 +823,10 @@ const ChatComposer = forwardRef<
 
     const logUploadWork = async () => {
       if (toUploadLogs.length === 0) return
+      if (codeOnly) {
+        errors.push('源码问答仅支持图片和小文本附件，不能上传日志包或大文本。')
+        return
+      }
       if (isLoading) {
         errors.push('分析正在进行，请等本轮结束后再上传日志文件或压缩包')
         return
@@ -1013,7 +1024,7 @@ const ChatComposer = forwardRef<
               className="pointer-events-none absolute inset-1 z-10 flex items-center justify-center gap-2 rounded-[1.35rem] border-2 border-dashed border-brand-300 bg-brand-50/90 text-sm font-medium text-brand-800 dark:border-brand-700 dark:bg-brand-950/80 dark:text-brand-200"
             >
               <Upload className="h-4 w-4" />
-              松开即可添加附件或解压日志包
+              {codeOnly ? '松开即可添加图片或文本附件' : '松开即可添加附件或解压日志包'}
             </div>
           )}
           <AttachmentTray items={files} onRemove={(id) => setFiles((current) => current.filter((f) => f.id !== id))} />
@@ -1021,7 +1032,7 @@ const ChatComposer = forwardRef<
             ref={fileInput}
             type="file"
             multiple
-            accept={ACCEPT}
+            accept={codeOnly ? INLINE_ACCEPT : ACCEPT}
             tabIndex={-1}
             aria-hidden
             className="sr-only"
@@ -1068,7 +1079,9 @@ const ChatComposer = forwardRef<
                 title={
                   files.length + readingFiles >= MAX_ATTACHMENTS
                     ? `一次最多附 ${MAX_ATTACHMENTS} 个文件`
-                    : '添加图片、文本附件，或上传 .zip / .tar.gz / .gz 及大日志文件（也可直接粘贴或拖进来）'
+                    : codeOnly
+                      ? '添加图片或文本附件'
+                      : '添加图片、文本附件，或上传 .zip / .tar.gz / .gz 及大日志文件（也可直接粘贴或拖进来）'
                 }
                 className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:hover:bg-transparent"
               >
@@ -1132,6 +1145,7 @@ const ChatComposer = forwardRef<
 // memo：流式输出时只有正在写的那条回答需要重新渲染，历史回答的 props 都不变
 const AssistantMessage = memo(function AssistantMessage({
   text: fullText,
+  codeOnly,
   brief,
   historic,
   streaming = false,
@@ -1143,6 +1157,7 @@ const AssistantMessage = memo(function AssistantMessage({
   retrying = false,
 }: {
   text: string
+  codeOnly: boolean
   brief?: TurnBrief
   historic: boolean
   /** 正在流式输出：按帧匀速放出文字，而不是跟着网络一阵一阵地蹦 */
@@ -1194,7 +1209,7 @@ const AssistantMessage = memo(function AssistantMessage({
       </div>
       {text && (
         <div className="answer-lead px-4 py-4">
-          <Markdown text={historic ? text : visibleReport(text)} onOpen={openCitation} />
+          <Markdown text={historic ? text : visibleReport(text)} onOpen={openCitation} streaming={streaming} />
         </div>
       )}
       <div className={`flex flex-wrap items-center gap-1 border-t border-border px-2 py-1.5 ${streaming ? 'hidden' : ''}`}>
@@ -1205,7 +1220,7 @@ const AssistantMessage = memo(function AssistantMessage({
             className="flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium text-brand-700 transition-colors hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-950/40"
           >
             <FileSearch className="h-3.5 w-3.5" aria-hidden />
-            {historic ? `查看第 ${turn} 轮报告与证据` : `已保存为第 ${turn} 轮 · 查看结构化报告`}
+            {codeOnly ? `查看第 ${turn} 轮完整回答` : historic ? `查看第 ${turn} 轮报告与证据` : `已保存为第 ${turn} 轮 · 查看结构化报告`}
           </button>
         )}
         {text && (!historic || !!brief?.summary) && (
@@ -1283,7 +1298,7 @@ function RetryForm({ question, onRetry, onCancel }: { question: string; onRetry:
             send(e)
           }
         }}
-        placeholder="补充要求（可选），例如：重点看 14:05 之后的重试日志"
+        placeholder="补充要求（可选），例如请重点说明判断依据"
         className="block w-full resize-none rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-4 focus:ring-ring/15"
       />
       <div className="flex justify-end gap-2">

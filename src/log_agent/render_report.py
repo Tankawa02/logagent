@@ -13,6 +13,7 @@ from rich.text import Text
 
 from .render_common import content_to_text
 from .report import extract_analysis, visible_report
+from .task_mode import TaskMode
 from .term import console, glyphs
 from .usage import add_usage, empty_usage, usage_from_metadata
 
@@ -199,6 +200,7 @@ class TurnResult:
     llm_calls: list[dict] = field(default_factory=list)
     # 按接口回报的模型名分别累计的用量（主代理 / 子代理 / 备用模型 / 收尾调用），用于按模型计价
     usage_by_model: dict[str, dict[str, int]] = field(default_factory=dict)
+    task_mode: TaskMode = TaskMode.DIAGNOSE
 
     analysis: dict | None = field(default=None, init=False)
     structured_status: str = field(default="missing", init=False)
@@ -214,6 +216,11 @@ class TurnResult:
     follow_ups: list[str] = field(default_factory=list, init=False)
 
     def __post_init__(self):
+        if self.task_mode == TaskMode.CODE:
+            self.structured_status = "not_applicable"
+            if not self.summary:
+                self.summary = next((s.strip().lstrip("# ")[:120] for s in self.report.splitlines() if s.strip()), "")
+            return
         self.report, analysis, self.structured_status = extract_analysis(self.report)
         if analysis:
             self.adopt_analysis(analysis, "inline")

@@ -4,7 +4,10 @@ import {
   Activity,
   ArrowRight,
   ArrowUpRight,
+  Bug,
   ChevronDown,
+  CodeXml,
+  FolderTree,
   CornerDownLeft,
   GitCompare,
   Network,
@@ -38,6 +41,18 @@ const SUGGESTIONS = [
   { tag: '基线对比', icon: GitCompare, text: '对比基线时段，这次多出来的错误是什么？' },
 ]
 
+const MODES = [
+  { mode: 'diagnose', label: '问题排查', icon: Bug },
+  { mode: 'code', label: '源码问答', icon: CodeXml },
+] as const
+
+const CODE_SUGGESTIONS = [
+  { tag: '项目结构', icon: FolderTree, text: '这个项目从哪里启动？梳理核心模块和各自的职责。' },
+  { tag: '业务流程', icon: Activity, text: '选一条核心业务流程，说明输入如何一步步变成结果。' },
+  { tag: '调用链', icon: Network, text: '从一个典型接口出发，列出完整调用链和对应源码位置。' },
+  { tag: '配置规则', icon: Settings2, text: '项目如何加载配置？多个来源同时存在时哪个优先？' },
+]
+
 const NO_ISSUES: SourceValidity = { invalid: 0, checking: 0 }
 const RECENT_LIMIT = 4
 
@@ -63,6 +78,8 @@ export function NewSession({ from }: { from?: string }) {
   const client = useQueryClient()
   // 复用来源时以来源会话为准；否则接着上次没提交的输入
   const [initial] = useState(() => (from ? EMPTY_DRAFT : readDraft()))
+  const [mode, setMode] = useState(initial.mode)
+  const codeOnly = mode === 'code'
   const [logs, setLogs] = useState<string[]>(initial.logs)
   const [code, setCode] = useState<string[]>(initial.code)
   const [mcpChoice, setMcpChoice] = useState<string[] | null>(initial.mcp)
@@ -80,8 +97,8 @@ export function NewSession({ from }: { from?: string }) {
   const [codeValidity, setCodeValidity] = useState(NO_ISSUES)
 
   const meta = useQuery({ queryKey: ['meta'], queryFn: api.meta })
-  const mcpConfig = useQuery({ queryKey: ['mcp'], queryFn: api.mcp, staleTime: 30_000 })
-  const logSkills = useQuery({ queryKey: ['log-skills'], queryFn: api.logSkills, staleTime: 30_000 })
+  const mcpConfig = useQuery({ queryKey: ['mcp'], queryFn: api.mcp, enabled: !codeOnly, staleTime: 30_000 })
+  const logSkills = useQuery({ queryKey: ['log-skills'], queryFn: api.logSkills, enabled: !codeOnly, staleTime: 30_000 })
   const models = useQuery({ queryKey: ['models'], queryFn: api.models, staleTime: 300_000, enabled: !!meta.data?.can_chat })
   // 和侧边栏同一个查询（搜索词为空），共用缓存
   const history = useQuery({ queryKey: ['sessions', ''], queryFn: () => api.sessions('') })
@@ -107,6 +124,7 @@ export function NewSession({ from }: { from?: string }) {
   useEffect(() => {
     if (!from || !source.data || hydratedFrom.current === from) return
     hydratedFrom.current = from
+    setMode(source.data.settings.mode === 'code' ? 'code' : 'diagnose')
     setLogs(source.data.logs.filter((l) => l.exists !== false && !isQueriedLog(l.path)).map((l) => l.path))
     setSkills(sessionLogSkills(source.data.settings))
     setCode(source.data.code.map((c) => c.path))
@@ -123,23 +141,27 @@ export function NewSession({ from }: { from?: string }) {
   useEffect(() => {
     // 复用页在回填完成前不覆写用户原草稿
     if (from && hydratedFrom.current !== from) return
-    writeDraft({ question, logs, code, mcp: mcpChoice, skills, model, since, until, timezone, baseline, encoding })
-  }, [from, question, logs, code, mcpChoice, skills, model, since, until, timezone, baseline, encoding])
+    writeDraft({ mode, question, logs, code, mcp: mcpChoice, skills, model, since, until, timezone, baseline, encoding })
+  }, [from, mode, question, logs, code, mcpChoice, skills, model, since, until, timezone, baseline, encoding])
 
   const create = useMutation({
     mutationFn: () =>
-      api.createSession({
-        logs,
-        code,
-        mcp: selectedMcp,
-        log_skills: skills,
-        model: model || undefined,
-        since: since || undefined,
-        until: until || undefined,
-        timezone: timezone || undefined,
-        baseline: baseline || undefined,
-        encoding: encoding || undefined,
-      }),
+      api.createSession(
+        codeOnly
+          ? { mode, code, model: model || undefined }
+          : {
+              logs,
+              code,
+              mcp: selectedMcp,
+              log_skills: skills,
+              model: model || undefined,
+              since: since || undefined,
+              until: until || undefined,
+              timezone: timezone || undefined,
+              baseline: baseline || undefined,
+              encoding: encoding || undefined,
+            },
+      ),
     onSuccess: (session) => {
       setPendingQuestion(session.name, question.trim())
       clearDraft()
@@ -151,13 +173,13 @@ export function NewSession({ from }: { from?: string }) {
   const { sinceCheck, untilCheck } = checkTimeWindow(since, until)
   const timezoneCheck = checkTimezone(timezone)
   const baselineCheck = checkRange(baseline)
-  const timeInvalid = [sinceCheck, untilCheck, timezoneCheck, baselineCheck].some((c) => c && !c.ok)
+  const timeInvalid = !codeOnly && [sinceCheck, untilCheck, timezoneCheck, baselineCheck].some((c) => c && !c.ok)
 
   const modelUnknown = !models.isFetching && isUnknownModel(model, models.data?.models ?? [])
 
   const logSource = { logs, mcp: selectedMcp, skills }
   const logTab = chosenTab ?? defaultLogSourceTab(logSource)
-  const sourceProblem = logSourceProblem(logSource, logSkills.data?.skills)
+  const sourceProblem = !codeOnly && logSourceProblem(logSource, logSkills.data?.skills)
   const sourceProblemTab = logSourceProblemTab(logSource, logSkills.data?.skills, logTab)
 
   const canChat = !!meta.data?.can_chat
@@ -168,29 +190,28 @@ export function NewSession({ from }: { from?: string }) {
     ['baseline', baselineCheck],
   ].find(([, c]) => c && typeof c === 'object' && !c.ok)?.[0] as string | undefined
   // 每个原因带上要去的输入框：点一下就跳过去，不用自己找
-  const block: { text: string; field?: string; tab?: LogSourceTab; advanced?: boolean } | null = !canChat
-    ? { text: '还没有配置 API Key，暂时不能提问' }
-    : !question.trim()
-      ? { text: '先写下要排查的问题', field: 'question' }
-      : sourceProblem
-        ? {
-            text: sourceProblem,
-            tab: sourceProblemTab,
-            field: sourceProblemTab === 'file' ? 'log-path-input' : logSourceTabId(sourceProblemTab),
-          }
-        : logValidity.invalid > 0
-          ? { text: '有日志路径不存在或类型不对，先修正标红的路径', tab: 'file', field: 'log-path-input' }
-          : codeValidity.repositoryIssue
-            ? { text: codeValidity.repositoryIssue, field: 'code-path-input' }
-            : codeValidity.invalid > 0
-              ? { text: '有源码目录不存在或类型不对，先修正标红的路径', field: 'code-path-input' }
-              : logValidity.checking + codeValidity.checking > 0
-                ? { text: '正在检查路径…' }
-                : timeInvalid
-                  ? { text: '时间设置有误', field: firstBadTime, advanced: true }
-                  : modelUnknown
-                    ? { text: '模型不在可用列表里，请重新选择', field: 'model-input', advanced: true }
-                    : null
+  function firstBlocker(): { text: string; field?: string; tab?: LogSourceTab; advanced?: boolean } | null {
+    if (!canChat) return { text: '还没有配置 API Key，暂时不能提问' }
+    if (!question.trim()) return { text: codeOnly ? '先写下源码问题' : '先写下要排查的问题', field: 'question' }
+    if (sourceProblem) {
+      return {
+        text: sourceProblem,
+        tab: sourceProblemTab,
+        field: sourceProblemTab === 'file' ? 'log-path-input' : logSourceTabId(sourceProblemTab),
+      }
+    }
+    if (!codeOnly && logValidity.invalid) {
+      return { text: '有日志路径不存在或类型不对，先修正标红的路径', tab: 'file', field: 'log-path-input' }
+    }
+    if (codeValidity.repositoryIssue) return { text: codeValidity.repositoryIssue, field: 'code-path-input' }
+    if (codeOnly && !code.length) return { text: '请至少选择一个源码目录', field: 'code-path-input' }
+    if (codeValidity.invalid) return { text: '有源码目录不存在或类型不对，先修正标红的路径', field: 'code-path-input' }
+    if ((!codeOnly && logValidity.checking) || codeValidity.checking) return { text: '正在检查路径…' }
+    if (timeInvalid) return { text: '时间设置有误', field: firstBadTime, advanced: true }
+    if (modelUnknown) return { text: '模型不在可用列表里，请重新选择', field: 'model-input', advanced: true }
+    return null
+  }
+  const block = firstBlocker()
   const blocker = block?.text ?? null
   const ready = !blocker && !create.isPending
 
@@ -219,15 +240,19 @@ export function NewSession({ from }: { from?: string }) {
 
   const defaultModel = models.data?.default ?? meta.data?.default_model ?? ''
   // 收起时也能看出设了什么，免得漏了某个时间过滤
-  const extras = [
-    sinceCheck?.ok || untilCheck?.ok ? `${since.trim() || '开头'} → ${until.trim() || '结尾'}` : null,
-    timezone.trim() || null,
-    baseline.trim() ? '有基线' : null,
-    encoding.trim() ? encoding.trim().toUpperCase() : null,
-  ].filter(Boolean)
+  const extras = codeOnly
+    ? []
+    : [
+        sinceCheck?.ok || untilCheck?.ok ? `${since.trim() || '开头'} → ${until.trim() || '结尾'}` : null,
+        timezone.trim() || null,
+        baseline.trim() ? '有基线' : null,
+        encoding.trim() ? encoding.trim().toUpperCase() : null,
+      ].filter(Boolean)
   // 用户已经开始填了才提示原因；自动预选的默认 MCP 不算用户已操作，空白页首屏保持干净
   const showBlocker =
-    !!blocker && canChat && (question.trim() !== '' || logs.length > 0 || code.length > 0 || skills.length > 0 || mcpChoice !== null)
+    !!blocker &&
+    canChat &&
+    (question.trim() !== '' || code.length > 0 || (!codeOnly && (logs.length > 0 || skills.length > 0 || mcpChoice !== null)))
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -261,10 +286,12 @@ export function NewSession({ from }: { from?: string }) {
           </div>
           <div className="stagger text-center">
             <h2 className="text-balance font-heading text-3xl font-semibold tracking-tight text-foreground sm:text-[2.5rem] sm:leading-[1.15]">
-              要排查什么问题？
+              {codeOnly ? '想了解哪段源码？' : '要排查什么问题？'}
             </h2>
             <p className="mx-auto mt-3 max-w-2xl text-balance text-[15px] leading-6 text-muted-foreground">
-              对照日志与源码定位报错、超时和连锁故障的根因，每条结论都能点回原文核对。
+              {codeOnly
+                ? '选择一个或多个仓库，了解项目结构、业务流程和调用链。点击文件行号即可查看源码。'
+                : '对照日志与源码定位报错、超时和连锁故障的根因，每条结论都能点回原文核对。'}
             </p>
           </div>
 
@@ -295,8 +322,31 @@ export function NewSession({ from }: { from?: string }) {
             onSubmit={onSubmit}
             className="animate-rise rounded-2xl border border-input bg-card shadow-composer transition-[border-color,box-shadow] duration-300 [animation-delay:140ms] focus-within:border-primary/50 focus-within:shadow-composer-active focus-within:ring-4 focus-within:ring-primary/10 hover:border-primary/30"
           >
+            <div
+              role="group"
+              aria-label="任务模式"
+              className="mx-4 mt-4 inline-flex gap-1 rounded-full border border-border bg-muted/60 p-1"
+            >
+              {MODES.map(({ mode: value, label, icon: Icon }) => (
+                <button
+                  type="button"
+                  key={value}
+                  aria-pressed={mode === value}
+                  disabled={create.isPending}
+                  onClick={() => {
+                    setMode(value)
+                    create.reset()
+                    document.getElementById('question')?.focus()
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${mode === value ? 'bg-card text-brand-strong shadow-card' : 'text-muted-foreground hover:text-foreground'}`}
+                >
+                  <Icon className="size-4" aria-hidden />
+                  {label}
+                </button>
+              ))}
+            </div>
             <label htmlFor="question" className="sr-only">
-              要排查的问题
+              {codeOnly ? '源码问题' : '要排查的问题'}
             </label>
             <textarea
               id="question"
@@ -306,25 +356,38 @@ export function NewSession({ from }: { from?: string }) {
               rows={3}
               autoFocus
               {...{ [PRIMARY_INPUT_ATTR]: '' }}
-              placeholder="描述你想排查的问题，例如：下单接口 14:00 之后大量 500，原因是什么？"
+              placeholder={
+                codeOnly
+                  ? '例如，订单提交后，库存扣减和支付回调分别在哪里处理？'
+                  : '描述你想排查的问题，例如：下单接口 14:00 之后大量 500，原因是什么？'
+              }
               className="block w-full resize-none rounded-t-2xl bg-transparent px-5 pb-2 pt-5 text-base leading-7 text-foreground outline-none placeholder:text-muted-foreground"
             />
 
+            {!codeOnly && (
+              <div className="border-t border-border px-4 py-4 sm:px-5">
+                <LogSourcePicker
+                  value={logSource}
+                  onLogs={setLogs}
+                  onMcp={setMcpChoice}
+                  onSkills={setSkills}
+                  onLogValidity={setLogValidity}
+                  recent={recent.logs}
+                  tab={logTab}
+                  onTab={setChosenTab}
+                  ready={!sourceProblem}
+                />
+              </div>
+            )}
             <div className="border-t border-border px-4 py-4 sm:px-5">
-              <LogSourcePicker
-                value={logSource}
-                onLogs={setLogs}
-                onMcp={setMcpChoice}
-                onSkills={setSkills}
-                onLogValidity={setLogValidity}
-                recent={recent.logs}
-                tab={logTab}
-                onTab={setChosenTab}
-                ready={!sourceProblem}
+              <SourcePicker
+                kind="code"
+                required={codeOnly}
+                values={code}
+                onChange={setCode}
+                onValidity={setCodeValidity}
+                recent={recent.code}
               />
-            </div>
-            <div className="border-t border-border px-4 py-4 sm:px-5">
-              <SourcePicker kind="code" values={code} onChange={setCode} onValidity={setCodeValidity} recent={recent.code} />
             </div>
 
             <Collapse open={advanced} id="advanced-settings">
@@ -343,62 +406,66 @@ export function NewSession({ from }: { from?: string }) {
                     className={`${FIELD} ${FIELD_OK}`}
                   />
                 </div>
-                <TimePresets
-                  timezone={timezone.trim() || browserTimezone()}
-                  active={!!(since || until)}
-                  onPick={(s, u) => {
-                    setSince(s)
-                    setUntil(u)
-                    // 快捷范围按浏览器所在时区算：没填时区时一并填上，免得按默认的 UTC 解释错位
-                    if (!timezone.trim()) setTimezone(browserTimezone())
-                  }}
-                  onClear={() => {
-                    setSince('')
-                    setUntil('')
-                  }}
-                />
-                <TimeField
-                  id="since"
-                  label="开始时间"
-                  value={since}
-                  onChange={setSince}
-                  placeholder="如 2026-10-08 14:00 或 14:00"
-                  check={sinceCheck}
-                />
-                <TimeField
-                  id="until"
-                  label="结束时间"
-                  value={until}
-                  onChange={setUntil}
-                  placeholder="不填表示到日志结尾"
-                  check={untilCheck}
-                />
-                <TimeField
-                  id="timezone"
-                  label="时区"
-                  value={timezone}
-                  onChange={setTimezone}
-                  placeholder="如 Asia/Shanghai，默认 UTC"
-                  check={timezoneCheck}
-                  hint="日志里没写时区的时间按这里解释"
-                />
-                <TimeField
-                  id="encoding"
-                  label="日志编码"
-                  value={encoding}
-                  onChange={setEncoding}
-                  placeholder="自动识别，如 gbk"
-                  check={null}
-                />
-                <TimeField
-                  id="baseline"
-                  label="基线时段"
-                  value={baseline}
-                  onChange={setBaseline}
-                  placeholder="用于对比的正常时段，如 2026-10-07 14:00~2026-10-07 15:00"
-                  check={baselineCheck}
-                  wide
-                />
+                {!codeOnly && (
+                  <>
+                    <TimePresets
+                      timezone={timezone.trim() || browserTimezone()}
+                      active={!!(since || until)}
+                      onPick={(s, u) => {
+                        setSince(s)
+                        setUntil(u)
+                        // 快捷范围按浏览器所在时区算：没填时区时一并填上，免得按默认的 UTC 解释错位
+                        if (!timezone.trim()) setTimezone(browserTimezone())
+                      }}
+                      onClear={() => {
+                        setSince('')
+                        setUntil('')
+                      }}
+                    />
+                    <TimeField
+                      id="since"
+                      label="开始时间"
+                      value={since}
+                      onChange={setSince}
+                      placeholder="如 2026-10-08 14:00 或 14:00"
+                      check={sinceCheck}
+                    />
+                    <TimeField
+                      id="until"
+                      label="结束时间"
+                      value={until}
+                      onChange={setUntil}
+                      placeholder="不填表示到日志结尾"
+                      check={untilCheck}
+                    />
+                    <TimeField
+                      id="timezone"
+                      label="时区"
+                      value={timezone}
+                      onChange={setTimezone}
+                      placeholder="如 Asia/Shanghai，默认 UTC"
+                      check={timezoneCheck}
+                      hint="日志里没写时区的时间按这里解释"
+                    />
+                    <TimeField
+                      id="encoding"
+                      label="日志编码"
+                      value={encoding}
+                      onChange={setEncoding}
+                      placeholder="自动识别，如 gbk"
+                      check={null}
+                    />
+                    <TimeField
+                      id="baseline"
+                      label="基线时段"
+                      value={baseline}
+                      onChange={setBaseline}
+                      placeholder="用于对比的正常时段，如 2026-10-07 14:00~2026-10-07 15:00"
+                      check={baselineCheck}
+                      wide
+                    />
+                  </>
+                )}
               </div>
             </Collapse>
 
@@ -408,7 +475,7 @@ export function NewSession({ from }: { from?: string }) {
                 onClick={() => setAdvanced((v) => !v)}
                 aria-expanded={advanced}
                 aria-controls="advanced-settings"
-                title={[model || defaultModel, ...extras].filter(Boolean).join(' · ') || '模型与时间范围'}
+                title={[model || defaultModel, ...extras].filter(Boolean).join(' · ') || (codeOnly ? '模型' : '模型与时间范围')}
                 className={`inline-flex min-w-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   timeInvalid || modelUnknown
                     ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300'
@@ -418,7 +485,7 @@ export function NewSession({ from }: { from?: string }) {
                 }`}
               >
                 <Settings2 className="size-3.5 shrink-0" aria-hidden />
-                <span className="max-w-40 truncate">{model || defaultModel || '模型与时间范围'}</span>
+                <span className="max-w-40 truncate">{model || defaultModel || (codeOnly ? '模型' : '模型与时间范围')}</span>
                 {extras.length > 0 && <span className="hidden min-w-0 truncate sm:inline">· {extras.join(' · ')}</span>}
                 {timeInvalid ? <span className="shrink-0">· 时间有误</span> : modelUnknown && <span className="shrink-0">· 模型无效</span>}
                 <ChevronDown
@@ -455,7 +522,7 @@ export function NewSession({ from }: { from?: string }) {
                     'group rounded-full px-4 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none',
                   )}
                 >
-                  开始分析
+                  {codeOnly ? '开始提问' : '开始分析'}
                   {create.isPending ? (
                     <Spinner />
                   ) : (
@@ -488,7 +555,9 @@ export function NewSession({ from }: { from?: string }) {
               <ErrorBox error={create.error} />
             </div>
           )}
-          <p className="mt-2 hidden text-center text-xs text-muted-foreground sm:block">Enter 开始分析 · Shift + Enter 换行</p>
+          <p className="mt-2 hidden text-center text-xs text-muted-foreground sm:block">
+            Enter {codeOnly ? '开始提问' : '开始分析'} · Shift + Enter 换行
+          </p>
 
           <Collapse open={!question.trim()} className="-mx-2">
             <section aria-labelledby="try-asking" className="px-2 pb-3 pt-8">
@@ -496,7 +565,7 @@ export function NewSession({ from }: { from?: string }) {
                 试试这样问
               </h3>
               <div className="stagger grid gap-3 sm:grid-cols-2">
-                {SUGGESTIONS.map(({ tag, text, icon: Icon }) => (
+                {(codeOnly ? CODE_SUGGESTIONS : SUGGESTIONS).map(({ tag, text, icon: Icon }) => (
                   <button
                     key={text}
                     type="button"

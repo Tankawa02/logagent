@@ -134,3 +134,12 @@ it('keeps delete disabled when a snapshot is referenced by a currently running s
   const btn = screen.getByLabelText('清理快照 ' + orderHead.version) as HTMLButtonElement
   expect(btn.disabled).toBe(true)
 })
+
+it('starts code questions from the current snapshot and preserves other draft sources', async () => {
+  writeDraft({ ...EMPTY_DRAFT, code: [orderOld.path, '/another'], logs: ['/a.log'] })
+  await setup()
+  fireEvent.click(screen.getByRole('button', { name: '源码问答' }))
+  expect(readDraft()).toMatchObject({ mode: 'code', logs: ['/a.log'] })
+  expect(readDraft().code.sort()).toEqual(['/another', orderHead.path])
+  expect(navigateMock).toHaveBeenCalledWith({ to: '/' })
+})

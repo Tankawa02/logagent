@@ -136,7 +136,9 @@ export function Workspace({
   const owner = scope.kind === 'owner'
   const canChat = owner && !!meta.data?.can_chat
   // 能提问时主区是对话；只读（分享链接 / 未配置模型）时主区直接是报告
-  const panels: Panel[] = canChat ? ['report', 'source', 'timeline'] : ['source', 'timeline']
+  const codeOnly = session.data?.settings.mode === 'code'
+  const panels: Panel[] = canChat ? ['report', 'source'] : ['source']
+  if (!codeOnly) panels.push('timeline')
   const panel = search.panel && panels.includes(search.panel) ? search.panel : undefined
 
   const openPanel = useCallback((next: Panel | undefined) => setSearch((prev) => ({ ...prev, panel: next })), [setSearch])
@@ -248,7 +250,7 @@ export function Workspace({
   )
 
   return (
-    <TimeJumpContext.Provider value={jumpToTime}>
+    <TimeJumpContext.Provider value={codeOnly ? null : jumpToTime}>
       <div className="flex h-full min-h-0 flex-col">
         <SessionHeader
           info={info}
@@ -273,6 +275,7 @@ export function Workspace({
                 <ChatPanel
                   key={scope.name}
                   session={scope.name}
+                  codeOnly={codeOnly}
                   turns={info.turn_list}
                   live={live.data ?? null}
                   ask={ask}
@@ -285,12 +288,12 @@ export function Workspace({
               <div className="h-full overflow-auto">
                 {scope.kind === 'share' && (
                   <div className="border-b border-border bg-brand-soft px-4 py-2 text-xs text-brand-strong">
-                    只读分享视图 · 日志内容已脱敏 · 由 log-agent {meta.data?.version} 提供
+                    只读分享视图 · {codeOnly ? '源码问答' : '日志内容已脱敏'} · 由 log-agent {meta.data?.version} 提供
                   </div>
                 )}
                 {owner && meta.data && !meta.data.can_chat && (
                   <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
-                    网页提问不可用：服务未配置 OPENAI_API_KEY 或为只读模式，仅可查看报告。
+                    网页提问不可用：服务未配置 OPENAI_API_KEY 或为只读模式，仅可查看已保存的回答。
                   </div>
                 )}
                 <div className="mx-auto max-w-4xl">{report}</div>
@@ -338,11 +341,17 @@ export function Workspace({
               <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border bg-muted/40 px-3">
                 {/* 大屏上标题栏的分段按钮一直可见，这里只放面板名；小屏覆盖层盖住了标题栏，才需要自己的切换 */}
                 {overlayPanel ? (
-                  <PanelSwitch panels={panels} panel={shownPanel} onPanel={openPanel} compact={false} />
+                  <PanelSwitch
+                    codeOnly={info.settings.mode === 'code'}
+                    panels={panels}
+                    panel={shownPanel}
+                    onPanel={openPanel}
+                    compact={false}
+                  />
                 ) : (
                   <h2 className="flex items-center gap-2 px-1.5 text-[13px] font-semibold text-foreground">
                     <PanelIcon className="size-3.5 text-brand-strong" aria-hidden />
-                    {PANEL_META[shownPanel].label}
+                    {panelLabel(shownPanel, codeOnly)}
                   </h2>
                 )}
                 <div className="ml-auto flex items-center gap-0.5">
@@ -378,6 +387,7 @@ export function Workspace({
                   <div className="flex h-full flex-col gap-2 p-3">
                     {(panels.includes('report') || evidence.length > 0) && (
                       <EvidenceNav
+                        codeOnly={codeOnly}
                         evidence={evidence}
                         active={activeEvidence}
                         onBack={panels.includes('report') ? () => openPanel('report') : undefined}
@@ -386,6 +396,7 @@ export function Workspace({
                     )}
                     <div className="min-h-0 flex-1">
                       <SourceViewer
+                        codeOnly={codeOnly}
                         key={`${sourceFingerprint}:${sourceTurn}:${target?.source}`}
                         scope={scope}
                         target={target}
@@ -440,11 +451,13 @@ const NAV_BUTTON =
 
 /** 原文面板顶部：回到报告，或在本轮证据之间逐条翻看（[ / ] 快捷键） */
 function EvidenceNav({
+  codeOnly,
   evidence,
   active,
   onBack,
   onOpen,
 }: {
+  codeOnly: boolean
   evidence: (SourceTarget & { evidenceKey: string })[]
   active?: string
   onBack?: () => void
@@ -475,7 +488,7 @@ function EvidenceNav({
       {onBack && (
         <button type="button" onClick={onBack} className={NAV_BUTTON}>
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-          返回报告
+          {codeOnly ? '返回回答' : '返回报告'}
         </button>
       )}
       {evidence.length > 0 && (
@@ -668,13 +681,21 @@ const PANEL_META: Record<Panel, { label: string; icon: typeof FileText }> = {
   timeline: { label: '时间线', icon: BarChart3 },
 }
 
+function panelLabel(panel: Panel, codeOnly: boolean) {
+  if (codeOnly && panel === 'report') return '回答'
+  if (codeOnly && panel === 'source') return '源码'
+  return PANEL_META[panel].label
+}
+
 function PanelSwitch({
+  codeOnly,
   panels,
   panel,
   onPanel,
   className = '',
   compact = true,
 }: {
+  codeOnly: boolean
   panels: Panel[]
   panel?: Panel
   onPanel: (panel: Panel) => void
@@ -686,7 +707,8 @@ function PanelSwitch({
     <div role="group" aria-label="右侧面板" className={`relative inline-flex items-center rounded-full bg-muted p-0.5 ${className}`}>
       <SegmentThumb active={panel} className="rounded-full" />
       {panels.map((p) => {
-        const { label, icon: Icon } = PANEL_META[p]
+        const Icon = PANEL_META[p].icon
+        const label = panelLabel(p, codeOnly)
         const active = panel === p
         return (
           <button
@@ -718,12 +740,14 @@ const EXPORTS = [
 
 /** 导出与低频跳转收进一个菜单，标题栏只留高频的面板切换和分享 */
 function MoreMenu({
+  codeOnly,
   scope,
   turnNumber,
   canChat,
   sourceSummary,
   onEditSources,
 }: {
+  codeOnly: boolean
   scope: Scope
   turnNumber?: number
   canChat: boolean
@@ -759,14 +783,14 @@ function MoreMenu({
         {turnNumber !== undefined && (
           <>
             <DropdownMenuLabel>导出第 {turnNumber} 轮</DropdownMenuLabel>
-            {EXPORTS.map(([label, format, view]) => (
+            {EXPORTS.filter(([, , view]) => !codeOnly || view !== 'ticket').map(([label, format, view]) => (
               <DropdownMenuItem key={label} asChild>
                 <a
                   href={api.exportUrl(scope, turnNumber, format, view)}
                   onClick={() => toast(`正在导出第 ${turnNumber} 轮 · ${label}`, 'info')}
                 >
                   <Download />
-                  {label}
+                  {codeOnly && format === 'markdown' ? 'Markdown 回答' : label}
                 </a>
               </DropdownMenuItem>
             ))}
@@ -790,7 +814,9 @@ function MoreMenu({
                   <Copy />
                   <span className="min-w-0 flex-1">
                     复用来源
-                    <span className="block text-xs text-muted-foreground">用同样的日志来源和源码新建分析</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {codeOnly ? '使用相同源码新建问答' : '用同样的日志来源和源码新建分析'}
+                    </span>
                   </span>
                 </Link>
               </DropdownMenuItem>
@@ -815,13 +841,17 @@ function SessionInfoPopover({ info, onEditSources }: { info: SessionDetail; onEd
     ...mcpServers.map((name) => ({ path: `mcp://${name}`, name, kind: 'mcp' as const, exists: true as boolean | undefined })),
     ...logSkills.map((name) => ({ path: `skill://${name}`, name, kind: 'skill' as const, exists: true as boolean | undefined })),
   ]
-  const missing = info.logs.some((log) => log.exists === false)
+  const missing = [...info.logs, ...info.code].some((ref) => ref.exists === false)
   const rows = [
     { label: '模型', value: info.model || '默认模型' },
-    { label: '时间范围', value: range ?? (info.logs.length === 0 && mcpServers.length + logSkills.length > 0 ? '不限' : '整份日志') },
-    { label: '时区', value: settings.timezone ? String(settings.timezone) : 'UTC' },
-    { label: '基线', value: settings.baseline ? String(settings.baseline) : '不对比' },
-    { label: '编码', value: settings.encoding ? String(settings.encoding).toUpperCase() : '自动识别' },
+    ...(settings.mode === 'code'
+      ? [{ label: '任务', value: '源码问答' }]
+      : [
+          { label: '时间范围', value: range ?? (info.logs.length === 0 && mcpServers.length + logSkills.length > 0 ? '不限' : '整份日志') },
+          { label: '时区', value: settings.timezone ? String(settings.timezone) : 'UTC' },
+          { label: '基线', value: settings.baseline ? String(settings.baseline) : '不对比' },
+          { label: '编码', value: settings.encoding ? String(settings.encoding).toUpperCase() : '自动识别' },
+        ]),
   ]
 
   return (
@@ -1059,6 +1089,7 @@ function SessionHeader({
             {info.title || '新的分析'}
           </h1>
         )}
+        {info.settings.mode === 'code' && <Badge>源码问答</Badge>}
         {assessment && (
           <span className="hidden shrink-0 @3xl:inline-flex">
             <Badge dot tone={assessment.tone}>
@@ -1091,8 +1122,9 @@ function SessionHeader({
                   <SessionInfoPopover info={info} onEditSources={onEditSources} />
                 </div>
               )}
-              <PanelSwitch panels={panels} panel={panel} onPanel={onPanel} />
+              <PanelSwitch codeOnly={info.settings.mode === 'code'} panels={panels} panel={panel} onPanel={onPanel} />
               <MoreMenu
+                codeOnly={info.settings.mode === 'code'}
                 scope={scope}
                 turnNumber={turnNumber}
                 canChat={!!meta?.can_chat}
@@ -1193,10 +1225,16 @@ function ReportPane({
           )}
         </div>
       )}
-      {info.turn_list.length === 0 && <Empty>还没有报告。提出第一个问题后，结构化报告与证据核对会出现在这里。</Empty>}
+      {info.turn_list.length === 0 && (
+        <Empty>
+          {info.settings.mode === 'code'
+            ? '提出第一个问题后，就能在这里查看回答和源码引用。'
+            : '还没有报告。提出第一个问题后，结构化报告与证据核对会出现在这里。'}
+        </Empty>
+      )}
       {turn.isLoading && (
         <div className="animate-appear">
-          <Empty>加载报告…</Empty>
+          <Empty>{info.settings.mode === 'code' ? '加载回答…' : '加载报告…'}</Empty>
         </div>
       )}
       {turn.error && (

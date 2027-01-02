@@ -470,16 +470,19 @@ function SessionRow({
   const renaming = useRef(false)
   const tone = s.last?.assessment ? ASSESSMENT[s.last.assessment].tone : 'gray'
   const label = s.title || '新的分析'
-  const status = s.last?.assessment ? ASSESSMENT[s.last.assessment].label : s.turns ? '暂无结论' : '未提问'
+  const codeOnly = s.settings.mode === 'code'
+  const status = codeOnly ? '源码问答' : s.last?.assessment ? ASSESSMENT[s.last.assessment].label : s.turns ? '暂无结论' : '未提问'
   const mcp = sessionMcpServers(s.settings)
   const skills = sessionLogSkills(s.settings)
-  const baseSource = s.logs[0]?.name
-    ? `${s.logs[0].name}${s.logs.length > 1 ? ` +${s.logs.length - 1}` : ''}`
-    : skills.length > 0
-      ? `Skill · ${skills.join(', ')}`
-      : mcp.length > 0
-        ? `MCP · ${mcp.join(', ')}`
-        : '无日志'
+  const baseSource = codeOnly
+    ? [s.code[0]?.name, s.code.length > 1 ? '+' + (s.code.length - 1) : ''].join(' ').trim()
+    : s.logs[0]?.name
+      ? `${s.logs[0].name}${s.logs.length > 1 ? ` +${s.logs.length - 1}` : ''}`
+      : skills.length > 0
+        ? `Skill · ${skills.join(', ')}`
+        : mcp.length > 0
+          ? `MCP · ${mcp.join(', ')}`
+          : '无日志'
   const source = `${baseSource}${s.origin === 'analyze' ? ' · CLI' : ''}`
 
   return (
@@ -508,7 +511,10 @@ function SessionRow({
             <span className="truncate">{label}</span>
           </span>
           <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-            <span className="sr-only">{status}，</span>
+            <span className={codeOnly ? 'text-brand-strong' : 'sr-only'}>
+              {status}
+              {codeOnly ? ' · ' : '，'}
+            </span>
             {source} ·{' '}
             <time dateTime={s.updated_at} title={s.updated_at.replace('T', ' ').slice(0, 19)} className="tabular-nums">
               {relativeTime(s.updated_at)}

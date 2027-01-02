@@ -19,10 +19,11 @@ from .chat_session import new_session_name as _new_session_name
 from .cli_context import _base_rows, _build_context_message, _run_config, _skill_sources, resolve_code
 from .render import StreamRenderer, info_panel
 from .report import ReportView
+from .task_mode import TaskMode, code_context, code_message
 from .term import console, glyphs, reset_cursor_line
 
 app = typer.Typer(
-    help="基于 deepagents 的 CLI 日志分析智能体：结合日志与源码定位问题根因。",
+    help="结合日志与源码排查问题，或直接阅读项目源码回答问题。",
     add_completion=False,
     no_args_is_help=True,
 )
@@ -337,8 +338,20 @@ def _finding_exit_code(result, fail_on: FailOn) -> int:
 # ---------------------------------------------------------------------------
 
 
+def _validate_code_options(ctx: typer.Context, code: list[str] | None) -> None:
+    # 忽略配置文件里的默认日志来源，显式传入时则给出提示。
+    for key in ("log", "mcp", "log_skill", "since", "until", "baseline", "encoding", "fail_on"):
+        source = ctx.get_parameter_source(key)
+        if source is not None and source.name == "COMMANDLINE":
+            _fail(f"源码问答不支持 --{key.replace('_', '-')}，请使用问题排查模式。")
+    if not code or not all(c.strip() for c in code):
+        _fail("源码问答需要用 -c 指定至少一个源码目录或仓库地址。")
+
+
 @app.command()
 def analyze(
+    ctx: typer.Context,
+    mode: TaskMode = typer.Option(TaskMode.DIAGNOSE, "--mode", help="任务模式，diagnose 问题排查，code 源码问答"),
     log: list[str] = typer.Option(None, "--log", "-l", help=LOG_HELP + "；启用 MCP 或 --log-skill 时可省略"),
     code: list[str] = _opt_code,
     question: str = typer.Option(
@@ -378,9 +391,16 @@ def analyze(
     ),
     db: Path = typer.Option(None, "--db", help="会话数据库文件路径（默认 ~/.log-agent/sessions.db）"),
 ) -> None:
-    """单次分析日志（或直连 MCP 数据源、用 skill 查询），结合源码定位根因（一问一答）。结果默认保存为会话，可在网页里查看或继续追问。"""
+    """单次问题排查或源码问答。默认保存会话，可在网页或 chat 中续问。"""
+    code_only = mode == TaskMode.CODE
+    if code_only:
+        _validate_code_options(ctx, code)
+        log = mcp = log_skill = fail_on = None
+        since = until = baseline = encoding = None
+        if ctx.get_parameter_source("question").name == "DEFAULT":
+            question = "梳理项目的核心模块、入口和主要业务流程，给出关键源码位置。"
     selected_skills = _select_log_skills(log_skill, skills)
-    if not log and not _has_selected_mcp(mcp, disabled=no_mcp):
+    if not code_only and not log and not _has_selected_mcp(mcp, disabled=no_mcp):
         _require_runnable(selected_skills, "请用 -l 指定日志文件，或配置/通过 --mcp 启用至少一个 MCP 服务，或用 --log-skill 指定日志查询 skill。")
     _check_api_key()
     _configure_timezone(timezone)
@@ -389,7 +409,7 @@ def analyze(
     log_paths, code_paths = _prepare(log, code, encoding, no_redact, since, until)
     model = _resolve_model(model)
     base_url = base_url or os.environ.get("OPENAI_BASE_URL")
-    skill_sources = _skill_sources(skills)
+    skill_sources = [] if code_only else _skill_sources(skills)
 
     import sys
 
@@ -401,6 +421,8 @@ def analyze(
     settings: dict = {"since": since, "until": until, "timezone": timezone, "baseline": baseline,
                       "encoding": encoding, "budget": budget, "max_steps": max_steps,
                       "base_url": base_url, "no_redact": no_redact}
+    if code_only:
+        settings["mode"] = mode.value
     saved_session = None if no_save else _open_analyze_session(db, session)
     session_name = saved_session.name if saved_session else (session or _analyze_session_name())
     mem = None
@@ -409,22 +431,24 @@ def analyze(
     # 管道运行或输出到文件时不弹确认，候选留到下次 chat / log-agent memory review 再处理
     can_ask = sys.stdin.isatty() and sys.stdout.isatty() and output is None and "-" not in (log or [])
     try:
-        mcp_session = open_mcp_for_cli(mcp, disabled=no_mcp, session_name=session_name)
+        mcp_session = None if code_only else open_mcp_for_cli(mcp, disabled=no_mcp, session_name=session_name)
         log_skills = _open_log_skills(selected_skills, session_name)
         can_run_skill = log_skills is not None and log_skills.runnable
-        if not log_paths and not can_run_skill and (mcp_session is None or not mcp_session.connected_servers or not mcp_session.tools):
+        if not code_only and not log_paths and not can_run_skill and (
+            mcp_session is None or not mcp_session.connected_servers or not mcp_session.tools
+        ):
             _fail("未提供本地日志文件，且没有成功连接并提供工具的 MCP 服务，无法开始分析。")
         if mcp_session is not None and mcp_session.server_names:
             settings["mcp"] = mcp_session.server_names
         if log_skills is not None:
             settings["log_skills"] = log_skills.names
         mem = open_session(memory.value, code_paths, session_name)
-        exp = open_experience(code_paths, session_name or "analyze")
+        exp = None if code_only else open_experience(code_paths, session_name or "analyze")
         if exp is not None and saved_session:
             exp.turn = 1  # analyze 每次都新开会话（同名已存在时直接报错），只有一轮
         reset_cursor_line()
         rows = _base_rows(log_paths, code_paths, model, base_url, skill_sources, mcp=mcp_session,
-                          log_skills=log_skills)
+                          log_skills=log_skills, code_only=code_only)
         _extra_rows(rows, token_budget, baseline_window)
         memory_row = status_row(mem, "analyze")
         if memory_row:
@@ -439,16 +463,22 @@ def analyze(
                 agent_kwargs["mcp"] = mcp_session
             if log_skills is not None:
                 agent_kwargs["log_skills"] = log_skills
+            if code_only:
+                agent_kwargs["task_mode"] = mode
             agent = build_agent(**agent_kwargs)
         if saved_session:
             saved_session.register(log_paths, code_paths, model, settings)
 
-        content = _build_context_message(log_paths, code_paths, question, baseline_window)
-        from .cases import first_turn_hint
+        similar = []
+        if code_only:
+            content = code_message(code_paths, question)
+        else:
+            from .cases import first_turn_hint
 
-        hint, similar = first_turn_hint(saved_session.conn if saved_session else None, log_paths, code_paths,
-                                        session_name if saved_session else None)
-        content += hint
+            content = _build_context_message(log_paths, code_paths, question, baseline_window)
+            hint, similar = first_turn_hint(saved_session.conn if saved_session else None, log_paths, code_paths,
+                                            session_name if saved_session else None)
+            content += hint
         payload = {"messages": [{"role": "user", "content": content}]}
         from .citations import CitationLinker
         from .export import build_payload
@@ -478,7 +508,8 @@ def analyze(
             from .export import infer_format, write_report
 
             saved = write_report(output, data, infer_format(output, fmt.value if fmt else None), view.value)
-            console.print(Text.assemble((f"{glyphs.ok} 报告已保存 ", "ok"), (str(saved), "accent")))
+            label = "回答" if code_only else "报告"
+            console.print(Text.assemble((f"{glyphs.ok} {label}已保存 ", "ok"), (str(saved), "accent")))
 
         after_turn(mem, question, ask=False)
         if can_ask:
@@ -635,7 +666,7 @@ def _stored_session(db_path: Path, name: str | None, latest: bool):
         finally:
             conn.close()
     if info is None and latest and not name:
-        _fail("还没有可以续上的会话，请先用 -l 指定日志开始一次对话。")
+        _fail("还没有可以续上的会话，请先用 -l 指定日志或用 --mode code -c 指定源码。")
     if info is None and name and latest:
         _fail(f"没有名为 '{name}' 的会话，可以用 log-agent sessions list 查看已有会话。")
     return info
@@ -663,6 +694,7 @@ def _show_suggestions(log_paths: list[str]) -> list[str]:
 @app.command()
 def chat(
     ctx: typer.Context,
+    mode: TaskMode | None = typer.Option(None, "--mode", help="diagnose 问题排查（默认），code 源码问答，续问时自动沿用"),
     log: list[str] = typer.Option(
         None, "--log", "-l",
         help=LOG_HELP.replace("，'-' 表示从管道读取", "") + "；续上已有会话时可省略，沿用上次的日志",
@@ -691,36 +723,47 @@ def chat(
     no_mcp: bool = _opt_no_mcp,
     log_skill: list[str] = _opt_log_skill,
 ) -> None:
-    """多轮对话模式：连续追问，会话持久化到本地 SQLite，关掉终端后还能续上。支持本地日志、MCP 数据源和日志查询 skill。"""
-    if log and "-" in log:
-        _fail("chat 模式需要在终端里输入问题，不能用 -l - 从管道读日志；请先把日志保存成文件，或改用 analyze。")
+    """多轮问题排查或源码问答，会话保存在本地 SQLite，关掉终端后还能续上。"""
     from .sessions import default_db_path
 
     db_path = db.expanduser().resolve() if db else default_db_path()
     reused_sources = False
-    stored = None
-    if resume or session:
-        stored = _stored_session(db_path, session, resume)
-        if stored is not None:
-            session = stored.name
-            if not log:
-                missing = [p for p in stored.logs if not Path(p).is_file()]
-                if missing:
-                    _fail(f"会话 '{stored.name}' 上次使用的日志已不存在：{missing[0]}\n请用 -l 重新指定日志文件。")
-                log, reused_sources = list(stored.logs), True
-                code = code or list(stored.code)
-            if not no_mcp and not mcp and stored.settings.get("mcp"):
-                mcp = list(stored.settings["mcp"])
-            if not log_skill and stored.settings.get("log_skills"):
-                log_skill = list(stored.settings["log_skills"])
+    stored = _stored_session(db_path, session, resume) if resume or session else None
+    if stored is not None:
+        session = stored.name
+        saved_mode = TaskMode.from_settings(stored.settings)
+        if mode is not None and mode != saved_mode:
+            _fail(f"会话 '{session}' 使用 {saved_mode.value} 模式，切换任务模式请新建会话。")
+        mode = saved_mode
+    code_only = mode == TaskMode.CODE
+    if code_only:
+        if stored and ctx.get_parameter_source("code").name != "COMMANDLINE":
+            code, reused_sources = list(stored.code), True
+        _validate_code_options(ctx, code)
+        log = mcp = log_skill = None
+    elif log and "-" in log:
+        _fail("chat 模式需要在终端里输入问题，不能用 -l - 从管道读日志；请先把日志保存成文件，或改用 analyze。")
+    elif stored is not None:
+        if not log:
+            missing = [p for p in stored.logs if not Path(p).is_file()]
+            if missing:
+                _fail(f"会话 '{stored.name}' 上次使用的日志已不存在：{missing[0]}\n请用 -l 重新指定日志文件。")
+            log, reused_sources = list(stored.logs), True
+            code = code or list(stored.code)
+        if not no_mcp and not mcp and stored.settings.get("mcp"):
+            mcp = list(stored.settings["mcp"])
+        if not log_skill and stored.settings.get("log_skills"):
+            log_skill = list(stored.settings["log_skills"])
     selected_skills = _select_log_skills(log_skill, skills)
-    if not log and not _has_selected_mcp(mcp, disabled=no_mcp):
+    if not code_only and not log and not _has_selected_mcp(mcp, disabled=no_mcp):
         _require_runnable(selected_skills, "请用 -l 指定日志文件，或配置/通过 --mcp 启用至少一个 MCP 服务，或用 --log-skill 指定日志查询 skill；续上已有会话时可以只写 -s <会话名>，或用 --resume 续上最近一次。")
     from .chat_state import SETTING_KEYS, legacy_last_turn, restored_value
 
     saved_settings = stored.settings if stored else {}
     settings = dict(zip(SETTING_KEYS, (since, until, timezone, baseline, encoding, budget, max_steps), strict=True))
     settings = {key: restored_value(ctx, key, value, saved_settings) for key, value in settings.items()}
+    if code_only:
+        settings.update(mode=TaskMode.CODE.value, since=None, until=None, baseline=None, encoding=None)
     since, until, timezone, baseline, encoding, budget, max_steps = (settings[key] for key in SETTING_KEYS)
     if stored:
         model = restored_value(ctx, "model", model, {"model": stored.model})
@@ -734,7 +777,7 @@ def chat(
     model = _resolve_model(model)
     base_url = base_url or os.environ.get("OPENAI_BASE_URL")
     settings.update(base_url=base_url, no_redact=no_redact)
-    skill_sources = _skill_sources(skills)
+    skill_sources = [] if code_only else _skill_sources(skills)
 
     from langgraph.checkpoint.sqlite import SqliteSaver
 
@@ -755,14 +798,16 @@ def chat(
     from .db import connect_db
 
     mem = open_session(memory.value, code_paths, session)
-    exp = open_experience(code_paths, session)
+    exp = None if code_only else open_experience(code_paths, session)
     conn = connect_db(db_path, check_same_thread=False)
     mcp_session = None
     try:
-        mcp_session = open_mcp_for_cli(mcp, disabled=no_mcp, session_name=session)
+        mcp_session = None if code_only else open_mcp_for_cli(mcp, disabled=no_mcp, session_name=session)
         log_skills = _open_log_skills(selected_skills, session)
         can_run_skill = log_skills is not None and log_skills.runnable
-        if not log_paths and not can_run_skill and (mcp_session is None or not mcp_session.connected_servers or not mcp_session.tools):
+        if not code_only and not log_paths and not can_run_skill and (
+            mcp_session is None or not mcp_session.connected_servers or not mcp_session.tools
+        ):
             _fail("未提供本地日志文件，且没有成功连接并提供工具的 MCP 服务，无法开始对话。")
         if mcp_session is not None and mcp_session.server_names:
             settings["mcp"] = mcp_session.server_names
@@ -771,7 +816,9 @@ def chat(
         store = SessionStore(conn)
         previous = store.get(session)
         source_note = describe_source_change(previous, log_paths, code_paths) if previous else ""
-        if previous:
+        if previous and code_only:
+            source_note = code_context(code_paths)
+        elif previous:
             source_note += "\n本次有效分析设置如下，替代之前的时间范围与基线（未设置的表示不限或取消）：\n"
             source_note += _build_context_message(log_paths, code_paths, "继续排查", baseline_window)
             source_note += f"\n范围：{since or '开头'} → {until or '结尾'}；基线：{baseline or '未设置'}。"
@@ -782,7 +829,7 @@ def chat(
         elif previous:
             session_value.append(f"  (续上 {previous.turns} 轮)", style="muted")
             if reused_sources:
-                session_value.append("  沿用上次的日志与源码", style="muted")
+                session_value.append("  沿用上次的源码" if code_only else "  沿用上次的日志与源码", style="muted")
         session_value.append(f"\n{db_path}", style="muted")
 
         footer: list[Text] = []
@@ -796,7 +843,7 @@ def chat(
             )
         )
         rows = _base_rows(log_paths, code_paths, model, base_url, skill_sources, mcp=mcp_session,
-                          log_skills=log_skills)
+                          log_skills=log_skills, code_only=code_only)
         _extra_rows(rows, token_budget, baseline_window)
         rows.append(("会话", session_value))
         memory_row = status_row(mem, "chat")
@@ -815,6 +862,8 @@ def chat(
                 agent_kwargs["mcp"] = mcp_session
             if log_skills is not None:
                 agent_kwargs["log_skills"] = log_skills
+            if code_only:
+                agent_kwargs["task_mode"] = mode
             agent = build_agent(**agent_kwargs)
 
         def has_history(name: str) -> bool:
@@ -1211,7 +1260,7 @@ def _open_store(db: Path | None):
 @sessions_app.command("list")
 def sessions_list(
     db: Path = typer.Option(None, "--db", help="会话数据库文件路径"),
-    search: str = typer.Option(None, "--search", "-S", help="按会话名、日志路径、历史问题或回答搜索（不区分大小写）"),
+    search: str = typer.Option(None, "--search", "-S", help="按会话名、日志或源码路径、历史问题或回答搜索（不区分大小写）"),
 ) -> None:
     """列出所有会话（按最近使用排序）。"""
     conn, store = _open_store(db)
@@ -1233,13 +1282,16 @@ def sessions_list(
     table.add_column("最近使用", style="muted", no_wrap=True)
     table.add_column("轮次", justify="right")
     table.add_column("tokens", justify="right", style="muted")
-    table.add_column("日志", overflow="fold")
+    table.add_column("来源", overflow="fold")
     table.add_column("首个问题", overflow="ellipsis", max_width=36)
     for item in items:
-        logs = "\n".join(shorten_path(p, keep=2) for p in item.logs) or "-"
-        table.add_row(item.name, item.updated_at, str(item.turns), f"{item.total_tokens:,}", logs, item.title or "-")
+        code_only = TaskMode.from_settings(item.settings) == TaskMode.CODE
+        sources = "\n".join(shorten_path(p, keep=2) for p in (item.code if code_only else item.logs)) or "-"
+        if code_only:
+            sources = f"源码问答\n{sources}"
+        table.add_row(item.name, item.updated_at, str(item.turns), f"{item.total_tokens:,}", sources, item.title or "-")
     console.print(table)
-    console.print(Text.assemble(("用 ", "muted"), ("log-agent chat -s <会话>", "accent"), (" 续上对话（沿用上次的日志与源码），", "muted"),
+    console.print(Text.assemble(("用 ", "muted"), ("log-agent chat -s <会话>", "accent"), (" 续上对话（沿用上次的模式与来源），", "muted"),
             ("--resume", "accent"), (" 续上最近一次", "muted")))
 
 
@@ -1269,14 +1321,14 @@ _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 def _web_agent_factory(
     *, model: str, checkpointer, base_url: str | None, budget, skill_dirs: tuple[str, ...] = (), memory=None,
-    experience=None, mcp=None, log_skills=None,
+    experience=None, mcp=None, log_skills=None, task_mode: TaskMode = TaskMode.DIAGNOSE,
 ):
     # 调用时再取 build_agent，测试里替换 agent.build_agent 就能换成脚本化模型
     from . import agent as agent_module
 
     return agent_module.build_agent(
         model=model, checkpointer=checkpointer, base_url=base_url, skill_dirs=list(skill_dirs), memory=memory, budget=budget,
-        experience=experience, mcp=mcp, log_skills=log_skills,
+        experience=experience, mcp=mcp, log_skills=log_skills, task_mode=task_mode,
     )
 
 

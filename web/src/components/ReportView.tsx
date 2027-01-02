@@ -122,7 +122,7 @@ export const ReportView = memo(function ReportView({
       {payload.evidence_repair?.adopted && <RepairNote repair={payload.evidence_repair} />}
       {payload.similar_cases && payload.similar_cases.length > 0 && <SimilarCases cases={payload.similar_cases} />}
 
-      {!analysis && (
+      {!analysis && payload.settings?.mode !== 'code' && (
         <Notice tone="amber">
           结构化数据不可用（{payload.structured_status === 'invalid' ? '附录格式不合法' : '模型没有输出附录'}），
           以下为原始回答，异常状态无法自动判定。

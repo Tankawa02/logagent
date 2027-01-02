@@ -15,6 +15,7 @@ from .export import build_payload
 from .memory_cli import after_turn
 from .render import StreamRenderer
 from .scope import set_scope
+from .task_mode import code_message
 from .term import console, glyphs
 
 
@@ -50,7 +51,10 @@ def run_chat_loop(
             user_input = outcome.question
             retry_prefix = outcome.retry_prefix
         similar: list[dict] = []
-        if state.first_turn:
+        if state.first_turn and state.code_only:
+            message = code_message(state.code_paths, user_input)
+            state.first_turn = False
+        elif state.first_turn:
             from .cases import first_turn_hint
 
             message = _build_context_message(state.log_paths, state.code_paths, user_input, state.baseline_window)

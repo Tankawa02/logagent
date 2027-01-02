@@ -95,6 +95,8 @@ def extract_analysis(text: str) -> tuple[str, dict | None, str]:
 
 def report_body(payload: dict, view: str = "detailed") -> str:
     ReportView(view)  # Reject misspellings rather than silently changing presentation.
+    if payload.get("settings", {}).get("mode") == "code":
+        return payload.get("report", "")
     analysis = payload.get("analysis")
     if not analysis:
         return "结构化数据不可用，以下为原始回答（异常状态无法判定）。\n\n" + payload.get("report", "")

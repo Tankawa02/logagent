@@ -23,13 +23,14 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
   const dialog = useRef<HTMLFormElement>(null)
   const onKeyDown = useModal(dialog, onClose)
   const settings = info.settings as Record<string, string | null>
+  const codeOnly = settings.mode === 'code'
   const [logs, setLogs] = useState(() => info.logs.map((l) => l.path))
   const [code, setCode] = useState(() => info.code.map((c) => c.path))
   const [mcp, setMcp] = useState(() => sessionMcpServers(info.settings))
   const [skills, setSkills] = useState(() => sessionLogSkills(info.settings))
   const logSource = { logs, mcp, skills }
   const [logTab, setLogTab] = useState<LogSourceTab>(() => defaultLogSourceTab(logSource))
-  const logSkills = useQuery({ queryKey: ['log-skills'], queryFn: api.logSkills, staleTime: 30_000 })
+  const logSkills = useQuery({ queryKey: ['log-skills'], queryFn: api.logSkills, enabled: !codeOnly, staleTime: 30_000 })
   const [since, setSince] = useState(settings.since ?? '')
   const [until, setUntil] = useState(settings.until ?? '')
   const [baseline, setBaseline] = useState(settings.baseline ?? '')
@@ -39,25 +40,38 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
 
   const save = useMutation({
     mutationFn: () =>
-      api.updateSources(info.name, {
-        logs,
-        code,
-        mcp,
-        log_skills: skills,
-        since: since.trim() || undefined,
-        until: until.trim() || undefined,
-        baseline: baseline.trim() || undefined,
-      }),
+      api.updateSources(
+        info.name,
+        codeOnly
+          ? { code }
+          : {
+              logs,
+              code,
+              mcp,
+              log_skills: skills,
+              since: since.trim() || undefined,
+              until: until.trim() || undefined,
+              baseline: baseline.trim() || undefined,
+            },
+      ),
     onSuccess: (updated) => {
       invalidateSessionSources(client, { kind: 'owner', name: info.name })
-      toast(updated.pending_change ? '已更新，下一次提问时会告知 agent；已生成的报告保持原设置' : '已更新来源与范围')
+      toast(
+        codeOnly
+          ? '已更新源码目录，下一次提问生效'
+          : updated.pending_change
+            ? '已更新，下一次提问时会告知 agent；已生成的报告保持原设置'
+            : '已更新来源与范围',
+      )
       onClose()
     },
   })
 
   const { sinceCheck, untilCheck } = checkTimeWindow(since, until)
   const baselineCheck = checkRange(baseline)
-  const sourceProblem = logSourceProblem(logSource, logSkills.data?.skills) || codeValidity.repositoryIssue
+  const sourceProblem =
+    codeValidity.repositoryIssue ||
+    (codeOnly ? !code.length && '请至少选择一个源码目录' : logSourceProblem(logSource, logSkills.data?.skills))
   const blocker = sourceProblem
     ? sourceProblem
     : logValidity.invalid + codeValidity.invalid > 0
@@ -96,9 +110,11 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
               调整来源与范围
             </h2>
             <p id="sources-desc" className="mt-1 text-sm text-muted-foreground">
-              {info.turns > 0
-                ? '下一次提问生效，会提醒 agent 按新的来源和范围重新核实；已生成的报告保持原设置。'
-                : '第一次提问时按这里的设置开始分析。'}
+              {codeOnly
+                ? '至少保留一个源码目录。下一次提问会使用新目录，历史回答仍可查看。'
+                : info.turns > 0
+                  ? '下一次提问生效，会提醒 agent 按新的来源和范围重新核实；已生成的报告保持原设置。'
+                  : '第一次提问时按这里的设置开始分析。'}
             </p>
           </div>
           <Button variant="ghost" size="icon-sm" className="text-muted-foreground" type="button" onClick={onClose} aria-label="关闭">
@@ -108,61 +124,65 @@ export function SessionSourcesDialog({ info, onClose }: { info: SessionDetail; o
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
           <div className="space-y-4 rounded-xl border border-border/60 bg-muted/30 p-4">
-            <LogSourcePicker
-              value={logSource}
-              onLogs={setLogs}
-              onMcp={setMcp}
-              onSkills={setSkills}
-              onLogValidity={setLogValidity}
-              tab={logTab}
-              onTab={setLogTab}
-              ready={!sourceProblem}
-            />
-            <SourcePicker kind="code" values={code} onChange={setCode} onValidity={setCodeValidity} />
+            {!codeOnly && (
+              <LogSourcePicker
+                value={logSource}
+                onLogs={setLogs}
+                onMcp={setMcp}
+                onSkills={setSkills}
+                onLogValidity={setLogValidity}
+                tab={logTab}
+                onTab={setLogTab}
+                ready={!sourceProblem}
+              />
+            )}
+            <SourcePicker kind="code" required={codeOnly} values={code} onChange={setCode} onValidity={setCodeValidity} />
           </div>
 
-          <fieldset className="grid gap-3 sm:grid-cols-2">
-            <legend className="mb-2 text-xs font-medium text-foreground">
-              时间范围 <span className="font-normal text-muted-foreground">· 按 {timezone} 解释</span>
-            </legend>
-            <TimePresets
-              timezone={timezone}
-              active={!!(since || until)}
-              onPick={(s, u) => {
-                setSince(s)
-                setUntil(u)
-              }}
-              onClear={() => {
-                setSince('')
-                setUntil('')
-              }}
-            />
-            <TimeField
-              id="edit-since"
-              label="开始时间"
-              value={since}
-              onChange={setSince}
-              placeholder="不填表示从日志开头"
-              check={sinceCheck}
-            />
-            <TimeField
-              id="edit-until"
-              label="结束时间"
-              value={until}
-              onChange={setUntil}
-              placeholder="不填表示到日志结尾"
-              check={untilCheck}
-            />
-            <TimeField
-              id="edit-baseline"
-              label="基线时段"
-              value={baseline}
-              onChange={setBaseline}
-              placeholder="用于对比的正常时段，如 13:00~13:30；留空表示不对比"
-              check={baselineCheck}
-              wide
-            />
-          </fieldset>
+          {!codeOnly && (
+            <fieldset className="grid gap-3 sm:grid-cols-2">
+              <legend className="mb-2 text-xs font-medium text-foreground">
+                时间范围 <span className="font-normal text-muted-foreground">· 按 {timezone} 解释</span>
+              </legend>
+              <TimePresets
+                timezone={timezone}
+                active={!!(since || until)}
+                onPick={(s, u) => {
+                  setSince(s)
+                  setUntil(u)
+                }}
+                onClear={() => {
+                  setSince('')
+                  setUntil('')
+                }}
+              />
+              <TimeField
+                id="edit-since"
+                label="开始时间"
+                value={since}
+                onChange={setSince}
+                placeholder="不填表示从日志开头"
+                check={sinceCheck}
+              />
+              <TimeField
+                id="edit-until"
+                label="结束时间"
+                value={until}
+                onChange={setUntil}
+                placeholder="不填表示到日志结尾"
+                check={untilCheck}
+              />
+              <TimeField
+                id="edit-baseline"
+                label="基线时段"
+                value={baseline}
+                onChange={setBaseline}
+                placeholder="用于对比的正常时段，如 13:00~13:30；留空表示不对比"
+                check={baselineCheck}
+                wide
+              />
+            </fieldset>
+          )}
 
           {save.error && <ErrorBox error={save.error} />}
         </div>
