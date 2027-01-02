@@ -30,7 +30,7 @@ log-agent doctor --ping --ping-timeout 60
 `--command inspect` 不调用模型，`--ping` 会跳过。检查发现问题（含 `--ping` 失败）退出码为 1，参数或配置解析错误为 2。
 依赖缺失或版本不匹配时，可运行 `uv sync` 按项目锁文件同步。
 
-用 `analyze` 单次提问，或用 `chat` 进入多轮对话。两个命令都默认使用问题排查模式（`--mode diagnose`），也都支持源码问答。
+用 `analyze` 单次提问，或用 `chat` 进入多轮对话。两个命令都默认使用问题排查模式（`--mode diagnose`），也都支持源码问答和变更分析。
 
 ## 源码问答
 
@@ -54,6 +54,40 @@ log-agent chat --mode code -c ./gateway -c ./orders
 源码问答会跳过默认 MCP 服务、排查手册和故障报告生成。日志来源、时间范围、基线和 `--fail-on` 只适用于问题排查。
 每个会话的模式固定，旧会话沿用问题排查。切换任务时新建会话即可。
 
+## 变更分析
+
+`--mode impact` 每次对比一个 Git 仓库。默认比较 `HEAD~1` 和 `HEAD`，也可指定本地已有的分支、标签或提交号。选择子目录时只分析该目录内的变更。省略问题时会分析业务影响、兼容性风险和优先回归场景。
+
+```bash
+log-agent analyze --mode impact -c ./orders
+log-agent analyze --mode impact -c ./orders --base main --head feature/refund --merge-base -q "退款接口要怎么回归？"
+log-agent analyze --mode impact -c https://github.com/owner/repo/pull/123
+log-agent analyze --mode impact -c https://github.com/owner/repo --base origin/main --head origin/feature/refund
+```
+
+用 Git 导入的仓库支持用 `origin/分支名` 按需拉取对比分支。可以复用已有的快照路径，拉取只更新缓存里的远端跟踪引用，不切换当前分支。普通本地目录只使用本地已有的引用。
+
+默认直接比较两个版本的文件内容。`--merge-base` 从两个版本的共同祖先开始，适合查看目标分支引入的改动。GitHub PR 地址会拉取 GitHub 生成的临时合并提交，默认比较合并前后的结果。PR 需要可访问的合并引用，存在冲突、已关闭或无访问权限时可改用本地分支。
+
+新建会话时保存实际对比的两个完整提交号，续问沿用同一范围。回答里 `@base/src/app.py:12` 和 `@head/src/app.py:12-18` 分别指向基准和目标提交，网页可点击查看原文。工作区未提交的改动不计入差异。请保留这些提交及所在的仓库。
+
+变更分析不使用日志来源或故障判定。ZIP 快照没有 Git 历史，不能用于对比。如果浅克隆缺少所需版本，请在本地准备包含两个提交的仓库再选择该目录。
+
+## 项目管理
+
+项目把常用源码目录和日志来源保存在会话数据库里。可用 `--mcp` 或 `--log-skill` 保存已配置的 MCP 服务名或日志技能名。也可在 Web 的「项目」页选择这些来源、查看关联的历史会话。
+
+```bash
+log-agent project save 订单 -c ./orders -l ./app.log
+log-agent project list
+log-agent analyze --project 订单 --mode impact --base v1.0 --head v1.1 -o impact.md -s impact-t1
+log-agent chat -s impact-t1
+log-agent project save 订单 --replace -c ./orders -c ./gateway -l ./app.log
+log-agent project rm 订单
+```
+
+新建会话时，显式传入的 `-c` 或 `-l` 会替换该类项目来源。多仓库项目做变更分析时，用 `-c` 指定其中一个仓库。源码问答和变更分析只使用项目的源码。`--replace` 替换同名项目的全部来源，包括清空未提供的 MCP 和日志技能。编辑或移除项目会保留已有会话、仓库和日志文件。
+
 ## 远程源码仓库
 
 `analyze`、`chat` 和 `watch` 的 `-c` 可传 GitHub.com 或 GitLab.com 的仓库根地址，也可以和本地目录混用。
@@ -71,7 +105,7 @@ log-agent chat -l app.log -c ./gateway -c 'git@gitlab.com:team/orders.git#releas
 
 ### 管理已下载的仓库
 
-终端和 [Web 仓库页](web.md#仓库管理) 共用同一份缓存。`repo list` 可离线查看分支、版本、大小、会话引用数和本地路径。把输出的完整路径传给 `-c` 就能复用对应版本，无需重新下载。下面的 `<快照ID>` 用列表中的 ID 替换。
+终端和 [Web 仓库页](web.md#仓库管理) 共用同一份缓存。`repo list` 可离线查看分支、版本、大小、会话与项目引用数和本地路径。把输出的完整路径传给 `-c` 就能复用对应版本，无需重新下载。下面的 `<快照ID>` 用列表中的 ID 替换。
 
 ```bash
 log-agent repo list
@@ -84,7 +118,7 @@ log-agent repo clean <快照ID>              # 单独清理一个未被引用的
 
 每个仓库最近一次获取的快照标为「当前」。切换和更新会输出本地路径，同一版本复用目录，已有会话仍保留原路径。Git 版本号取提交 ID 的前缀，ZIP 版本号取压缩包摘要的前缀。旧版 ZIP 未记录来源，首次更新时可用 `log-agent repo update <快照ID> --url 'https://github.com/example/orders#release/v2'` 补充原仓库地址。
 
-清理前会显示路径并要求确认，`--yes` 可跳过确认。批量清理会保留每个仓库的当前版本。两种清理方式都会检查默认会话库和已登记的自定义会话库，保护会话与历史报告引用的快照。若有升级前使用且尚未登记的自定义会话库，请在 `repo list` 和 `repo clean` 时加 `--db /path/to/sessions.db`。清理会删除快照内的本地修改，请先确认没有未保存的分析在使用它。
+清理前会显示路径并要求确认，`--yes` 可跳过确认。批量清理会保留每个仓库的当前版本。两种清理方式都会检查默认会话库和已登记的自定义会话库，保护项目、会话与历史报告引用的快照。强制清理单个快照会让依赖该目录的项目和源码引用失效。若有升级前使用且尚未登记的自定义会话库，请在 `repo list` 和 `repo clean` 时加 `--db /path/to/sessions.db`。清理会删除快照内的本地修改，请先确认没有未保存的分析在使用它。
 
 ## 单次分析（analyze）
 

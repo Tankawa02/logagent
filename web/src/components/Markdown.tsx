@@ -12,7 +12,8 @@ const MermaidDiagram = lazy(() => import('./MermaidDiagram'))
 function shortCitation(source: string, full: string): string {
   const parts = source.split('/')
   if (parts.length <= 3) return full
-  return `…/${parts.slice(-2).join('/')}${full.slice(source.length)}`
+  const version = /^@(base|head)$/.test(parts[0]) ? parts[0] + '/' : ''
+  return `${version}…/${parts.slice(-2).join('/')}${full.slice(source.length)}`
 }
 
 /**

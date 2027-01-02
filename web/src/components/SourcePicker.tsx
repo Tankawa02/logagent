@@ -345,7 +345,7 @@ export function SourcePicker({
           }}
           spellCheck={false}
           aria-label={isLog ? '输入日志路径' : '输入源码目录路径或仓库地址'}
-          placeholder={isLog ? '~/logs/app.log、*.log 或拖入 .zip' : '本地目录或 GitHub / GitLab 仓库地址'}
+          placeholder={isLog ? '~/logs/app.log、*.log 或拖入 .zip' : '本地目录、GitHub / GitLab 仓库或 GitHub PR 地址'}
           className={`h-9 w-full rounded-lg border bg-background pl-3 font-mono text-[13px] outline-none placeholder:font-sans placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40 ${
             isLog || remote ? 'pr-[5.5rem]' : 'pr-16'
           } ${dragging ? 'border-primary ring-2 ring-ring/30' : 'border-input'}`}

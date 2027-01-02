@@ -56,6 +56,9 @@ _DIAGNOSE_ONLY = {"/add-log", "/remove-log", "/window", "/baseline", "/mcp", "/s
 def dispatch(state: ChatSession, text: str) -> CommandResult:
     command, _, arg = text.partition(" ")
     command = command.lower()
+    if command == "/add-code" and state.settings.get("mode") == "impact":
+        console.print(Text("变更分析固定仓库和版本，切换范围请新建会话。", style="warn"))
+        return CommandResult()
     if command in _DIAGNOSE_ONLY and state.code_only:
         console.print(Text(f"{command} 仅适用于问题排查模式。", style="warn"))
         return CommandResult()
@@ -214,7 +217,7 @@ def show_sources(state: ChatSession, command: str, arg: str) -> None:
 
     shown_url = state.google_base_url if is_google_model(state.model) else state.base_url
     rows = _base_rows(state.log_paths, state.code_paths, state.model, shown_url, state.skill_sources, mcp=state.mcp,
-                      log_skills=state.log_skills, code_only=state.code_only)
+                      log_skills=state.log_skills, code_only=state.code_only, comparison=state.settings.get("comparison"))
     console.print(info_panel(rows, "当前会话", state.session))
 
 

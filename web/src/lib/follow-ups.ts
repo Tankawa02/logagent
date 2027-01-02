@@ -19,6 +19,8 @@ function clip(text: string, length = 36): string {
 export function followUpsFor(payload: TurnPayload | undefined | null): string[] {
   if (payload?.status === 'error') return []
   if (payload?.follow_ups?.length) return payload.follow_ups.slice(0, MAX)
+  if (payload?.settings?.mode === 'impact')
+    return ['有哪些调用方可能受到影响？', '哪些兼容性问题需要在发布前确认？', '按优先级列出回归步骤和预期结果。']
   if (payload?.settings?.mode === 'code')
     return ['从入口到这里的完整调用链是什么？', '哪些配置会改变这段逻辑？', '有哪些测试覆盖了这些分支？']
   const analysis = payload?.analysis

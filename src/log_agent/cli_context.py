@@ -112,6 +112,7 @@ def _base_rows(
     mcp=None,
     log_skills=None,
     code_only: bool = False,
+    comparison: dict | None = None,
 ) -> list[tuple[str, Text | str]]:
     from . import redact
     from .logfile import open_log
@@ -139,7 +140,7 @@ def _base_rows(
         Text("\n".join(display_path(p, width) for p in code_paths)) if code_paths else Text("（无）", style="muted")
     )
     rows: list[tuple[str, Text | str]] = [
-        ("任务", "源码问答") if code_only else ("日志", log_value),
+        ("任务", "变更分析" if comparison else "源码问答") if code_only else ("日志", log_value),
         ("源码", code_value),
         ("模型", Text(model, style="accent")),
     ]
@@ -154,6 +155,10 @@ def _base_rows(
 
     from .timefilter import default_timezone, default_window
 
+    if comparison:
+        from .impact import describe
+
+        rows.append(("对比范围", Text(describe(comparison))))
     if not code_only:
         rows.append(("时区", str(default_timezone())))
     if default_window():

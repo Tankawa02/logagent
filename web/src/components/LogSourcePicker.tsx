@@ -25,6 +25,7 @@ export function LogSourcePicker({
   tab,
   onTab,
   ready,
+  optional = false,
 }: {
   value: LogSourceSelection
   onLogs: (next: string[]) => void
@@ -34,6 +35,7 @@ export function LogSourcePicker({
   recent?: string[]
   tab: LogSourceTab
   onTab: (tab: LogSourceTab) => void
+  optional?: boolean
   ready: boolean
 }) {
   const counts: Record<LogSourceTab, number> = { file: value.logs.length, mcp: value.mcp.length, skill: value.skills.length }
@@ -57,7 +59,7 @@ export function LogSourcePicker({
             日志来源
           </h3>
           <span className={`rounded px-1.5 text-xs ${ready ? 'bg-muted text-muted-foreground' : 'bg-brand-soft text-brand-strong'}`}>
-            任选其一
+            {optional ? '可选' : '任选其一'}
           </span>
         </div>
         <div role="tablist" aria-label="日志来源类型" onKeyDown={onKeyDown} className="relative flex gap-0.5 rounded-lg bg-muted p-0.5">

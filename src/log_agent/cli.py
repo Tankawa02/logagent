@@ -23,7 +23,7 @@ from .task_mode import TaskMode, code_context, code_message
 from .term import console, glyphs, reset_cursor_line
 
 app = typer.Typer(
-    help="结合日志与源码排查问题，或直接阅读项目源码回答问题。",
+    help="结合日志与源码排查问题、解答源码问题或分析版本变更影响。",
     add_completion=False,
     no_args_is_help=True,
 )
@@ -47,6 +47,9 @@ def _register_memory_app() -> None:
     from .repository_cli import repo_app
 
     app.add_typer(repo_app, name="repo")
+    from .project_cli import project_app
+
+    app.add_typer(project_app, name="project")
 
 
 _register_memory_app()
@@ -347,22 +350,73 @@ def _finding_exit_code(result, fail_on: FailOn) -> int:
 # ---------------------------------------------------------------------------
 
 
-def _validate_code_options(ctx: typer.Context, code: list[str] | None) -> None:
+def _task_sources(ctx, mode, project, db, code, log, mcp, log_skill, no_mcp, *, base, head, merge_base, stored=None):
+    if mode != TaskMode.IMPACT and (base is not None or head is not None or merge_base):
+        _fail("--base、--head 和 --merge-base 仅适用于 --mode impact。")
+    if stored and stored.settings.get("project_id"):
+        # 续问沿用会话中的来源，即使项目已被编辑或删除。日志交给 chat 的恢复逻辑检查。
+        item = {
+            "id": stored.settings["project_id"], "code": list(stored.code), "logs": None,
+            "mcp": list(stored.settings.get("mcp") or []), "log_skills": list(stored.settings.get("log_skills") or []),
+        }
+    elif project is not None:
+        from .projects import project_store
+
+        try:
+            with project_store(db) as projects:
+                item = projects.get(project, by_name=True)
+        except ValueError as exc:
+            _fail(str(exc))
+    else:
+        return None, code, log, mcp, log_skill, no_mcp
+    if ctx.get_parameter_source("code").name != "COMMANDLINE":
+        code = item["code"]
+    if mode == TaskMode.DIAGNOSE:
+        if ctx.get_parameter_source("log").name != "COMMANDLINE":
+            log = item["logs"]
+        if ctx.get_parameter_source("mcp").name != "COMMANDLINE":
+            mcp = item["mcp"]
+            no_mcp = no_mcp or not mcp
+        if ctx.get_parameter_source("log_skill").name != "COMMANDLINE":
+            log_skill = item["log_skills"]
+    return item["id"], code, log, mcp, log_skill, no_mcp
+
+
+def _comparison(paths, base, head, merge_base, saved=None):
+    from .impact import compare
+
+    try:
+        if saved:
+            compare(paths[0], saved["base_sha"], saved["head_sha"])
+            return saved
+        return compare(paths[0], "HEAD~1" if base is None else base, "HEAD" if head is None else head,
+                       merge_base, fetch_remote=True)
+    except ValueError as exc:
+        _fail(str(exc))
+
+
+def _validate_code_options(ctx: typer.Context, code: list[str] | None, mode: TaskMode) -> None:
     # 忽略配置文件里的默认日志来源，显式传入时则给出提示。
     for key in ("log", "mcp", "log_skill", "since", "until", "baseline", "encoding", "fail_on"):
         source = ctx.get_parameter_source(key)
         if source is not None and source.name == "COMMANDLINE":
-            _fail(f"源码问答不支持 --{key.replace('_', '-')}，请使用问题排查模式。")
+            _fail(f"{mode.label}不支持 --{key.replace('_', '-')}，请使用问题排查模式。")
     if not code or not all(c.strip() for c in code):
-        _fail("源码问答需要用 -c 指定至少一个源码目录或仓库地址。")
+        _fail(f"{mode.label}需要用 -c 指定至少一个源码目录或仓库地址。")
+    if mode == TaskMode.IMPACT and len(code) != 1:
+        _fail("变更分析每次请选择一个 Git 仓库。")
 
 
 @app.command()
 def analyze(
     ctx: typer.Context,
-    mode: TaskMode = typer.Option(TaskMode.DIAGNOSE, "--mode", help="任务模式，diagnose 问题排查，code 源码问答"),
+    mode: TaskMode = typer.Option(TaskMode.DIAGNOSE, "--mode", help="任务模式，diagnose 问题排查，code 源码问答，impact 变更分析"),
     log: list[str] = typer.Option(None, "--log", "-l", help=LOG_HELP + "；启用 MCP 或 --log-skill 时可省略"),
     code: list[str] = _opt_code,
+    project: str | None = typer.Option(None, "--project", help="按名称复用项目来源"),
+    base: str | None = typer.Option(None, "--base", help="对比基准，默认 HEAD~1"),
+    head: str | None = typer.Option(None, "--head", help="对比目标，默认 HEAD"),
+    merge_base: bool = typer.Option(False, "--merge-base", help="从共同祖先比较目标分支的改动"),
     question: str = typer.Option(
         "请分析这份日志，定位异常的根因并给出修复建议。",
         "--question", "-q", help="你想让 agent 回答的具体问题",
@@ -401,14 +455,18 @@ def analyze(
     ),
     db: Path = typer.Option(None, "--db", help="会话数据库文件路径（默认 ~/.log-agent/sessions.db）"),
 ) -> None:
-    """单次问题排查或源码问答。默认保存会话，可在网页或 chat 中续问。"""
-    code_only = mode == TaskMode.CODE
+    """单次问题排查、源码问答或变更分析。默认保存会话，可在网页或 chat 中续问。"""
+    project_id, code, log, mcp, log_skill, no_mcp = _task_sources(
+        ctx, mode, project, db, code, log, mcp, log_skill, no_mcp, base=base, head=head, merge_base=merge_base)
+    code_only = mode != TaskMode.DIAGNOSE
     if code_only:
-        _validate_code_options(ctx, code)
+        _validate_code_options(ctx, code, mode)
         log = mcp = log_skill = fail_on = None
         since = until = baseline = encoding = None
         if ctx.get_parameter_source("question").name == "DEFAULT":
-            question = "梳理项目的核心模块、入口和主要业务流程，给出关键源码位置。"
+            from .impact import DEFAULT_QUESTION
+
+            question = DEFAULT_QUESTION if mode == TaskMode.IMPACT else "梳理项目的核心模块、入口和主要业务流程，给出关键源码位置。"
     selected_skills = _select_log_skills(log_skill, skills)
     if not code_only and not log and not _has_selected_mcp(mcp, disabled=no_mcp):
         _require_runnable(selected_skills, "请用 -l 指定日志文件，或配置/通过 --mcp 启用至少一个 MCP 服务，或用 --log-skill 指定日志查询 skill。")
@@ -437,6 +495,10 @@ def analyze(
         settings["google_base_url"] = google_base_url
     if code_only:
         settings["mode"] = mode.value
+    if project_id:
+        settings["project_id"] = project_id
+    if mode == TaskMode.IMPACT:
+        settings["comparison"] = _comparison(code_paths, base, head, merge_base)
     saved_session = None if no_save else _open_analyze_session(db, session)
     session_name = saved_session.name if saved_session else (session or _analyze_session_name())
     mem = None
@@ -463,7 +525,7 @@ def analyze(
         reset_cursor_line()
         shown_url = google_base_url if is_google_model(model) else base_url
         rows = _base_rows(log_paths, code_paths, model, shown_url, skill_sources, mcp=mcp_session,
-                          log_skills=log_skills, code_only=code_only)
+                          log_skills=log_skills, code_only=code_only, comparison=settings.get("comparison"))
         _extra_rows(rows, token_budget, baseline_window)
         memory_row = status_row(mem, "analyze")
         if memory_row:
@@ -487,7 +549,11 @@ def analyze(
             saved_session.register(log_paths, code_paths, model, settings)
 
         similar = []
-        if code_only:
+        if mode == TaskMode.IMPACT:
+            from .impact import impact_message
+
+            content = impact_message(code_paths, settings["comparison"], question, first=True)
+        elif code_only:
             content = code_message(code_paths, question)
         else:
             from .cases import first_turn_hint
@@ -711,12 +777,16 @@ def _show_suggestions(log_paths: list[str]) -> list[str]:
 @app.command()
 def chat(
     ctx: typer.Context,
-    mode: TaskMode | None = typer.Option(None, "--mode", help="diagnose 问题排查（默认），code 源码问答，续问时自动沿用"),
+    mode: TaskMode | None = typer.Option(None, "--mode", help="diagnose 问题排查（默认），code 源码问答，impact 变更分析，续问时自动沿用"),
     log: list[str] = typer.Option(
         None, "--log", "-l",
         help=LOG_HELP.replace("，'-' 表示从管道读取", "") + "；续上已有会话时可省略，沿用上次的日志",
     ),
     code: list[str] = _opt_code,
+    project: str | None = typer.Option(None, "--project", help="按名称复用项目来源"),
+    base: str | None = typer.Option(None, "--base", help="对比基准，默认 HEAD~1"),
+    head: str | None = typer.Option(None, "--head", help="对比目标，默认 HEAD"),
+    merge_base: bool = typer.Option(False, "--merge-base", help="从共同祖先比较目标分支的改动"),
     model: str = _opt_model,
     base_url: str = _opt_base_url,
     google_base_url: str = _opt_google_base_url,
@@ -741,7 +811,7 @@ def chat(
     no_mcp: bool = _opt_no_mcp,
     log_skill: list[str] = _opt_log_skill,
 ) -> None:
-    """多轮问题排查或源码问答，会话保存在本地 SQLite，关掉终端后还能续上。"""
+    """多轮问题排查、源码问答或变更分析，会话保存在本地 SQLite，关掉终端后还能续上。"""
     from .sessions import default_db_path
 
     db_path = db.expanduser().resolve() if db else default_db_path()
@@ -753,11 +823,20 @@ def chat(
         if mode is not None and mode != saved_mode:
             _fail(f"会话 '{session}' 使用 {saved_mode.value} 模式，切换任务模式请新建会话。")
         mode = saved_mode
-    code_only = mode == TaskMode.CODE
+    mode = mode or TaskMode.DIAGNOSE
+    if stored and project is not None:
+        _fail("续问沿用会话已保存的项目和来源，切换项目请新建会话。")
+    if stored and mode == TaskMode.IMPACT and (
+        base is not None or head is not None or merge_base or ctx.get_parameter_source("code").name == "COMMANDLINE"
+    ):
+        _fail("变更分析固定仓库和版本，切换范围请新建会话。")
+    project_id, code, log, mcp, log_skill, no_mcp = _task_sources(
+        ctx, mode, project, db, code, log, mcp, log_skill, no_mcp, base=base, head=head, merge_base=merge_base, stored=stored)
+    code_only = mode != TaskMode.DIAGNOSE
     if code_only:
         if stored and ctx.get_parameter_source("code").name != "COMMANDLINE":
             code, reused_sources = list(stored.code), True
-        _validate_code_options(ctx, code)
+        _validate_code_options(ctx, code, mode)
         log = mcp = log_skill = None
     elif log and "-" in log:
         _fail("chat 模式需要在终端里输入问题，不能用 -l - 从管道读日志；请先把日志保存成文件，或改用 analyze。")
@@ -781,7 +860,7 @@ def chat(
     settings = dict(zip(SETTING_KEYS, (since, until, timezone, baseline, encoding, budget, max_steps), strict=True))
     settings = {key: restored_value(ctx, key, value, saved_settings) for key, value in settings.items()}
     if code_only:
-        settings.update(mode=TaskMode.CODE.value, since=None, until=None, baseline=None, encoding=None)
+        settings.update(mode=mode.value, since=None, until=None, baseline=None, encoding=None)
     since, until, timezone, baseline, encoding, budget, max_steps = (settings[key] for key in SETTING_KEYS)
     if stored:
         model = restored_value(ctx, "model", model, {"model": stored.model})
@@ -796,6 +875,10 @@ def chat(
     log_paths, code_paths = _prepare(log, code, encoding, no_redact, since, until)
     base_url = base_url or os.environ.get("OPENAI_BASE_URL")
     google_base_url = google_base_url or os.environ.get("GOOGLE_BASE_URL")
+    if project_id:
+        settings["project_id"] = project_id
+    if mode == TaskMode.IMPACT:
+        settings["comparison"] = _comparison(code_paths, base, head, merge_base, saved_settings.get("comparison"))
     settings.update(base_url=base_url, no_redact=no_redact)
     if google_base_url:
         settings["google_base_url"] = google_base_url
@@ -868,7 +951,7 @@ def chat(
 
         shown_url = google_base_url if is_google_model(model) else base_url
         rows = _base_rows(log_paths, code_paths, model, shown_url, skill_sources, mcp=mcp_session,
-                          log_skills=log_skills, code_only=code_only)
+                          log_skills=log_skills, code_only=code_only, comparison=settings.get("comparison"))
         _extra_rows(rows, token_budget, baseline_window)
         rows.append(("会话", session_value))
         memory_row = status_row(mem, "chat")
@@ -1338,10 +1421,11 @@ def sessions_list(
     table.add_column("来源", overflow="fold")
     table.add_column("首个问题", overflow="ellipsis", max_width=36)
     for item in items:
-        code_only = TaskMode.from_settings(item.settings) == TaskMode.CODE
+        mode = TaskMode.from_settings(item.settings)
+        code_only = mode != TaskMode.DIAGNOSE
         sources = "\n".join(shorten_path(p, keep=2) for p in (item.code if code_only else item.logs)) or "-"
         if code_only:
-            sources = f"源码问答\n{sources}"
+            sources = f"{mode.label}\n{sources}"
         table.add_row(item.name, item.updated_at, str(item.turns), f"{item.total_tokens:,}", sources, item.title or "-")
     console.print(table)
     console.print(Text.assemble(("用 ", "muted"), ("log-agent chat -s <会话>", "accent"), (" 续上对话（沿用上次的模式与来源），", "muted"),

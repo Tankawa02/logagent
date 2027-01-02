@@ -58,7 +58,8 @@ import { invalidateSessionSources } from '../lib/query-keys'
 import { isComposingEvent, PRIMARY_INPUT_ATTR } from '../lib/shortcuts'
 import { useSmoothText } from '../lib/smooth-text'
 import { createThoughtStore } from '../lib/thought'
-import type { LiveRun, SessionMemory, SourceTarget, TurnBrief } from '../lib/types'
+import { ChangeStats } from './ChangeRange'
+import type { Comparison, LiveRun, SessionMemory, SourceTarget, TurnBrief } from '../lib/types'
 import { ActivityTimeline, type ToolActivity } from './ActivityTimeline'
 import { AttachmentList, AttachmentTray } from './ChatAttachments'
 import { useToast } from './Feedback'
@@ -136,6 +137,7 @@ interface ChatComposerHandle {
 export const ChatPanel = memo(function ChatPanel({
   session,
   codeOnly = false,
+  comparison,
   turns,
   live,
   ask,
@@ -145,6 +147,7 @@ export const ChatPanel = memo(function ChatPanel({
 }: {
   session: string
   codeOnly?: boolean
+  comparison?: Comparison
   turns: TurnBrief[]
   /** 打开页面时服务端正在跑的那一轮（切走后再切回来），需要接回去继续显示 */
   live: LiveRun | null
@@ -527,15 +530,26 @@ export const ChatPanel = memo(function ChatPanel({
         />
         <div ref={scroller} className="h-full overflow-auto [scrollbar-gutter:stable]">
           <div className="mx-auto max-w-3xl px-4 pb-10 pt-8 sm:px-6">
+            {comparison && (
+              <div className="mb-5">
+                <ChangeStats value={comparison} />
+              </div>
+            )}
             {messages.length === 0 && !isLoading && (
               <div className="stagger relative isolate py-20 text-center">
                 <span className="ambient-glow inset-x-0 -top-10 h-80" aria-hidden />
                 <span className="mx-auto flex size-12 items-center justify-center rounded-2xl border border-border bg-card text-brand-strong shadow-lift">
                   <ScanSearch className="size-5" aria-hidden />
                 </span>
-                <h2 className="mt-4 text-lg font-semibold tracking-tight text-foreground">从哪里开始查？</h2>
+                <h2 className="mt-4 text-lg font-semibold tracking-tight text-foreground">
+                  {comparison ? '想重点看哪些改动？' : codeOnly ? '想了解哪段源码？' : '从哪里开始查？'}
+                </h2>
                 <p className="mx-auto mt-1.5 max-w-sm text-balance text-sm leading-6 text-muted-foreground">
-                  {codeOnly ? '在下方提问，了解项目结构、调用链或业务规则。' : '在下方描述现象，agent 会读取这个会话的日志与源码开始排查。'}
+                  {comparison
+                    ? '可以询问接口变化、发布风险或需要回归的场景。'
+                    : codeOnly
+                      ? '在下方提问，了解项目结构、调用链或业务规则。'
+                      : '在下方描述现象，agent 会读取这个会话的日志与源码开始排查。'}
                 </p>
               </div>
             )}
@@ -848,7 +862,7 @@ const ChatComposer = forwardRef<
     const logUploadWork = async () => {
       if (toUploadLogs.length === 0) return
       if (codeOnly) {
-        errors.push('源码问答仅支持图片和小文本附件，不能上传日志包或大文本。')
+        errors.push('当前任务仅支持图片和小文本附件，不能上传日志包或大文本。')
         return
       }
       if (isLoading) {

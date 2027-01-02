@@ -1,9 +1,11 @@
 """git 变更关联工具：让 agent 能把报错和“最近改了什么”对上。
 
-三个工具都只读：
+Git 工具均只读：
 - `recent_changes`  某段时间内的提交（git log），附改动文件与增删行数
 - `show_commit`     某个提交的说明与 diff（git show）
 - `blame_lines`     源码某几行最后一次由哪个提交修改（git blame）
+- `diff_refs`       两个版本间的差异或统计（git diff）
+- `read_revision`   指定提交的文件原文（git cat-file，仅变更分析）
 
 约定：
 - 时间按日志默认时区（`--timezone`）显示，方便和日志时间直接比较。
@@ -46,7 +48,7 @@ _MAX_OUTPUT_BYTES = 8 * 1024 * 1024
 _MAX_LINE_BYTES = 64 * 1024
 _MAX_BLOB_BYTES = 5 * 1024 * 1024
 
-_REF = re.compile(r"^[\w./~^@{}+-]{1,200}$")
+_REF = re.compile(r"^(?:refs/remotes/origin/)?[\w./~^@{}+-]{1,200}$")
 _RELATIVE = re.compile(r"^\d+\s+(?:second|minute|hour|day|week|month|year)s?\s+ago$", re.IGNORECASE)
 _RS, _US = "\x1e", "\x1f"
 # LC_ALL=C 下 git --shortstat 的输出：` 3 files changed, 10 insertions(+), 2 deletions(-)`
@@ -675,7 +677,7 @@ def diff_refs(
             added += int(match.group(2) or 0)
             deleted += int(match.group(3) or 0)
 
-    commit_note = f" · 相差 {commit_count} 个提交" if commit_count is not None else ""
+    commit_note = f" · 目标新增 {commit_count} 个提交" if commit_count is not None else ""
     header = f"--- 对比 {base} ({base_sha[:8]}) .. {head} ({head_sha[:8]}){commit_note} · {files} 个文件 +{added} -{deleted} ---"
     if not body_lines:
         scope_note = f"在 {path} 下" if path else ""
@@ -710,3 +712,42 @@ def diff_refs(
 
 
 GIT_TOOLS = [recent_changes, show_commit, diff_refs, blame_lines]
+
+
+def revision_lines(code_dir: str, ref: str, rel_path: str, *, redact: bool | None = None) -> tuple[str, list[str]]:
+    """仅从指定 Git 对象读取文件。工作区中被删、重命名或另有修改的文件也能按原版本查看。"""
+    repo, error = _open_repo(code_dir)
+    if error:
+        raise ValueError(str(error))
+    path = rel_path.replace("\\", "/")
+    if not path or ":" in path or "\x00" in path or any(p in {"", ".", ".."} for p in path.split("/")):
+        raise ValueError("请提供源码目录内的相对文件路径。")
+    try:
+        sha = _check_ref(repo, ref)
+        # :./ 相对于 -C 指定的目录。直接读取 blob，不跟随符号链接或调用过滤器。
+        obj = f"{sha}:./{path}"
+        size = int(_run(repo.base, "cat-file", "-s", obj))
+        if size > _MAX_BLOB_BYTES:
+            raise ValueError("文件过大，请改用 diff_refs 查看变更。")
+        body = _run(repo.base, "cat-file", "blob", obj)
+    except (_GitError, LookupError) as exc:
+        raise ValueError("找不到该版本的文件，请核对提交号和相对路径。") from exc
+    if "\x00" in body:
+        raise ValueError("不能读取二进制文件。")
+    return sha, redact_code_lines(body.splitlines(), enabled=redact)
+
+
+def read_revision(code_dir: str, ref: str, rel_path: str, start_line: int = 1, end_line: int = 0) -> ToolOutput:
+    """按行读取某个 Git 版本的源码，不检出文件。ref 用完整提交号，rel_path 相对 code_dir，行号从 1 开始。"""
+    if start_line < 1 or (end_line and end_line < start_line):
+        return _err("请检查起止行号。")
+    try:
+        sha, lines = revision_lines(code_dir, ref, rel_path)
+    except ValueError as exc:
+        return _err(str(exc))
+    if start_line > len(lines):
+        return _hint(f"文件只有 {len(lines)} 行。", "no_lines")
+    end = min(end_line or len(lines), len(lines), start_line + 199)
+    shown = "\n".join(f"{i}: {clip_line(lines[i - 1], _DIFF_LINE_CHARS)}" for i in range(start_line, end + 1))
+    return _ok(f"--- {sha[:8]} {rel_path} 第 {start_line}-{end} 行，共 {len(lines)} 行 ---\n{shown}",
+               start=start_line, end=end, total=len(lines))

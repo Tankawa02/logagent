@@ -39,6 +39,13 @@ class Repository:
     project: str
     ssh: bool
     ref: str
+    pull_request: int | None = None
+
+    @property
+    def source_url(self) -> str:
+        if self.pull_request:
+            return f"https://github.com/{self.project}/pull/{self.pull_request}"
+        return self.git_url + (f"#{self.ref}" if self.ref else "")
 
     @property
     def key(self) -> str:
@@ -71,7 +78,7 @@ def is_remote(value: str) -> bool:
 
 
 def parse_repository(value: str) -> Repository:
-    """只接受仓库根地址。重新构造两个下载地址，避免把凭据、任意主机或选项传给 Git。"""
+    """只接受仓库根地址和 GitHub PR。重新构造两个下载地址，避免把凭据、任意主机或选项传给 Git。"""
     url, sep, ref = value.strip().partition("#")
     match = re.fullmatch(
         r"(https://|ssh://git@|git@)(github\.com|gitlab\.com)([:/])([a-zA-Z0-9_./-]+)", url, re.ASCII | re.I,
@@ -81,6 +88,11 @@ def parse_repository(value: str) -> Repository:
         raise RepositoryError(error)
     scheme, host, delimiter, path = match.groups()
     host, scheme = host.lower(), scheme.lower()
+    number = None
+    if host == "github.com" and scheme == "https://" and not sep:
+        pr = re.fullmatch(r"([^/]+/[^/]+)/pull/([1-9][0-9]{0,9})/?", path)
+        if pr:
+            path, number = pr[1], int(pr[2])
     parts = path.removesuffix("/").removesuffix(".git").split("/")
     if (
         delimiter != (":" if scheme == "git@" else "/")
@@ -95,7 +107,7 @@ def parse_repository(value: str) -> Repository:
         or any(not p or p.startswith(".") or p.endswith((".", ".lock")) for p in ref.split("/"))
     ):
         raise RepositoryError("请在 # 后填写有效的分支名或标签名，例如 #release/v1")
-    return Repository(host, "/".join(parts), scheme != "https://", ref)
+    return Repository(host, "/".join(parts), scheme != "https://", ref, number)
 
 
 def _git_env(repo: Repository) -> dict[str, str]:
@@ -110,17 +122,21 @@ def _git_env(repo: Repository) -> dict[str, str]:
 
 def remote_branches(repo: Repository) -> list[str]:
     """直接查询远端，浅克隆的本地分支列表并不完整。"""
+    return list(_remote_heads(repo))
+
+
+def _remote_heads(repo: Repository, refs: tuple[str, ...] = ()) -> dict[str, str]:
     try:
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as output:
             subprocess.run(
-                ["git", "-c", "http.followRedirects=false", "ls-remote", "--heads", "--", repo.git_url],
+                ["git", "-c", "http.followRedirects=false", "ls-remote", "--heads", "--", repo.git_url, *refs],
                 cwd=tmp, env=_git_env(repo), stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL,
                 check=True, timeout=20,
             )
             output.seek(0)
-            names = []
+            names = {}
             for line in output:
-                _, sep, name = line.rstrip().partition(b"\trefs/heads/")
+                sha, sep, name = line.rstrip().partition(b"\trefs/heads/")
                 if not sep or not name.isascii():
                     continue
                 ref = name.decode("ascii")
@@ -128,12 +144,60 @@ def remote_branches(repo: Repository) -> list[str]:
                     parse_repository(f"{repo.git_url}#{ref}")
                 except RepositoryError:
                     continue
-                names.append(ref)
+                names[ref] = sha.decode("ascii", "replace")
                 if len(names) >= 500:
                     break
             return names
     except (OSError, subprocess.SubprocessError) as exc:
         raise RepositoryError("无法读取远程分支，可手动输入分支或标签名。") from exc
+
+
+def fetch_comparison_branches(repo: Repository, dest: Path, names: list[str]) -> bool:
+    """只更新托管快照的远端跟踪引用，返回是否下载了新对象。"""
+    from .gittools import _GitError, _run
+
+    # 与仓库导入使用同一套地址、分支校验。不要把用户提供的 refspec 直接传给 Git。
+    branches = [parse_repository(f"{repo.git_url}#{name}").ref for name in dict.fromkeys(names)]
+    if not branches:
+        return False
+    cached = {}
+    for name in branches:
+        try:
+            cached[name] = _run(dest, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{name}^{{commit}}").strip()
+        except _GitError:
+            continue
+    # 交换版本、切换共同祖先或刷新时，已是最新的分支无需重复下载整段历史。
+    if cached:
+        tips = _remote_heads(repo, tuple(f"refs/heads/{name}" for name in cached))
+        branches = [name for name in branches if name not in cached or cached[name] != tips.get(name)]
+        if not branches:
+            return False
+    refs = [f"refs/heads/{name}" for name in branches]
+    env = _git_env(repo)
+
+    def run(cwd: Path, *args: str) -> None:
+        subprocess.run(
+            ["git", "-c", "core.hooksPath=/dev/null", "-c", "http.followRedirects=false",
+             "-c", "core.fsmonitor=false", *args],
+            cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            check=True, timeout=FETCH_TIMEOUT,
+        )
+
+    fetch = ("fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
+             "--no-auto-maintenance", "--no-write-commit-graph", "--atomic")
+    try:
+        with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".compare-", ignore_cleanup_errors=True) as tmp:
+            staging = Path(tmp)
+            run(staging, "init", "--quiet", "--bare", "--template=")
+            run(staging, *fetch, f"--depth={GIT_DEPTH}", "--", repo.git_url,
+                *(f"+{ref}:{ref}" for ref in refs))
+            # 网络阶段不读取快照配置。本地导入不加载凭据，不改 HEAD、索引或工作树。
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="file")
+            run(dest, *fetch, "--update-shallow", "--refmap=", "--", str(staging),
+                *(f"+refs/heads/{name}:refs/remotes/origin/{name}" for name in branches))
+            return True
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RepositoryError("无法拉取对比分支，请刷新分支列表并检查网络和仓库访问权限。") from exc
 
 
 def _clone(repo: Repository, dest: Path) -> str:
@@ -148,9 +212,17 @@ def _clone(repo: Repository, dest: Path) -> str:
         )
         return result.stdout or b""
 
-    branch = ["--branch", repo.ref] if repo.ref else []
-    run(dest.parent, "clone", "--quiet", "--no-checkout", "--template=", "--single-branch",
-        f"--depth={GIT_DEPTH}", "--no-tags", "--no-recurse-submodules", *branch, "--", repo.git_url, dest.name)
+    if repo.pull_request:
+        # GitHub 的临时合并提交以目标分支为第一父提交。只写新建的临时快照，绝不向用户仓库 fetch。
+        run(dest.parent, "init", "--quiet", "--template=", dest.name)
+        run(dest, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", f"--depth={GIT_DEPTH}",
+            "--", repo.git_url, f"refs/pull/{repo.pull_request}/merge")
+        run(dest, "update-ref", "--no-deref", "HEAD", "FETCH_HEAD")
+        run(dest, "rev-parse", "--verify", "HEAD^2")
+    else:
+        branch = ["--branch", repo.ref] if repo.ref else []
+        run(dest.parent, "clone", "--quiet", "--no-checkout", "--template=", "--single-branch",
+            f"--depth={GIT_DEPTH}", "--no-tags", "--no-recurse-submodules", *branch, "--", repo.git_url, dest.name)
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="")
     revision = run(dest, "rev-parse", "--verify", "HEAD", output=subprocess.PIPE).strip().decode("ascii")
     total = 0
@@ -228,7 +300,10 @@ def import_repository(value: str, *, root: Path | None = None) -> ImportedReposi
             try:
                 digest = _clone(repo, source)
                 method = "git"
-            except (OSError, subprocess.SubprocessError):
+            except (OSError, subprocess.SubprocessError) as exc:
+                if repo.pull_request:
+                    raise RepositoryError("无法获取 GitHub PR 的临时合并提交，请确认 PR 已打开、无合并冲突且 Git 有读取权限。"
+                                          "也可以在本地仓库对比两个分支。") from exc
                 archive = Path(tmp) / "source.zip"
                 digest = _download_zip(repo, archive)
                 source = _unpack(archive, Path(tmp) / "unpacked")

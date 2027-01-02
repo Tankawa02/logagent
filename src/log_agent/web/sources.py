@@ -58,6 +58,7 @@ def read_context(
     after: int = 20,
     redact: bool = True,
     encoding: str | None = None,
+    comparison: dict | None = None,
 ) -> dict[str, Any]:
     if line_start < 1:
         raise SourceError(400, "行号必须从 1 开始")
@@ -67,13 +68,29 @@ def read_context(
     before, after = (max(0, min(int(n), MAX_CONTEXT)) for n in (before, after))
     if parse_mcp_source(source) is not None:
         raise SourceError(422, f"外部 MCP 来源无本地文件，请直接查看证据摘录或执行记录：{source}")
-    target = ViewSourceResolver(log_paths, code_dirs).resolve(source)
+    if comparison is not None:
+        if len(code_dirs) != 1:
+            raise SourceError(409, "原仓库不可用")
+        target = ("code", Path(source))
+    else:
+        target = ViewSourceResolver(log_paths, code_dirs).resolve(source)
     if target is None:
         raise SourceError(404, f"来源不属于本会话的日志或源码：{source}")
     kind, path = target
     lo, hi = max(1, line_start - before), line_end + after
     try:
-        if kind == "log":
+        if comparison is not None:
+            from ..gittools import revision_lines
+
+            side = "base" if source.startswith("@base/") else "head"
+            rel_path = source.split("/", 1)[1] if source.startswith(("@head/", "@base/")) else source.removeprefix("code/0/")
+            try:
+                sha, data = revision_lines(code_dirs[0], comparison[f"{side}_sha"], rel_path, redact=redact)
+            except ValueError as exc:
+                raise SourceError(404, "该版本找不到可查看的源码，请核对版本和相对路径。") from exc
+            path = Path(f"{sha[:8]}/{rel_path}")
+            lines, total, more = _slice_code(data, lo, hi)
+        elif kind == "log":
             lines, total, more = _log_lines(path, lo, hi, redact, encoding)
         else:
             lines, total, more = _code_lines(path, lo, hi, redact)
@@ -83,6 +100,7 @@ def read_context(
         raise SourceError(422, f"读取失败：{type(exc).__name__}: {exc}") from exc
     return {
         "kind": kind,
+        **({"revision": sha[:8]} if comparison is not None else {}),
         "source": source,
         "name": path.name,
         "path": str(path),
@@ -143,5 +161,9 @@ def _code_lines(path: Path, lo: int, hi: int, redact: bool):
         raise OSError("文件过大，不在网页中展示")
     # 与 read_code_file 一致：整份文件脱敏后再取区间，私钥块跨越展示边界时也能遮住
     all_lines = redact_code_lines(read_text_file(path).splitlines(), enabled=redact)
+    return _slice_code(all_lines, lo, hi)
+
+
+def _slice_code(all_lines: list[str], lo: int, hi: int):
     lines = {n: clip_line(all_lines[n - 1], DISPLAY_CHARS) for n in range(lo, min(hi, len(all_lines)) + 1)}
     return lines, len(all_lines), hi < len(all_lines)

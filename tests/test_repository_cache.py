@@ -358,3 +358,18 @@ def test_web_force_clean_endpoint(remote, tmp_path):
     # 强制清理成功
     res = http.post("/api/repositories/clean", headers=write, json={"ids": [first.path.name], "old_only": False, "force": True})
     assert res.status_code == 200 and res.json()["freed"] > 0 and not first.path.exists()
+
+
+def test_saved_project_protects_its_snapshot_until_removed(remote, tmp_path):
+    from log_agent.projects import project_store
+
+    item = repos.import_repository(URL)
+    with project_store(tmp_path / "other.db") as store:
+        project = store.save("支付", [str(item.path)], [], [], [])
+        assert cache.list_snapshots()[0].sessions == 1
+        with pytest.raises(cache.CacheConflict, match="项目"):
+            cache.clean_snapshots([item.path.name])
+        store.delete(project["id"])
+    assert cache.list_snapshots()[0].sessions == 0
+    cache.clean_snapshots([item.path.name])
+    assert not item.path.exists()

@@ -421,9 +421,46 @@ export interface ModelList {
   models: string[]
 }
 
-export type TaskMode = 'diagnose' | 'code'
+export type TaskMode = 'diagnose' | 'code' | 'impact'
 
-export interface CreateSessionBody {
+export interface Project {
+  id: string
+  name: string
+  code: string[]
+  logs: string[]
+  mcp: string[]
+  log_skills: string[]
+}
+
+export interface GitRevisions {
+  current?: string
+  snapshot_id?: string | null
+  refs: string[]
+  commits: string[]
+  truncated: boolean
+}
+
+export interface ComparisonInput {
+  base: string
+  head: string
+  merge_base: boolean
+}
+
+export interface Comparison extends ComparisonInput {
+  current?: string
+  base_sha: string
+  head_sha: string
+  original_base_sha: string
+  commits: number
+  files: number
+  additions: number
+  deletions: number
+}
+
+export interface CreateSessionBody extends Partial<ComparisonInput> {
+  project_id?: string
+  expected_base_sha?: string
+  expected_head_sha?: string
   mode?: TaskMode
   logs?: string[]
   code: string[]
@@ -480,6 +517,7 @@ export interface Timeline {
 }
 
 export interface SourceContext {
+  revision?: string
   kind: 'log' | 'code'
   source: string
   name: string

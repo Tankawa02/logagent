@@ -97,7 +97,11 @@ def to_markdown(payload: dict[str, Any], view: str = "detailed") -> str:
 
         meta.append(f"- 证据核对：{summary_line(check)}")
     settings = payload.get("settings", {})
-    code_only = settings.get("mode") == "code"
+    code_only = settings.get("mode") in {"code", "impact"}
+    if settings.get("comparison"):
+        from .impact import describe
+
+        meta.append("- 对比范围：" + describe(settings["comparison"]))
     if settings and not code_only:
         meta.extend([
             f"- 时间范围：{settings.get('since') or '开头'} → {settings.get('until') or '结尾'}",
@@ -109,7 +113,7 @@ def to_markdown(payload: dict[str, Any], view: str = "detailed") -> str:
     if payload["status"] != "ok":
         meta.append(f"- 状态：{'已中断' if payload['status'] == 'interrupted' else payload['error']}（报告可能不完整）")
     report = report_body(payload, view).strip() or "_（没有生成报告内容）_"
-    title = "源码问答" if code_only else "日志分析报告"
+    title = {"code": "源码问答", "impact": "变更影响报告"}.get(settings.get("mode"), "日志分析报告")
     return f"# {title}\n\n" + "\n".join(meta) + "\n\n---\n\n" + report + "\n"
 
 

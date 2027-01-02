@@ -86,7 +86,7 @@ it('shows flat snapshot table for selected repo and switches repos from the left
   await setup()
   // 当前选中 order-service，快照表同时展示 main 和 release/v2.4，无需折叠展开
   expect(screen.getByText('release/v2.4')).toBeTruthy()
-  expect(screen.getByText('2 会话引用')).toBeTruthy()
+  expect(screen.getByText('2 项引用')).toBeTruthy()
   expect(screen.getByText('可清理')).toBeTruthy()
 
   // 点击左侧切换到 account-gateway
@@ -109,7 +109,7 @@ it('allows force cleaning a referenced snapshot with warning and unbinds draft p
   const { cleanRepos } = await setup()
 
   fireEvent.click(screen.getByLabelText('清理快照 ' + orderHead.version))
-  expect(screen.getByText('强制清理被历史会话引用的快照？')).toBeTruthy()
+  expect(screen.getByText('强制清理被项目或会话引用的快照？')).toBeTruthy()
   expect(screen.getByText(/支付 504 故障/)).toBeTruthy()
   expect(screen.getByText(/从「新建分析」草稿中移除该源码/)).toBeTruthy()
 

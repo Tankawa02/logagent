@@ -7,6 +7,11 @@ import type { TaskMode } from './types'
 
 export interface NewSessionDraft {
   mode: TaskMode
+  projectId: string
+  base: string
+  head: string
+  mergeBase: boolean
+  repository: string
   question: string
   logs: string[]
   code: string[]
@@ -25,6 +30,11 @@ const KEY = 'log-agent:new-session-draft'
 
 export const EMPTY_DRAFT: NewSessionDraft = {
   mode: 'diagnose',
+  projectId: '',
+  base: 'HEAD~1',
+  head: 'HEAD',
+  mergeBase: false,
+  repository: '',
   question: '',
   logs: [],
   code: [],
@@ -48,7 +58,7 @@ export function readDraft(): NewSessionDraft {
       ...Object.fromEntries(
         Object.entries(parsed).filter(([k, v]) => k in EMPTY_DRAFT && typeof v === typeof EMPTY_DRAFT[k as keyof NewSessionDraft]),
       ),
-      mode: parsed.mode === 'code' ? 'code' : 'diagnose',
+      mode: parsed.mode === 'impact' || parsed.mode === 'code' ? parsed.mode : 'diagnose',
       logs: Array.isArray(parsed.logs) ? parsed.logs.filter((p): p is string => typeof p === 'string') : [],
       code: Array.isArray(parsed.code) ? parsed.code.filter((p): p is string => typeof p === 'string') : [],
       mcp: Array.isArray(parsed.mcp) ? parsed.mcp.filter((p): p is string => typeof p === 'string') : null,

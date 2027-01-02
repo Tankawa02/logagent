@@ -163,7 +163,7 @@ export function SourceViewer({
           <span className="flex min-w-0 items-center gap-2" title={data?.path ?? ref}>
             {data && (
               <span className="shrink-0">
-                <Badge tone={data.kind === 'log' ? 'blue' : 'gray'}>{data.kind === 'log' ? '日志' : '源码'}</Badge>
+                <Badge tone={data.kind === 'log' ? 'blue' : 'gray'}>{data.kind === 'log' ? '日志' : (data.revision ?? '源码')}</Badge>
               </span>
             )}
             {/* 目录过长时截断，文件名和行号在窄栏里也能平滑省略 */}

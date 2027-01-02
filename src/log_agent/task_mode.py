@@ -8,6 +8,11 @@ from enum import StrEnum
 class TaskMode(StrEnum):
     DIAGNOSE = "diagnose"
     CODE = "code"
+    IMPACT = "impact"
+
+    @property
+    def label(self) -> str:
+        return {self.DIAGNOSE: "问题排查", self.CODE: "源码问答", self.IMPACT: "变更分析"}[self]
 
     @classmethod
     def from_settings(cls, settings: dict) -> TaskMode:

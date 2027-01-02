@@ -4,6 +4,7 @@ import {
   Activity,
   Brain,
   CornerDownLeft,
+  FolderKanban,
   FolderGit2,
   Keyboard,
   Lightbulb,
@@ -52,12 +53,13 @@ interface Command {
 }
 
 const PAGES: {
-  to: '/trace' | '/repositories' | '/skills' | '/memory' | '/experience' | '/settings'
+  to: '/trace' | '/projects' | '/repositories' | '/skills' | '/memory' | '/experience' | '/settings'
   label: string
   keywords: string
   icon: LucideIcon
 }[] = [
   { to: '/trace', label: '执行记录', keywords: 'trace 耗时 token 工具', icon: Activity },
+  { to: '/projects', icon: FolderKanban, label: '项目', keywords: '项目管理 · 复用仓库和日志来源' },
   { to: '/repositories', label: '仓库', keywords: 'repository git github gitlab 源码 分支 版本 缓存', icon: FolderGit2 },
   { to: '/skills', label: '技能', keywords: 'skills 排查手册', icon: Sparkles },
   { to: '/memory', label: '记忆', keywords: 'memory 偏好 术语', icon: Brain },
