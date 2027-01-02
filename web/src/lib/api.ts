@@ -281,6 +281,12 @@ export const api = {
     google_base_url?: string
     google_api_key?: string
   }) => request<ConnectionTestResult>('/api/settings/test', { method: 'POST', headers: CSRF_HEADERS, body: JSON.stringify(body) }),
+  previewModels: (body: { base_url?: string; api_key?: string; google_base_url?: string; google_api_key?: string }) =>
+    request<ModelList & { counts?: { openai: number; google_genai: number } }>('/api/settings/models', {
+      method: 'POST',
+      headers: CSRF_HEADERS,
+      body: JSON.stringify(body),
+    }),
 
   mcp: (ctx?: SignalSource) => request<McpConfigResponse>('/api/mcp', { signal: signalOf(ctx) }),
   saveMcpDefaults: (body: { default_timeout: number | null; connect_timeout: number | null; max_output_chars: number | null }) =>

@@ -24,7 +24,7 @@ from ..task_mode import TaskMode
 
 MAX_ENTRIES = 2000
 _MODELS_TTL = 300.0
-_models_cache: dict[tuple[str | None, str | None, bool, bool], tuple[float, list[str]]] = {}
+_models_cache: dict[tuple[str, str | None], tuple[float, list[str]]] = {}
 _models_lock = threading.Lock()
 
 
@@ -225,7 +225,27 @@ def places(conn: sqlite3.Connection | None) -> list[dict[str, str]]:
     return result
 
 
+def _cached_provider_models(provider: str, endpoint: str | None, fetcher) -> list[str]:
+    """按提供商单独缓存非空列表：任一渠道临时失败不会把空结果锁死 5 分钟，也不影响另一渠道。"""
+    key = (provider, endpoint)
+    now = time.monotonic()
+    with _models_lock:
+        cached = _models_cache.get(key)
+    if cached and now - cached[0] < _MODELS_TTL:
+        return list(cached[1])
+    try:
+        items = list(fetcher())
+    except Exception:  # noqa: BLE001 — 拿不到列表时前端退回手动输入
+        items = []
+    if items:
+        with _models_lock:
+            _models_cache[key] = (now, items)
+    return items
+
+
 def list_models(base_url: str | None, default: str, *, google_base_url: str | None = None) -> dict[str, Any]:
+    from concurrent.futures import ThreadPoolExecutor
+
     from ..probe import list_google_models
     from ..probe import list_models as probe_models
     from ..providers import (
@@ -238,32 +258,95 @@ def list_models(base_url: str | None, default: str, *, google_base_url: str | No
     eff_google_url = google_base_url if google_base_url is not None else google_base_url_from_env()
     has_openai = bool(openai_api_key_from_env())
     has_google = bool(google_api_key_from_env())
-    cache_key = (base_url, eff_google_url, has_openai, has_google)
 
-    now = time.monotonic()
-    with _models_lock:
-        cached = _models_cache.get(cache_key)
-    if cached and now - cached[0] < _MODELS_TTL:
-        models = cached[1]
-    else:
-        models: list[str] = []
-        if has_openai or not has_google:
-            try:
-                models.extend(m if ":" in m else f"openai:{m}" for m in probe_models(base_url, timeout=8.0))
-            except Exception:  # noqa: BLE001 — 拿不到列表时前端退回手动输入
-                pass
-        if has_google:
-            try:
-                models.extend(
-                    m if ":" in m else f"{GOOGLE_PROVIDER}:{m}"
-                    for m in list_google_models(eff_google_url, timeout=8.0)
-                )
-            except Exception:  # noqa: BLE001 — 拿不到列表时前端退回手动输入
-                pass
-        models = list(dict.fromkeys(models))
-        with _models_lock:
-            _models_cache[cache_key] = (now, models)
+    fetch_openai = has_openai or not has_google
+    fetch_google = has_google
+
+    def run_openai() -> list[str]:
+        return _cached_provider_models(
+            "openai",
+            base_url,
+            lambda: [m if ":" in m else f"openai:{m}" for m in probe_models(base_url, timeout=8.0)],
+        )
+
+    def run_google() -> list[str]:
+        return _cached_provider_models(
+            GOOGLE_PROVIDER,
+            eff_google_url,
+            lambda: [m if ":" in m else f"{GOOGLE_PROVIDER}:{m}" for m in list_google_models(eff_google_url, timeout=8.0)],
+        )
+
+    openai_models: list[str] = []
+    google_models: list[str] = []
+    if fetch_openai and fetch_google:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_openai = pool.submit(run_openai)
+            f_google = pool.submit(run_google)
+            openai_models = f_openai.result()
+            google_models = f_google.result()
+    elif fetch_openai:
+        openai_models = run_openai()
+    elif fetch_google:
+        google_models = run_google()
+
+    models = list(dict.fromkeys([*openai_models, *google_models]))
     return {"default": default, "models": models}
+
+
+def list_models_preview(
+    *,
+    default: str,
+    base_url: str | None = None,
+    api_key: str | None = None,
+    google_base_url: str | None = None,
+    google_api_key: str | None = None,
+) -> dict[str, Any]:
+    """用页面上（可能尚未保存）的 URL / Key 实时拉取 OpenAI 与 Google 可用模型列表，不改环境变量、不写缓存。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ..probe import list_google_models
+    from ..probe import list_models as probe_models
+    from ..providers import (
+        GOOGLE_PROVIDER,
+        google_api_key_from_env,
+        google_base_url_from_env,
+        openai_api_key_from_env,
+    )
+
+    eff_openai_key = (api_key or "").strip() or openai_api_key_from_env()
+    eff_google_key = (google_api_key or "").strip() or google_api_key_from_env()
+    eff_google_url = google_base_url if google_base_url is not None else google_base_url_from_env()
+
+    def run_openai() -> list[str]:
+        if not eff_openai_key:
+            return []
+        try:
+            items = probe_models(base_url, api_key=eff_openai_key, timeout=8.0)
+            return [m if ":" in m else f"openai:{m}" for m in items]
+        except Exception:  # noqa: BLE001
+            return []
+
+    def run_google() -> list[str]:
+        if not eff_google_key:
+            return []
+        try:
+            items = list_google_models(eff_google_url, api_key=eff_google_key, timeout=8.0)
+            return [m if ":" in m else f"{GOOGLE_PROVIDER}:{m}" for m in items]
+        except Exception:  # noqa: BLE001
+            return []
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_openai = pool.submit(run_openai)
+        f_google = pool.submit(run_google)
+        openai_models = f_openai.result()
+        google_models = f_google.result()
+
+    models = list(dict.fromkeys([*openai_models, *google_models]))
+    return {
+        "default": default,
+        "models": models,
+        "counts": {"openai": len(openai_models), "google_genai": len(google_models)},
+    }
 
 
 def validate_request(

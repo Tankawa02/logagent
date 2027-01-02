@@ -179,12 +179,28 @@ it('configures, tests, and saves Google Gemini key, base url, and model', async 
     model: 'google_genai:gemini-2.5-pro',
     endpoint: 'gemini-gw.example.com',
   })
+  const previewModels = vi.spyOn(api, 'previewModels').mockResolvedValue({
+    default: 'openai:gpt-4.1',
+    models: ['openai:gpt-4.1', 'google_genai:gemini-2.5-pro', 'google_genai:gemini-2.5-flash'],
+    counts: { openai: 1, google_genai: 2 },
+  })
   const { saveSettings } = await setup()
 
   // 切换连接凭证面板至 Google Gemini
   fireEvent.click(screen.getByRole('button', { name: 'Google Gemini' }))
   fireEvent.change(screen.getByLabelText('Google API Key'), { target: { value: 'AIzaSyTestKey1234567890' } })
   fireEvent.change(screen.getByLabelText('Google 接口地址'), { target: { value: 'https://gemini-gw.example.com/v1beta' } })
+
+  // 点击「拉取模型」实时查询未保存的 Google 域名模型
+  fireEvent.click(screen.getByRole('button', { name: '拉取模型' }))
+  await waitFor(() =>
+    expect(previewModels).toHaveBeenCalledWith(
+      expect.objectContaining({
+        google_base_url: 'https://gemini-gw.example.com/v1beta',
+        google_api_key: 'AIzaSyTestKey1234567890',
+      }),
+    ),
+  )
 
   // 一键切换主分析模型为 Google Gemini
   fireEvent.click(screen.getByRole('button', { name: '设为 google_genai:gemini-2.5-pro' }))
@@ -213,4 +229,67 @@ it('configures, tests, and saves Google Gemini key, base url, and model', async 
       google_api_key: 'AIzaSyTestKey1234567890',
     }),
   )
+})
+
+it('allows saving a manually typed Google model when only OpenAI models were fetched', async () => {
+  const { saveSettings } = await setup()
+  const modelInput = screen.getByLabelText('主分析模型')
+  fireEvent.change(modelInput, { target: { value: 'google_genai:gemini-2.5-pro' } })
+
+  expect(screen.queryByText(/不在可用列表里/)).toBeNull()
+  const saveBtn = screen.getByRole('button', { name: /保存/ })
+  expect((saveBtn as HTMLButtonElement).disabled).toBe(false)
+
+  fireEvent.click(saveBtn)
+  await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ values: { model: 'google_genai:gemini-2.5-pro' } }))
+})
+
+it('unblocks saving a manually typed model once connection test passes even if absent from partial list', async () => {
+  vi.spyOn(api, 'models').mockResolvedValue({
+    default: 'openai:gpt-4.1',
+    models: ['openai:gpt-4.1', 'google_genai:gemini-2.5-flash'],
+  })
+  vi.spyOn(api, 'settings').mockResolvedValue({
+    ...sampleSettings,
+    google_api_key: { set: true, masked: 'AIz…1234', source: 'file', locked: false, saved: true, env: null },
+  })
+  vi.spyOn(api, 'mcp').mockResolvedValue(sampleMcp)
+  const saveSettings = vi.spyOn(api, 'saveSettings').mockResolvedValue({
+    ...sampleSettings,
+    fields: { ...sampleSettings.fields, model: field('google_genai:gemini-3-pro-preview', 'openai:gpt-4.1') },
+  })
+  vi.spyOn(api, 'testConnection').mockResolvedValue({
+    ok: true,
+    message: '返回“ok”',
+    latency: 0.4,
+    model: 'google_genai:gemini-3-pro-preview',
+    endpoint: 'gemini-gw.example.com',
+  })
+  vi.spyOn(api, 'previewModels').mockResolvedValue({
+    default: 'openai:gpt-4.1',
+    models: ['openai:gpt-4.1', 'google_genai:gemini-2.5-flash'],
+    counts: { openai: 1, google_genai: 1 },
+  })
+
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <FeedbackProvider>
+        <SettingsPage />
+      </FeedbackProvider>
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('tablist', { name: '设置分类' })
+
+  const modelInput = screen.getByLabelText('主分析模型')
+  fireEvent.change(modelInput, { target: { value: 'google_genai:gemini-3-pro-preview' } })
+  // 列表里有部分 Google 模型但缺该新模型，测试通过前暂提示不在列表
+  await screen.findByText(/不在可用列表里/)
+  expect((screen.getByRole('button', { name: /保存/ }) as HTMLButtonElement).disabled).toBe(true)
+
+  // 点击测试连接成功后立刻放行保存
+  fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
+  await waitFor(() => expect((screen.getByRole('button', { name: /保存/ }) as HTMLButtonElement).disabled).toBe(false))
+
+  fireEvent.click(screen.getByRole('button', { name: /保存/ }))
+  await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ values: { model: 'google_genai:gemini-3-pro-preview' } }))
 })

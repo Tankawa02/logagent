@@ -29,13 +29,23 @@ export function isGoogleModel(value: string): boolean {
   return normalizeModel(value).startsWith('google_genai:')
 }
 
+export function modelProvider(value: string): string {
+  const norm = normalizeModel(value)
+  const idx = norm.indexOf(':')
+  return idx === -1 ? 'openai' : norm.slice(0, idx)
+}
+
 /**
- * 填写的模型不在列表里时返回 true。
- * 列表为空（接口不支持 /models、还没配 Key 等）时无从判断，按用户填写的放行。
+ * 填写的模型不在同 provider 的可用列表里时返回 true。
+ * 该 provider 列表为空（接口不支持 /models、代理未开放模型列表、还没配 Key 等）时无从判断，按用户填写的放行。
  */
 export function isUnknownModel(value: string, options: string[]) {
-  if (!value.trim() || options.length === 0) return false
-  return !options.includes(normalizeModel(value))
+  const norm = normalizeModel(value)
+  if (!norm || options.length === 0) return false
+  const provider = modelProvider(norm)
+  const sameProvider = options.filter((opt) => modelProvider(opt) === provider)
+  if (sameProvider.length === 0) return false
+  return !sameProvider.includes(norm)
 }
 
 interface MenuPos {
@@ -264,7 +274,7 @@ function ModelMenu({
       }`}
     >
       {filtered.map((m, i) => {
-        const selected = m === value
+        const selected = m === value || m === normalizeModel(value)
         const google = m.startsWith('google_genai:')
         return (
           <li
