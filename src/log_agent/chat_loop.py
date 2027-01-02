@@ -51,7 +51,12 @@ def run_chat_loop(
             user_input = outcome.question
             retry_prefix = outcome.retry_prefix
         similar: list[dict] = []
-        if state.first_turn and state.code_only:
+        if state.settings.get("mode") == "impact":
+            from .impact import impact_message
+
+            message = impact_message(state.code_paths, state.settings["comparison"], user_input, first=state.first_turn)
+            state.first_turn = False
+        elif state.first_turn and state.code_only:
             message = code_message(state.code_paths, user_input)
             state.first_turn = False
         elif state.first_turn:

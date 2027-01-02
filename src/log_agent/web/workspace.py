@@ -30,6 +30,12 @@ _models_lock = threading.Lock()
 
 class CreateSessionRequest(BaseModel):
     mode: TaskMode = TaskMode.DIAGNOSE
+    project_id: str | None = None
+    base: str | None = None
+    head: str | None = None
+    merge_base: bool = False
+    expected_base_sha: str | None = None
+    expected_head_sha: str | None = None
     logs: list[str] = Field(default_factory=list)
     code: list[str] = Field(default_factory=list)
     mcp: list[str] = Field(default_factory=list)
@@ -350,7 +356,7 @@ def list_models_preview(
 
 
 def validate_request(
-    body: CreateSessionRequest, *, cwd: Path | None = None, skill_sources: Sequence[Any] = (),
+    body: CreateSessionRequest, *, cwd: Path | None = None, skill_sources: Sequence[Any] = (), project_only: bool = False,
 ) -> tuple[list[str], list[str], dict[str, Any]]:
     """校验并展开路径 / MCP / 日志查询 skill / 时间设置；返回 (日志绝对路径, 源码绝对路径, 会话设置)。"""
     from ..compare import parse_range
@@ -361,9 +367,12 @@ def validate_request(
     from ..timefilter import parse_bound, parse_timezone
 
     raw_logs = [p.strip() for p in body.logs if p and p.strip()]
-    code_only = body.mode == TaskMode.CODE
+    code_only = body.mode != TaskMode.DIAGNOSE
+    refs = (body.base, body.head, body.expected_base_sha, body.expected_head_sha)
+    if body.mode != TaskMode.IMPACT and (body.merge_base or any(v is not None for v in refs)):
+        raise HTTPException(400, "只有变更分析可以指定对比版本")
     if code_only and any((raw_logs, body.mcp, body.log_skills, body.since, body.until, body.baseline, body.encoding)):
-        raise HTTPException(400, "源码问答不支持日志来源、时间范围或基线，请使用问题排查模式")
+        raise HTTPException(400, f"{body.mode.label}不支持日志来源、时间范围或基线，请使用问题排查模式")
     mcp_names = parse_mcp_flag(body.mcp)
     if mcp_names:
         try:
@@ -379,7 +388,7 @@ def validate_request(
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
-    if not code_only and not raw_logs and not mcp_names and not any(skill.runnable for skill in log_skills):
+    if not project_only and not code_only and not raw_logs and not mcp_names and not any(skill.runnable for skill in log_skills):
         raise HTTPException(400, NOT_RUNNABLE if log_skills else "请至少选择一种日志来源：日志文件、MCP 服务或日志查询 skill")
     if "-" in raw_logs:
         raise HTTPException(400, "网页里不能从标准输入读取日志，请选择日志文件")
@@ -403,7 +412,7 @@ def validate_request(
         if str(path) not in code:
             code.append(str(path))
     if code_only and not code:
-        raise HTTPException(400, "源码问答需要至少一个源码目录")
+        raise HTTPException(400, f"{body.mode.label}需要至少一个源码目录")
 
     def clean(value: str | None) -> str | None:
         return value.strip() or None if isinstance(value, str) else None
@@ -436,6 +445,20 @@ def validate_request(
     }
     if code_only:
         settings["mode"] = body.mode.value
+    if body.mode == TaskMode.IMPACT:
+        from ..impact import compare
+
+        if len(code) != 1:
+            raise HTTPException(400, "变更分析每次请选择一个 Git 仓库")
+        try:
+            comparison = compare(code[0], body.base if body.base is not None else "HEAD~1",
+                                 body.head if body.head is not None else "HEAD", body.merge_base)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if ((body.expected_base_sha and body.expected_base_sha != comparison["base_sha"])
+                or (body.expected_head_sha and body.expected_head_sha != comparison["head_sha"])):
+            raise HTTPException(409, "版本在预览后发生变化，请刷新对比范围后重试。")
+        settings["comparison"] = comparison
     if mcp_names:
         settings["mcp"] = mcp_names
     if log_skills:

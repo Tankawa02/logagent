@@ -39,7 +39,7 @@ def list_repositories(db: Path = _db) -> None:
         status = "当前" if item.current else "历史"
         project = f"{item.host}/{item.project}" if item.host else item.project
         console.print(Text(f"{project} · {ref} · {status} · {item.method} · {item.version} · "
-                           f"{item.size / 1024**2:.2f} MB · {item.sessions} 个会话"))
+                           f"{item.size / 1024**2:.2f} MB · {item.sessions} 项引用"))
         console.print(Text(f"  ID  {item.id}\n  -c  {item.path}", style="muted"))
 
 
@@ -75,7 +75,7 @@ def switch(snapshot: str, ref: str = typer.Argument("", help="分支或标签名
 def clean(
     snapshot: str | None = typer.Argument(None),
     old: bool = typer.Option(False, "--old", help="清理闲置历史版本"),
-    force: bool = typer.Option(False, "--force", "-f", help="强制清理已被历史会话引用的单个快照"),
+    force: bool = typer.Option(False, "--force", "-f", help="强制清理已被项目或历史会话引用的单个快照"),
     yes: bool = typer.Option(False, "--yes", "-y", help="跳过确认"),
     db: Path = _db,
 ) -> None:
@@ -96,12 +96,12 @@ def clean(
             console.print("没有可清理的历史版本。")
             return
         if not force and any(item.sessions for item in selected):
-            raise RepositoryError("会话或历史报告仍在使用所选快照，不能清理（如确认要删除单个快照，可加 --force）")
+            raise RepositoryError("项目、会话或历史报告仍在使用所选快照，不能清理（如确认要删除单个快照，可加 --force）")
         for item in selected:
             console.print(Text(item.path))
         if not yes:
             prompt = (
-                f"确认强制删除已被历史会话引用的快照（共 {len(selected)} 个）？历史报告文字不受影响，但无法再打开旧源码原文。"
+                f"确认强制删除已被项目或历史会话引用的快照（共 {len(selected)} 个）？历史报告文字会保留，项目中的该目录和旧源码引用将失效。"
                 if force and any(item.sessions for item in selected)
                 else f"确认永久删除上面 {len(selected)} 个本地快照？"
             )

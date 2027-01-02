@@ -95,7 +95,7 @@ def _size(directory: Path) -> int:
 def publish(root: Path, source: Path, repo: Repository, method: str, digest: str) -> Path:
     target = root / repo.snapshot_name(method, digest)
     size = _size(source)
-    url = repo.git_url + (f"#{repo.ref}" if repo.ref else "")
+    url = repo.source_url
     # 多个分支可能指向同一提交。共用目录时以这次克隆得到的分支为准。
     branch = _branch(source) if method == "git" else ""
     with _index(root, write=True) as db:
@@ -152,9 +152,12 @@ def _snapshots(root: Path, db: sqlite3.Connection) -> list[tuple[Snapshot, Repos
             url, stamp, size = "", path.stat().st_mtime, _size(path)
             branch = _branch(path) if method == "git" else ""
         repo = _origin(path, method, version, url, branch)
+        ref = repo.ref if repo else None
+        if repo and repo.pull_request:
+            ref = f"PR #{repo.pull_request}"
         item = Snapshot(
             id=path.name, key=key, path=str(path), project=repo.project if repo else name,
-            host=repo.host if repo else "", method=method, version=version, ref=repo.ref if repo else None,
+            host=repo.host if repo else "", method=method, version=version, ref=ref,
             branch=branch, updated_at=stamp, size=size,
         )
         results.append((item, repo))
@@ -236,6 +239,12 @@ def _inspect_references(
                             titles[(file, session)] = str(title).strip()
                         for raw in json.loads(code) + json.loads(logs):
                             add(raw, session)
+                if "log_agent_projects" in tables:
+                    for project_id, name, code, logs in conn.execute("SELECT id, name, code, logs FROM log_agent_projects"):
+                        key = f"project:{project_id}"
+                        titles[(file, key)] = f"项目 · {name}"
+                        for raw in json.loads(code) + json.loads(logs):
+                            add(raw, key)
                 if "log_agent_turns" in tables:
                     for session, values in conn.execute(
                         "SELECT name, json_extract(payload, '$.code', '$.logs') FROM log_agent_turns"
@@ -301,8 +310,9 @@ def sync_snapshot(snapshot_id: str, ref: str | None = None, *, url: str | None =
         return result
     repo = origin(snapshot_id)
     # None 沿用导入时的分支或标签，空字符串显式切回默认分支。
-    selected = repo.ref if ref is None else ref
-    return import_repository(repo.git_url + (f"#{selected}" if selected else ""))
+    if ref is None:
+        return import_repository(repo.source_url)
+    return import_repository(repo.git_url + (f"#{ref}" if ref else ""))
 
 
 def _remove_readonly(function, filename, error) -> None:
@@ -382,7 +392,7 @@ def clean_snapshots(
         if running and any(session in running for key in selected for _, session in refs.get(key, set())):
             raise CacheConflict("有分析会话正在使用所选快照，请等运行结束后再清理")
         if not force and selected.intersection(refs):
-            raise CacheConflict("会话或历史报告仍在使用所选快照，不能清理")
+            raise CacheConflict("项目、会话或历史报告仍在使用所选快照，不能清理")
         batches = _stage_cleanup(root, db, [Path(snapshots[key].path) for key in selected])
     _purge_cleanup(root, batches)
     return sum(snapshots[i].size for i in selected)

@@ -181,7 +181,7 @@ def _shared_session_dict(info: SessionInfo) -> dict[str, Any]:
         "total_tokens": info.total_tokens,
         "created_at": info.created_at,
         "updated_at": info.updated_at,
-        "settings": {key: info.settings[key] for key in ("mode", "since", "until", "timezone", "baseline", "mcp", "log_skills")
+        "settings": {key: info.settings[key] for key in ("mode", "comparison", "since", "until", "timezone", "baseline", "mcp", "log_skills")
                      if key in info.settings},
     }
 
@@ -198,7 +198,7 @@ def _shared_copy(value: Any, info: SessionInfo) -> Any:
         return [_shared_copy(item, info) for item in value]
     if isinstance(value, dict):
         result = {key: _shared_copy(
-            {k: v for k, v in item.items() if k in {"mode", "since", "until", "timezone", "baseline", "mcp", "log_skills"}}
+            {k: v for k, v in item.items() if k in {"mode", "comparison", "since", "until", "timezone", "baseline", "mcp", "log_skills"}}
             if key == "settings" and isinstance(item, dict) else item, info,
         ) for key, item in value.items()}
         # Browser source handles use URL separators, including on Windows hosts.
@@ -398,7 +398,9 @@ def create_app(config: WebConfig) -> FastAPI:
 
     uploads_root = (config.uploads_dir or (config.db_path.parent / "uploads")).expanduser().resolve()
 
-    from . import repository_api
+    from . import project_api, repository_api
+
+    project_api.register(app, require_owner=require_owner, config=config, skill_sources=_skill_sources)
 
     repository_api.register(app, require_owner=require_owner, db_path=config.db_path, read_only=config.agent_factory is None)
 
@@ -434,8 +436,8 @@ def create_app(config: WebConfig) -> FastAPI:
             raise HTTPException(409, "分析正在进行，请等这一轮结束后再上传日志文件")
         with _connect(config) as conn:
             _, info = _load(conn, scope.name)
-            if TaskMode.from_settings(info.settings) == TaskMode.CODE:
-                raise HTTPException(400, "源码问答不支持上传日志")
+            if TaskMode.from_settings(info.settings) != TaskMode.DIAGNOSE:
+                raise HTTPException(400, f"{TaskMode.from_settings(info.settings).label}不支持上传日志")
 
         result = await _receive_upload(request, filename)
         with _connect(config) as conn:
@@ -465,7 +467,16 @@ def create_app(config: WebConfig) -> FastAPI:
         from ..providers import model_provider, normalize_model_id
 
         mcp_cwd = config.settings.cwd if config.settings is not None else None
+        if body.project_id is not None:
+            from ..projects import project_store
+
+            with project_store(config.db_path) as projects:
+                project = projects.get(body.project_id)
+            keys = ("code",) if body.mode != TaskMode.DIAGNOSE else ("code", "logs", "mcp", "log_skills")
+            body = body.model_copy(update={k: project[k] for k in keys if k not in body.model_fields_set})
         logs, code, settings = validate_request(body, cwd=mcp_cwd, skill_sources=_skill_sources(config))
+        if body.project_id:
+            settings["project_id"] = body.project_id
         model = normalize_model_id((body.model or "").strip() or config.default_model)
         if body.model and body.model.strip():
             from .workspace import list_models
@@ -551,6 +562,8 @@ def create_app(config: WebConfig) -> FastAPI:
             mode = TaskMode.from_settings(current)
             if body.mode is not None and body.mode != mode:
                 raise HTTPException(400, "切换任务模式请新建会话")
+            if mode == TaskMode.IMPACT:
+                raise HTTPException(400, "变更分析固定仓库和版本，切换范围请新建会话")
             next_mcp = list(current.get("mcp") or []) if body.mcp is None else list(body.mcp)
             next_skills = list(current.get("log_skills") or []) if body.log_skills is None else list(body.log_skills)
             mcp_cwd = config.settings.cwd if config.settings is not None else None
@@ -782,9 +795,11 @@ def create_app(config: WebConfig) -> FastAPI:
         if missing:
             raise HTTPException(409, f"会话使用的日志已不存在：{missing[0]}")
         missing_code = [p for p in info.code if not Path(p).is_dir()]
+        if missing_code and TaskMode.from_settings(info.settings) == TaskMode.IMPACT:
+            raise HTTPException(409, "原仓库不可用，请恢复仓库与对应的 Git 历史，或新建变更分析会话")
         if missing_code:
             raise HTTPException(409, "会话使用的源码快照已被清理或不存在，请先在来源设置里重新选择版本或移除该源码目录")
-        if TaskMode.from_settings(info.settings) == TaskMode.CODE:
+        if TaskMode.from_settings(info.settings) != TaskMode.DIAGNOSE:
             if not info.code:
                 raise HTTPException(409, "当前会话没有可用的源码目录，请先在来源设置中添加源码")
         elif not info.logs and not info.settings.get("mcp") and not info.settings.get("log_skills"):
@@ -949,7 +964,11 @@ def _register_read_routes(router: APIRouter, dep, config: WebConfig) -> None:
             store, info = _load(conn, scope.name)
             payload = store.turn(scope.name, turn) if turn is not None else None
         ref = source
-        if turn is not None:
+        comparison = info.settings.get("comparison")
+        if comparison is not None and turn is not None:
+            if not payload or payload.get("code") != info.code or payload.get("settings", {}).get("comparison") != comparison:
+                raise HTTPException(409, "该轮版本已变更或不可用")
+        elif turn is not None:
             if payload is None:
                 raise HTTPException(404, "该轮不存在或未保存报告")
             target = ViewSourceResolver(payload.get("logs") or [], payload.get("code") or []).resolve(source)
@@ -958,7 +977,7 @@ def _register_read_routes(router: APIRouter, dep, config: WebConfig) -> None:
             ref = str(target[1])
         try:
             result = read_context(
-                info.logs, info.code, ref, start, end, before=before, after=after,
+                info.logs, info.code, ref, start, end, before=before, after=after, comparison=comparison,
                 redact=scope.redact, encoding=info.settings.get("encoding") or None,
             )
             result["source"] = source

@@ -216,7 +216,7 @@ class TurnResult:
     follow_ups: list[str] = field(default_factory=list, init=False)
 
     def __post_init__(self):
-        if self.task_mode == TaskMode.CODE:
+        if self.task_mode != TaskMode.DIAGNOSE:
             self.structured_status = "not_applicable"
             if not self.summary:
                 self.summary = next((s.strip().lstrip("# ")[:120] for s in self.report.splitlines() if s.strip()), "")

@@ -583,7 +583,7 @@ class StreamRenderer:
         return result
 
     def _postprocess(self, agent: Any, post: Any, question: str, result: TurnResult) -> None:
-        if result.task_mode == TaskMode.CODE:
+        if result.task_mode != TaskMode.DIAGNOSE:
             return
         # 先记下已发生的调用；中断只跳过后续步骤，不丢已返回的结果和用量。
         experience = getattr(agent, "log_agent_experience", None)

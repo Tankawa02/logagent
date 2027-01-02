@@ -14,6 +14,7 @@ from langchain_core.messages import SystemMessage
 from .budget import BudgetMiddleware, TokenBudget
 from .dedupe import DuplicateCallMiddleware
 from .experience import ExperiencePromptMiddleware, ExperienceSession
+from .impact import IMPACT_PROMPT
 from .memory import MemoryPromptMiddleware, MemorySession, build_suggest_tool
 from .report import EXTRACT_INSTRUCTIONS, REPORT_INSTRUCTIONS
 from .skills import build_skills, resolve_skill_sources
@@ -241,7 +242,8 @@ def _subagent_lines(subagents: list[dict]) -> str:
     return "\n".join(f"- {s['name']}: {s['description']}" for s in subagents)
 
 
-def _subagents(tools: list, mcp_tools: Sequence[Any] = (), *, code_only: bool = False) -> list[dict]:
+def _subagents(tools: list, mcp_tools: Sequence[Any] = (), *, code_prompt: str | None = None) -> list[dict]:
+    code_only = code_prompt is not None
     by_name = {t.name: t for t in tools}
 
     def pick(names: tuple[str, ...]) -> list:
@@ -251,7 +253,7 @@ def _subagents(tools: list, mcp_tools: Sequence[Any] = (), *, code_only: bool = 
         return {
             "name": name,
             "description": description,
-            "system_prompt": CODE_PROMPT if code_only else _SUBAGENT_PROMPT,
+            "system_prompt": code_prompt or _SUBAGENT_PROMPT,
             "tools": spec_tools,
             "middleware": [_HarnessOverrides(code_only=code_only)],
         }
@@ -259,7 +261,7 @@ def _subagents(tools: list, mcp_tools: Sequence[Any] = (), *, code_only: bool = 
     if code_only:
         # 同名覆盖上游的默认子代理，保证委派时也只能读取已选源码。
         return [
-            spec(name, "只读源码，核实指定模块的调用链和分支条件，返回文件路径和行号。", pick(_CODE_TOOLS))
+            spec(name, "只读源码，核实指定模块的调用链和分支条件，返回文件路径和行号。", pick((*_CODE_TOOLS, "read_revision")))
             for name in ("code-investigator", "general-purpose")
         ]
 
@@ -384,7 +386,7 @@ def build_agent(
     mcp: Any = None,
     log_skills: Any = None,
 ):
-    """创建问题排查或源码问答 agent。
+    """创建问题排查、源码问答或变更分析 agent。
 
     Args:
         model: provider:model 格式的模型字符串，默认使用 OpenAI。
@@ -411,7 +413,7 @@ def build_agent(
     """
     from .postprocess import PostProcessor, normalize_mode
 
-    code_only = task_mode == TaskMode.CODE
+    code_only = task_mode != TaskMode.DIAGNOSE
     if code_only:
         mcp = log_skills = experience = skill_dirs = None
     mode = normalize_mode(structured if structured is not None else os.environ.get("LOG_AGENT_STRUCTURED"))
@@ -426,8 +428,14 @@ def build_agent(
     tools = as_langchain_tools()
     if code_only:
         tools = [t for t in tools if t.name in _CODE_TOOLS]
+    if task_mode == TaskMode.IMPACT:
+        from .gittools import read_revision
+        from .tools import _with_artifact
+
+        tools.append(_with_artifact(read_revision))
     mcp_tools = list(getattr(mcp, "tools", ()) or ()) if mcp is not None else []
-    subagents = _subagents(tools, mcp_tools=mcp_tools, code_only=code_only)
+    code_prompt = {TaskMode.IMPACT: IMPACT_PROMPT, TaskMode.CODE: CODE_PROMPT}.get(task_mode)
+    subagents = _subagents(tools, mcp_tools=mcp_tools, code_prompt=code_prompt)
     # 按"最后一条用户消息"区分每一轮 / 每次委派，主代理和各子代理共用一个实例也不会串
     readonly_mcp = getattr(mcp, "readonly_tool_names", ()) if mcp is not None else ()
     skill_tools = list(getattr(log_skills, "tools", ()) or ()) if log_skills is not None else []
@@ -479,7 +487,7 @@ def build_agent(
     graph = create_deep_agent(
         model=resolved_model,
         tools=main_tools,
-        system_prompt=CODE_PROMPT if code_only else _system_prompt(mode),
+        system_prompt=code_prompt or _system_prompt(mode),
         subagents=subagents,
         middleware=middleware,
         backend=backend,

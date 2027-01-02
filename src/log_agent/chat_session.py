@@ -77,7 +77,7 @@ class ChatSession:
 
     @property
     def code_only(self) -> bool:
-        return TaskMode.from_settings(self.settings) == TaskMode.CODE
+        return TaskMode.from_settings(self.settings) != TaskMode.DIAGNOSE
 
     @property
     def remote_staged_logs(self) -> list[str]:

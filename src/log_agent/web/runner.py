@@ -488,7 +488,7 @@ def run_turn(
 
     settings = dict(info.settings)
     mode = TaskMode.from_settings(settings)
-    code_only = mode == TaskMode.CODE
+    code_only = mode != TaskMode.DIAGNOSE
     pending_note = settings.pop("pending_note", None)
     attachments = attachments or []
     similar: list[dict[str, Any]] = []
@@ -622,7 +622,11 @@ def run_turn(
             except Exception:
                 first_turn = True
             message = question
-            if first_turn and code_only:
+            if mode == TaskMode.IMPACT:
+                from ..impact import impact_message
+
+                message = impact_message(info.code, settings["comparison"], question, first=first_turn)
+            elif first_turn and code_only:
                 message = code_message(info.code, question)
             elif first_turn:
                 message = _build_context_message(info.logs, info.code, question, baseline)
