@@ -10,9 +10,10 @@ import time
 DEFAULT_TIMEOUT = 120.0
 DEFAULT_MAX_RETRIES = 3
 
-# openai / anthropic 官方 SDK 在自动重试前都会打这条 INFO 日志；监听它就能把"正在重试"显示出来。
-_CLIENT_LOGGERS = ("openai._base_client", "anthropic._base_client")
+# openai / anthropic / google-genai SDK 在自动重试前都会打 INFO 日志；监听它就能把"正在重试"显示出来。
+_CLIENT_LOGGERS = ("openai._base_client", "anthropic._base_client", "google_genai._api_client")
 _RETRY_MARKER = "Retrying request"
+_RETRY_MARKERS = (_RETRY_MARKER, "Retrying ")
 # 超过这个时间没有新的重试日志，就认为已经恢复，状态栏不再提示。
 _RETRY_VISIBLE_SECONDS = 45.0
 
@@ -46,7 +47,7 @@ class RetryWatch(logging.Handler):
         self._last = 0.0
 
     def emit(self, record: logging.LogRecord) -> None:
-        if not isinstance(record.msg, str) or not record.msg.startswith(_RETRY_MARKER):
+        if not isinstance(record.msg, str) or not record.msg.startswith(_RETRY_MARKERS):
             return
         with self._lock:
             self._count += 1
@@ -89,6 +90,9 @@ def _status_code(exc: BaseException) -> int | None:
     code = getattr(exc, "status_code", None)
     if isinstance(code, int):
         return code
+    code = getattr(exc, "code", None)
+    if isinstance(code, int):
+        return code
     response = getattr(exc, "response", None)
     code = getattr(response, "status_code", None)
     return code if isinstance(code, int) else None
@@ -115,17 +119,17 @@ def describe_api_error(exc: BaseException, *, retries: int | None = None, timeou
 
     code = _status_code(exc)
     if code == 401 or "AuthenticationError" in lineage:
-        return "模型接口认证失败（401）：请检查 OPENAI_API_KEY 等密钥是否正确、是否过期。"
+        return "模型接口认证失败（401）：请检查 OPENAI_API_KEY / GOOGLE_API_KEY 等密钥是否正确、是否过期。"
     if code == 403 or "PermissionDeniedError" in lineage:
         return "模型接口拒绝访问（403）：当前密钥没有该模型或接口的权限。"
     if code == 404 or "NotFoundError" in lineage:
-        return "模型接口返回 404：请检查 --base-url 是否带了正确的路径（如 /v1），以及 -m 模型名是否存在。"
+        return "模型接口返回 404：请检查接口地址（--base-url / --google-base-url）路径是否正确，以及模型名是否存在。"
     if code == 429 or "RateLimitError" in lineage:
         return f"模型接口限流或额度不足（429{retried}）：{first_line}"
     if code is not None and code >= 500:
         return f"模型接口服务端错误（{code}{retried}）：{first_line}"
     if code == 400 or "BadRequestError" in lineage:
         return f"模型接口拒绝了请求（400）：{first_line}"
-    if module.startswith(("openai", "anthropic", "httpx", "httpcore")) or name.endswith("APIError"):
+    if module.startswith(("openai", "anthropic", "google.genai", "langchain_google_genai", "httpx", "httpcore")) or name.endswith("APIError"):
         return f"模型接口出错（{name}）：{first_line}"
     return None

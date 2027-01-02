@@ -31,6 +31,7 @@ COMMANDS = ("analyze", "chat", "watch", "inspect")
 _KEYS: dict[str, str | None] = {
     "model": "model",
     "base_url": "base_url",
+    "google_base_url": "google_base_url",
     "code": "code",
     "skills": "skills",
     "encoding": "encoding",
@@ -71,6 +72,7 @@ _ENV_OVERRIDES = {
     "timezone": "LOG_AGENT_TIMEZONE",
     "encoding": "LOG_AGENT_ENCODING",
     "base_url": "OPENAI_BASE_URL",
+    "google_base_url": "GOOGLE_BASE_URL",
     "timeout": "LOG_AGENT_TIMEOUT",
     "max_retries": "LOG_AGENT_MAX_RETRIES",
     "subagent_model": "LOG_AGENT_SUBAGENT_MODEL",

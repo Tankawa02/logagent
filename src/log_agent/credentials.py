@@ -1,4 +1,4 @@
-"""本机敏感凭据存放：`~/.log-agent/credentials.toml`（API Key 与 MCP 密钥）。
+"""本机敏感凭据存放：`~/.log-agent/credentials.toml`（OpenAI / Google API Key 与 MCP 密钥）。
 
 - 和 `config.toml` 分开存放：配置文件常被复制进项目、贴给同事，Key / Token 不能跟着走。
 - 文件权限 0600（只有本人可读写）；写入先落临时文件再原子替换，不会留下半截内容。
@@ -15,8 +15,11 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-API_KEY_ENV = "OPENAI_API_KEY"
+from .providers import GEMINI_API_KEY_ENV, GOOGLE_API_KEY_ENV, OPENAI_API_KEY_ENV
+
+API_KEY_ENV = OPENAI_API_KEY_ENV
 _FIELD = "openai_api_key"
+_GOOGLE_FIELD = "google_api_key"
 _MCP_SECTION = "mcp_secrets"
 MAX_KEY_LENGTH = 512
 MAX_SECRET_LENGTH = 4096
@@ -24,6 +27,8 @@ _SECRET_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 
 # 启动时 Key 从哪里来："env" 用户自己设的环境变量；"file" 本文件；None 没有
 _source: str | None = None
+_google_source: str | None = None
+_google_env_name: str | None = None
 
 
 def credentials_path() -> Path:
@@ -71,24 +76,28 @@ def mask_secret(value: str) -> str:
     return f"{value[:3]}…{value[-4:]}"
 
 
-def _read_raw(path: Path) -> tuple[str | None, dict[str, str]]:
+def _read_raw(path: Path) -> tuple[str | None, str | None, dict[str, str]]:
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError):
-        return None, {}
+        return None, None, {}
     raw_key = data.get(_FIELD)
     api_key = raw_key.strip() or None if isinstance(raw_key, str) else None
+    raw_google = data.get(_GOOGLE_FIELD)
+    google_key = raw_google.strip() or None if isinstance(raw_google, str) else None
     raw_mcp = data.get(_MCP_SECTION)
     secrets: dict[str, str] = {}
     if isinstance(raw_mcp, dict):
         for k, v in raw_mcp.items():
             if isinstance(k, str) and isinstance(v, str) and v.strip():
                 secrets[k] = v.strip()
-    return api_key, secrets
+    return api_key, google_key, secrets
 
 
-def _write_credentials(path: Path, api_key: str | None, mcp_secrets: dict[str, str]) -> None:
-    if api_key is None and not mcp_secrets:
+def _write_credentials(
+    path: Path, api_key: str | None, google_key: str | None, mcp_secrets: dict[str, str]
+) -> None:
+    if api_key is None and google_key is None and not mcp_secrets:
         with contextlib.suppress(FileNotFoundError):
             path.unlink()
         return
@@ -99,8 +108,10 @@ def _write_credentials(path: Path, api_key: str | None, mcp_secrets: dict[str, s
     ]
     if api_key is not None:
         lines.append(f"{_FIELD} = {json.dumps(api_key)}")
+    if google_key is not None:
+        lines.append(f"{_GOOGLE_FIELD} = {json.dumps(google_key)}")
     if mcp_secrets:
-        if api_key is not None:
+        if api_key is not None or google_key is not None:
             lines.append("")
         lines.append(f"[{_MCP_SECTION}]")
         for key in sorted(mcp_secrets):
@@ -121,21 +132,34 @@ def _write_credentials(path: Path, api_key: str | None, mcp_secrets: dict[str, s
 
 
 def read_api_key(path: Path | None = None) -> str | None:
-    api_key, _ = _read_raw(path or credentials_path())
+    api_key, _, _ = _read_raw(path or credentials_path())
     return api_key
 
 
 def save_api_key(key: str | None, path: Path | None = None) -> None:
-    """保存 API Key；key 为 None 时清除它（若已无其它凭据则删除文件）。"""
+    """保存 OpenAI API Key；key 为 None 时清除它（若已无其它凭据则删除文件）。"""
     target = path or credentials_path()
-    _, mcp_secrets = _read_raw(target)
+    _, google_key, mcp_secrets = _read_raw(target)
     validated = validate_api_key(key) if key is not None else None
-    _write_credentials(target, validated, mcp_secrets)
+    _write_credentials(target, validated, google_key, mcp_secrets)
+
+
+def read_google_api_key(path: Path | None = None) -> str | None:
+    _, google_key, _ = _read_raw(path or credentials_path())
+    return google_key
+
+
+def save_google_api_key(key: str | None, path: Path | None = None) -> None:
+    """保存 Google API Key；key 为 None 时清除它（若已无其它凭据则删除文件）。"""
+    target = path or credentials_path()
+    api_key, _, mcp_secrets = _read_raw(target)
+    validated = validate_api_key(key) if key is not None else None
+    _write_credentials(target, api_key, validated, mcp_secrets)
 
 
 def read_mcp_secrets(path: Path | None = None) -> dict[str, str]:
     """读取 `[mcp_secrets]` 键值表（用于解析 MCP 配置中的 `${VAR}`）。"""
-    _, mcp_secrets = _read_raw(path or credentials_path())
+    _, _, mcp_secrets = _read_raw(path or credentials_path())
     return mcp_secrets
 
 
@@ -144,37 +168,61 @@ def set_mcp_secret(name: str, value: str, path: Path | None = None) -> None:
     target = path or credentials_path()
     clean_name = validate_secret_name(name)
     clean_value = validate_secret_value(value)
-    api_key, mcp_secrets = _read_raw(target)
+    api_key, google_key, mcp_secrets = _read_raw(target)
     mcp_secrets[clean_name] = clean_value
-    _write_credentials(target, api_key, mcp_secrets)
+    _write_credentials(target, api_key, google_key, mcp_secrets)
 
 
 def delete_mcp_secret(name: str, path: Path | None = None) -> bool:
     """删除一条 MCP 密钥，返回是否存在并被删除。"""
     target = path or credentials_path()
     clean_name = validate_secret_name(name)
-    api_key, mcp_secrets = _read_raw(target)
+    api_key, google_key, mcp_secrets = _read_raw(target)
     if clean_name not in mcp_secrets:
         return False
     del mcp_secrets[clean_name]
-    _write_credentials(target, api_key, mcp_secrets)
+    _write_credentials(target, api_key, google_key, mcp_secrets)
     return True
 
 
 def load_into_environment(path: Path | None = None) -> str | None:
-    """环境变量没有 Key 时，用文件里保存的 Key 补上；返回并记录 Key 的来源。"""
-    global _source
+    """环境变量没有 Key 时，用文件里保存的 OpenAI / Google Key 补上；返回并记录 Key 来源。"""
+    global _source, _google_source, _google_env_name
+    target = path or credentials_path()
+    saved_openai, saved_google, _ = _read_raw(target)
+
     if os.environ.get(API_KEY_ENV, "").strip():
         _source = "env"
+    elif saved_openai:
+        os.environ[API_KEY_ENV] = saved_openai
+        _source = "file"
     else:
-        key = read_api_key(path)
-        if key:
-            os.environ[API_KEY_ENV] = key
-            _source = "file"
-        else:
-            _source = None
+        _source = None
+
+    if os.environ.get(GOOGLE_API_KEY_ENV, "").strip():
+        _google_source = "env"
+        _google_env_name = GOOGLE_API_KEY_ENV
+    elif os.environ.get(GEMINI_API_KEY_ENV, "").strip():
+        _google_source = "env"
+        _google_env_name = GEMINI_API_KEY_ENV
+    elif saved_google:
+        os.environ[GOOGLE_API_KEY_ENV] = saved_google
+        _google_source = "file"
+        _google_env_name = None
+    else:
+        _google_source = None
+        _google_env_name = None
+
     return _source
 
 
 def key_source() -> str | None:
     return _source
+
+
+def google_key_source() -> str | None:
+    return _google_source
+
+
+def google_key_env_name() -> str | None:
+    return _google_env_name

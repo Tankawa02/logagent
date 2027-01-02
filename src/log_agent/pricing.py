@@ -39,6 +39,10 @@ _BUILTIN: dict[str, Price] = {
     "gpt-4.1-mini": Price(0.4, 1.6, 0.1),
     "gpt-4o": Price(2.5, 10.0, 1.25),
     "gpt-4o-mini": Price(0.15, 0.6, 0.075),
+    "gemini-2.5-pro": Price(1.25, 10.0, 0.3125),
+    "gemini-2.5-flash-lite": Price(0.1, 0.4, 0.025),
+    "gemini-2.5-flash": Price(0.3, 2.5, 0.075),
+    "gemini-2.0-flash": Price(0.1, 0.4, 0.025),
 }
 
 _catalog_lock = threading.Lock()

@@ -95,17 +95,26 @@ def _bounded(call: Callable[[], Any], deadline: float) -> Any:
     return result[0]
 
 
-def ping(model: str, base_url: str | None, *, timeout: float = PING_TIMEOUT, chat_model: Any = None) -> ProbeResult:
+def ping(
+    model: str,
+    base_url: str | None,
+    *,
+    google_base_url: str | None = None,
+    timeout: float = PING_TIMEOUT,
+    chat_model: Any = None,
+) -> ProbeResult:
     """发一次最小请求。chat_model 供测试注入；正常使用时按 model / base_url 构造，和 analyze 用同一条路径。
 
     必须同时做到“不重试”和“按 timeout 超时”：provider 不接受这两个参数时直接报告不支持，
     不退回到默认构造（那样会用 provider 自己的重试和超时）。另外再用工作线程限定最长等待时间。
     """
     from .agent import _resolve_chat_model
+    from .providers import is_google_model
 
     try:
         llm = chat_model if chat_model is not None else _resolve_chat_model(
-            model, base_url, timeout=timeout, retries=0, strict=True)
+            model, base_url, google_base_url=google_base_url, timeout=timeout, retries=0, strict=True
+        )
     except (TypeError, ValueError) as exc:
         if isinstance(exc, TypeError) and any(option in str(exc) for option in ("timeout", "max_retries")):
             return ProbeResult(False, f"该模型 provider 不支持设置超时和重试次数，无法可靠地执行 --ping：{_describe(exc, timeout)}")
@@ -115,9 +124,10 @@ def ping(model: str, base_url: str | None, *, timeout: float = PING_TIMEOUT, cha
 
     started = time.monotonic()
     deadline = started + timeout + _GRACE_SECONDS
+    token_kw = {"max_output_tokens": 16} if is_google_model(model) else {"max_tokens": 16}
     try:
         try:
-            reply = _bounded(lambda: llm.invoke(_PING_PROMPT, max_tokens=16), deadline - time.monotonic())
+            reply = _bounded(lambda: llm.invoke(_PING_PROMPT, **token_kw), deadline - time.monotonic())
         except FutureTimeout:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -131,7 +141,7 @@ def ping(model: str, base_url: str | None, *, timeout: float = PING_TIMEOUT, cha
         return ProbeResult(False, _describe(exc, timeout), time.monotonic() - started)
     latency = time.monotonic() - started
     meta = getattr(reply, "response_metadata", None) or {}
-    served = str(meta.get("model_name") or meta.get("model") or "")
+    served = str(meta.get("model_name") or meta.get("model") or meta.get("model_version") or "")
     text = " ".join(_text(getattr(reply, "content", "")).split())[:40]
     detail = f"返回“{text}”" if text else "返回为空（接口可用，但模型没有输出文字）"
     return ProbeResult(True, detail, latency, served)
@@ -152,3 +162,44 @@ def list_models(base_url: str | None, *, timeout: float = 10.0) -> list[str]:
     skip = ("embed", "whisper", "tts", "dall-e", "moderation", "image", "audio", "transcribe", "realtime", "rerank",
             "asr", "video")
     return [name for name in ids if not any(word in name.lower() for word in skip)]
+
+
+def list_google_models(
+    base_url: str | None = None,
+    *,
+    api_key: str | None = None,
+    timeout: float = 10.0,
+) -> list[str]:
+    """列出 Google Gemini 接口上支持 generateContent 的可用模型名（去掉 `models/` 前缀）。"""
+    from google.genai import Client, types
+
+    from .providers import google_api_key_from_env, google_base_url_from_env, split_google_base_url
+
+    key = (api_key or "").strip() or google_api_key_from_env()
+    if not key:
+        return []
+    eff_url = base_url if base_url is not None else google_base_url_from_env()
+    root_url, api_version = split_google_base_url(eff_url)
+    http_opts_kwargs: dict[str, Any] = {
+        "timeout": int(timeout * 1000),
+        "retry_options": types.HttpRetryOptions(attempts=1),
+    }
+    if root_url:
+        http_opts_kwargs["base_url"] = root_url
+    if api_version:
+        http_opts_kwargs["api_version"] = api_version
+    client = Client(api_key=key, http_options=types.HttpOptions(**http_opts_kwargs))
+    skip = ("embed", "imagen", "veo", "aqa", "tts", "audio", "image", "video", "robotics", "bison", "gecko")
+    names: set[str] = set()
+    for item in client.models.list():
+        raw_name = str(getattr(item, "name", "") or "").strip()
+        if not raw_name:
+            continue
+        clean = raw_name[len("models/"):] if raw_name.startswith("models/") else raw_name
+        actions = getattr(item, "supported_actions", None)
+        if actions and "generateContent" not in actions:
+            continue
+        if any(word in clean.lower() for word in skip):
+            continue
+        names.add(clean)
+    return sorted(names, key=_natural_key)

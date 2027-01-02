@@ -291,28 +291,66 @@ def _subagents(tools: list, mcp_tools: Sequence[Any] = (), *, code_only: bool = 
     ]
 
 
-def _resolve_chat_model(model: Any, base_url: str | None, *, timeout: float | None = None,
-                        retries: int | None = None, strict: bool = False) -> Any:
+def _resolve_chat_model(
+    model: Any,
+    base_url: str | None,
+    *,
+    google_base_url: str | None = None,
+    api_key: str | None = None,
+    timeout: float | None = None,
+    retries: int | None = None,
+    strict: bool = False,
+) -> Any:
     """字符串模型统一带上超时与自动重试；测试等场景直接传入的模型实例原样使用。"""
     if not isinstance(model, str):
         return model
 
     from .netguard import install_retry_watch, max_retries, request_timeout
+    from .providers import (
+        google_base_url_from_env,
+        is_google_model,
+        split_google_base_url,
+        strip_provider,
+    )
 
     install_retry_watch()
-    options = {
-        "timeout": request_timeout() if timeout is None else timeout,
-        "max_retries": max_retries() if retries is None else retries,
-    }
+    eff_timeout = request_timeout() if timeout is None else timeout
+    eff_retries = max_retries() if retries is None else retries
+
+    if is_google_model(model):
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        eff_google_url = google_base_url if google_base_url is not None else google_base_url_from_env()
+        root_url, api_version = split_google_base_url(eff_google_url)
+        # google-genai 的 HttpRetryOptions.attempts 表示总尝试次数（含首次请求），1 表示不重试
+        google_attempts = eff_retries + 1 if eff_retries > 0 else 1
+        kwargs: dict[str, Any] = {
+            "model": strip_provider(model),
+            "timeout": eff_timeout,
+            "max_retries": google_attempts,
+        }
+        if root_url:
+            kwargs["base_url"] = root_url
+        if api_version:
+            kwargs["api_version"] = api_version
+        if api_key:
+            kwargs["google_api_key"] = api_key
+        return ChatGoogleGenerativeAI(**kwargs)
+
+    options: dict[str, Any] = {"timeout": eff_timeout, "max_retries": eff_retries}
     if base_url:
         # 显式走 OpenAI 兼容接口：去掉可能存在的 "openai:" 前缀，得到纯模型名；api_key 仍读 OPENAI_API_KEY
         model_name = model.split(":", 1)[1] if model.startswith("openai:") else model
         from langchain_openai import ChatOpenAI
 
+        if api_key:
+            options["api_key"] = api_key
         return ChatOpenAI(model=model_name, base_url=base_url, **options)
 
     from langchain.chat_models import init_chat_model
 
+    if api_key:
+        options["api_key"] = api_key
     try:
         return init_chat_model(model, **options)
     except (TypeError, ValueError):
@@ -334,6 +372,7 @@ def build_agent(
     memory: MemorySession | None = None,
     budget: TokenBudget | None = None,
     *,
+    google_base_url: str | None = None,
     subagent_model: str | None = None,
     fallback_models: Sequence[str] | None = None,
     structured: str | None = None,
@@ -373,10 +412,14 @@ def build_agent(
     if code_only:
         mcp = log_skills = experience = skill_dirs = None
     mode = normalize_mode(structured if structured is not None else os.environ.get("LOG_AGENT_STRUCTURED"))
-    resolved_model = _resolve_chat_model(model, base_url)
+    resolved_model = _resolve_chat_model(model, base_url, google_base_url=google_base_url)
     sub_name = subagent_model if subagent_model is not None else os.environ.get("LOG_AGENT_SUBAGENT_MODEL", "")
     fallback_names = list(fallback_models) if fallback_models is not None else _env_models("LOG_AGENT_FALLBACK_MODELS")
-    fallbacks = [_resolve_chat_model(name, base_url) for name in fallback_names if name and name != model]
+    fallbacks = [
+        _resolve_chat_model(name, base_url, google_base_url=google_base_url)
+        for name in fallback_names
+        if name and name != model
+    ]
     tools = as_langchain_tools()
     if code_only:
         tools = [t for t in tools if t.name in _CODE_TOOLS]
@@ -390,7 +433,7 @@ def build_agent(
         spec["middleware"] = [*spec["middleware"], dedupe]
     sub_model = None
     if sub_name.strip() and sub_name.strip() != model:
-        sub_model = _resolve_chat_model(sub_name.strip(), base_url)
+        sub_model = _resolve_chat_model(sub_name.strip(), base_url, google_base_url=google_base_url)
         for spec in subagents:
             spec["model"] = sub_model
     if fallbacks:
@@ -444,7 +487,9 @@ def build_agent(
         return graph
     # StreamRenderer.run 收尾时取用：结构化抽取与证据修正（测试里的脚本化 agent 没有这个属性，行为不变）
     repair = os.environ.get("LOG_AGENT_EVIDENCE_REPAIR", "on").strip().lower() not in ("off", "false", "0", "no")
-    post_model, post_fallbacks = _post_models(model, resolved_model, sub_model, fallbacks, base_url)
+    post_model, post_fallbacks = _post_models(
+        model, resolved_model, sub_model, fallbacks, base_url, google_base_url=google_base_url
+    )
     graph.log_agent_post = PostProcessor(post_model, mode, repair=repair, fallbacks=post_fallbacks)
     # 收尾时的经验复盘、开头的经验挑选都用同一组收尾模型（见 StreamRenderer.run、ExperienceSession._select）
     graph.log_agent_experience = experience
@@ -455,25 +500,38 @@ def build_agent(
     return graph
 
 
-def resolve_post_models(model: str, base_url: str | None = None) -> list[Any]:
+def resolve_post_models(model: str, base_url: str | None = None, *, google_base_url: str | None = None) -> list[Any]:
     """在 agent 之外取收尾模型（离线经验学习的复盘调用用），优先级与 build_agent 一致。"""
-    resolved = _resolve_chat_model(model, base_url)
+    resolved = _resolve_chat_model(model, base_url, google_base_url=google_base_url)
     sub_name = os.environ.get("LOG_AGENT_SUBAGENT_MODEL", "").strip()
-    sub_model = _resolve_chat_model(sub_name, base_url) if sub_name and sub_name != model else None
-    fallbacks = [_resolve_chat_model(name, base_url) for name in _env_models("LOG_AGENT_FALLBACK_MODELS")
-                 if name and name != model]
-    primary, rest = _post_models(model, resolved, sub_model, fallbacks, base_url)
+    sub_model = (
+        _resolve_chat_model(sub_name, base_url, google_base_url=google_base_url) if sub_name and sub_name != model else None
+    )
+    fallbacks = [
+        _resolve_chat_model(name, base_url, google_base_url=google_base_url)
+        for name in _env_models("LOG_AGENT_FALLBACK_MODELS")
+        if name and name != model
+    ]
+    primary, rest = _post_models(model, resolved, sub_model, fallbacks, base_url, google_base_url=google_base_url)
     return [m for m in (primary, *rest) if hasattr(m, "with_structured_output")]
 
 
-def _post_models(model: str, resolved_model: Any, sub_model: Any, fallbacks: list, base_url: str | None):
+def _post_models(
+    model: str,
+    resolved_model: Any,
+    sub_model: Any,
+    fallbacks: list,
+    base_url: str | None,
+    *,
+    google_base_url: str | None = None,
+):
     """收尾（结构化抽取 / 证据修正）用的模型：LOG_AGENT_POST_MODEL > 子代理模型 > 主模型。
 
     选了更便宜的模型时把主模型排在它后面兜底，再往后是备用模型。
     """
     post_name = os.environ.get("LOG_AGENT_POST_MODEL", "").strip()
     if post_name and post_name != model:
-        primary = _resolve_chat_model(post_name, base_url)
+        primary = _resolve_chat_model(post_name, base_url, google_base_url=google_base_url)
     elif sub_model is not None and not post_name:
         primary = sub_model
     else:
