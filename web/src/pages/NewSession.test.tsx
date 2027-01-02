@@ -155,3 +155,85 @@ it('preserves the revision prefix on shortened file citations', () => {
   fireEvent.click(screen.getByText('@head/…/log_agent/cli.py:7'))
   expect(onOpen).toHaveBeenLastCalledWith({ source: '@head/src/log_agent/cli.py', start: 7, end: 7 })
 })
+
+it('shows named versions and lets either side select a remote branch from an existing Git snapshot', async () => {
+  writeDraft({ ...EMPTY_DRAFT, mode: 'impact', code: ['/cache/orders'] })
+  vi.spyOn(api, 'revisions').mockResolvedValue({
+    current: 'main',
+    snapshot_id: 'snap',
+    refs: ['main', 'origin/main'],
+    commits: ['c'.repeat(40)],
+    truncated: false,
+  })
+  const branches = vi.spyOn(api, 'repositoryBranches').mockResolvedValue({ branches: ['main', 'feature/order', 'release/v1'] })
+  const compare = vi.spyOn(api, 'compare').mockImplementation(async (_path, range) => ({
+    ...range,
+    current: 'main',
+    base_sha: 'a'.repeat(40),
+    head_sha: 'b'.repeat(40),
+    original_base_sha: 'a'.repeat(40),
+    files: 2,
+    additions: 20,
+    deletions: 1,
+    commits: 1,
+  }))
+  const create = setup()
+  await screen.findByText(/2 个文件/)
+  expect(branches).toHaveBeenCalledWith('snap')
+  const base = screen.getByRole('button', { name: '基准版本' })
+  const head = screen.getByRole('button', { name: '目标版本' })
+  expect(base.textContent).toBe('main 的上一次提交')
+  expect(head.textContent).toBe('main')
+  expect(screen.queryByText(/HEAD/)).toBeNull()
+  fireEvent.click(head)
+  const search = await screen.findByRole('combobox', { name: '搜索目标版本' })
+  expect(screen.getByRole('option', { name: /release\/v1/ })).toBeTruthy()
+  fireEvent.change(search, { target: { value: 'order' } })
+  expect(screen.queryByRole('option', { name: /release\/v1/ })).toBeNull()
+  fireEvent.click(screen.getByRole('option', { name: /feature\/order/ }))
+  expect(head.textContent).toContain('feature/order')
+  fireEvent.click(base)
+  fireEvent.click(await screen.findByRole('option', { name: /release\/v1/ }))
+  const range = { base: 'origin/release/v1', head: 'origin/feature/order', merge_base: false }
+  await waitFor(() => expect(compare).toHaveBeenLastCalledWith('/cache/orders', { ...range, fetch_remote: true }, expect.anything()))
+  const submit = screen.getByRole('button', { name: '分析变更' })
+  await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false))
+  fireEvent.click(submit)
+  await waitFor(() => expect(create).toHaveBeenCalled())
+  expect(create.mock.calls[0][0]).toMatchObject({ ...range, expected_base_sha: 'a'.repeat(40), expected_head_sha: 'b'.repeat(40) })
+  expect(create.mock.calls[0][0]).not.toHaveProperty('fetch_remote')
+})
+
+it('keeps local comparison and manual revisions available when remote discovery fails', async () => {
+  writeDraft({ ...EMPTY_DRAFT, mode: 'impact', code: ['/cached'] })
+  vi.spyOn(api, 'revisions').mockResolvedValue({
+    current: 'release/v2',
+    snapshot_id: 'cache',
+    refs: ['release/v2', 'origin/main'],
+    commits: [],
+    truncated: false,
+  })
+  vi.spyOn(api, 'repositoryBranches').mockRejectedValue(new Error('offline'))
+  const compare = vi.spyOn(api, 'compare').mockRejectedValue(new Error('找不到提交'))
+  setup()
+  await screen.findByText(/暂时无法获取远程分支/)
+  fireEvent.click(screen.getByRole('button', { name: '基准版本' }))
+  const input = await screen.findByRole('combobox', { name: '搜索基准版本' })
+  fireEvent.change(input, { target: { value: 'v1.2.3' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await waitFor(() =>
+    expect(compare).toHaveBeenLastCalledWith('/cached', { base: 'v1.2.3', head: 'HEAD', merge_base: false }, expect.anything()),
+  )
+})
+
+it('restores a useful comparison when a saved draft selects the same version twice', async () => {
+  writeDraft({ ...EMPTY_DRAFT, mode: 'impact', code: ['/repo'], base: 'HEAD~1', head: 'HEAD~1' })
+  vi.spyOn(api, 'revisions').mockResolvedValue({ current: 'main', refs: ['main'], commits: [], truncated: false })
+  vi.spyOn(api, 'compare').mockRejectedValue(new Error('基准与目标指向相同提交'))
+  const branches = vi.spyOn(api, 'repositoryBranches')
+  setup()
+  fireEvent.click(await screen.findByRole('button', { name: '恢复最近一次提交' }))
+  expect(readDraft()).toMatchObject({ base: 'HEAD~1', head: 'HEAD', mergeBase: false })
+  expect(screen.getByRole('button', { name: '目标版本' }).textContent).toBe('main')
+  expect(branches).not.toHaveBeenCalled()
+})

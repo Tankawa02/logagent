@@ -1,8 +1,10 @@
-"""只读 Git 版本对比。保存完整提交号，后续追问不再解析移动的分支或标签。"""
+"""Git 版本对比。保存完整提交号，后续追问不再解析移动的分支或标签。"""
 
 from __future__ import annotations
 
-from .gittools import _check_ref, _GitError, _open_repo, _run, _run_limited, diff_refs
+from .gittools import _check_ref, _GitError, _open_repo, _Repo, _run, _run_limited, diff_refs
+from .repositories import Repository
+from .repository_cache import fetch_comparison, git_snapshot
 
 DEFAULT_QUESTION = "分析这次变更的业务影响、兼容性风险和优先回归的场景。"
 
@@ -26,26 +28,56 @@ def _repo(path: str):
     return repo
 
 
+def _current(repo: _Repo, snapshot: Repository | None) -> str:
+    if snapshot and snapshot.pull_request:
+        return f"PR #{snapshot.pull_request}"
+    if snapshot and snapshot.ref:
+        return snapshot.ref
+    try:
+        return _run(repo.base, "symbolic-ref", "--quiet", "--short", "HEAD").strip()
+    except _GitError:
+        return "提交 " + _run(repo.base, "rev-parse", "--short", "HEAD").strip()
+
+
 def revisions(path: str) -> dict:
     """有界的本地引用与提交建议；仍允许手动输入不在列表中的 revision。"""
     repo = _repo(path)
+    snapshot = git_snapshot(repo.top)
     try:
+        current = _current(repo, snapshot)
         refs, more = _run_limited(
-            repo.base, "for-each-ref", "--sort=-committerdate", "--format=%(refname:short)",
+            repo.base, "for-each-ref", "--sort=-committerdate", "--format=%(symref)%09%(refname:short)",
             "refs/heads", "refs/remotes", "refs/tags", "refs/pull", max_lines=200,
         )
         commits, _ = _run_limited(repo.base, "log", "-25", "--format=%H", "HEAD", "--", ".", max_lines=25)
     except _GitError as exc:
         raise ValueError("读不到提交历史，请检查仓库是否已有提交。") from exc
-    return {"refs": refs, "commits": commits, "truncated": more}
+    # 排除 origin/HEAD 等符号引用，避免在下拉框中出现名为 origin 的伪分支。
+    names = [row[1:] for row in refs if row.startswith("\t")]
+    return {"refs": names, "commits": commits, "truncated": more, "current": current,
+            "snapshot_id": repo.top.name if snapshot else None}
 
 
-def compare(path: str, base: str, head: str, merge_base: bool = False) -> dict:
+def compare(path: str, base: str, head: str, merge_base: bool = False, *, fetch_remote: bool = False) -> dict:
     repo = _repo(path)
     base, head = base.strip(), head.strip()
+    snapshot = git_snapshot(repo.top)
+    if snapshot and fetch_remote:
+        branches = [ref.removeprefix("origin/") for ref in (base, head) if ref.startswith("origin/")]
+        if branches:
+            fetch_comparison(repo.top, snapshot, branches)
+
+    def resolve(ref: str) -> str:
+        if snapshot and ref.startswith("origin/"):
+            ref = "refs/remotes/" + ref
+        return _check_ref(repo, ref)
+
     try:
-        original = _check_ref(repo, base)
-        target = _check_ref(repo, head)
+        original = resolve(base)
+        target = resolve(head)
+        current = _current(repo, snapshot)
+    except _GitError as exc:
+        raise ValueError("无法读取当前 Git 版本。") from exc
     except LookupError as exc:
         raise ValueError(f"{exc}。请检查分支、标签或提交号是否已拉取，浅克隆可能缺少历史。") from exc
     try:
@@ -60,7 +92,7 @@ def compare(path: str, base: str, head: str, merge_base: bool = False) -> dict:
             raise ValueError("两个版本在所选目录内没有变更。")
         raise ValueError(str(stat))
     return {
-        "base": base, "head": head, "merge_base": merge_base, "base_sha": start,
+        "base": base, "head": head, "current": current, "merge_base": merge_base, "base_sha": start,
         "head_sha": target, "original_base_sha": original,
         **{k: stat.meta[k] for k in ("files", "additions", "deletions", "commits")},
     }
@@ -68,8 +100,15 @@ def compare(path: str, base: str, head: str, merge_base: bool = False) -> dict:
 
 def describe(comparison: dict) -> str:
     c = comparison
-    start = "共同祖先" if c["merge_base"] else c["base"]
-    return (f"{start} ({c['base_sha'][:8]}) → {c['head']} ({c['head_sha'][:8]}) · "
+
+    def label(ref: str) -> str:
+        current = c.get("current") or "当前版本"
+        return {"HEAD": current, "HEAD~1": f"{current} 的上一次提交"}.get(ref, ref)
+
+    start = label(c["base"])
+    if c["merge_base"]:
+        start = f"与 {start} 的共同祖先"
+    return (f"{start} ({c['base_sha'][:8]}) → {label(c['head'])} ({c['head_sha'][:8]}) · "
             f"{c['files']} 个文件 +{c['additions']} -{c['deletions']}")
 
 

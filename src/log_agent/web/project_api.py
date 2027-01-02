@@ -29,6 +29,7 @@ class ComparisonRequest(RevisionRequest):
     base: str = "HEAD~1"
     head: str = "HEAD"
     merge_base: bool = False
+    fetch_remote: bool = False
 
 
 def register(app: FastAPI, *, require_owner: Callable, config, skill_sources: Callable) -> None:
@@ -37,7 +38,7 @@ def register(app: FastAPI, *, require_owner: Callable, config, skill_sources: Ca
 
     def writable() -> None:
         if read_only:
-            raise HTTPException(403, "只读模式不能修改项目")
+            raise HTTPException(403, "只读模式不能修改项目或拉取远程分支")
 
     @app.exception_handler(ProjectMissing)
     async def missing(request, exc):
@@ -89,7 +90,9 @@ def register(app: FastAPI, *, require_owner: Callable, config, skill_sources: Ca
     @router.post("/git/compare")
     def preview(body: ComparisonRequest):
         try:
-            return compare(body.path, body.base, body.head, body.merge_base)
+            if body.fetch_remote:
+                writable()
+            return compare(body.path, body.base, body.head, body.merge_base, fetch_remote=body.fetch_remote)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 

@@ -8,6 +8,7 @@ import type {
   SettingsUpdate,
   Comparison,
   ComparisonInput,
+  GitRevisions,
   Project,
   CreateSessionBody,
   FeedbackRating,
@@ -149,13 +150,13 @@ export const api = {
   deleteProject: (id: string) =>
     request<{ ok: boolean }>('/api/projects/' + encodeURIComponent(id), { method: 'DELETE', headers: CSRF_HEADERS }),
   revisions: (path: string, signal?: AbortSignal) =>
-    request<{ refs: string[]; commits: string[]; truncated: boolean }>('/api/git/revisions', {
+    request<GitRevisions>('/api/git/revisions', {
       method: 'POST',
       headers: CSRF_HEADERS,
       body: JSON.stringify({ path }),
       signal,
     }),
-  compare: (path: string, range: ComparisonInput, signal?: AbortSignal) =>
+  compare: (path: string, range: ComparisonInput & { fetch_remote?: boolean }, signal?: AbortSignal) =>
     request<Comparison>('/api/git/compare', {
       method: 'POST',
       headers: CSRF_HEADERS,

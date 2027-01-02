@@ -292,6 +292,39 @@ def origin(snapshot_id: str) -> Repository:
     raise CacheConflict("快照已不存在，请刷新列表")
 
 
+def git_snapshot(path: Path) -> Repository | None:
+    """只识别默认缓存下、来源与快照标识匹配的 Git 根目录。"""
+    match = _NAME.fullmatch(path.name)
+    if not match or match[3] != "git" or path.parent != cache_root() or _linked(path):
+        return None
+    git = path / ".git"
+    if _linked(git) or not git.is_dir():
+        return None
+    try:
+        with _index(path.parent) as db:
+            row = db.execute("SELECT url, branch FROM snapshots WHERE name = ?", (path.name,)).fetchone()
+        url, branch = row if row else ("", _branch(path))
+        return _origin(path, "git", match[4], url, branch)
+    except (OSError, sqlite3.Error) as exc:
+        raise RepositoryError("无法读取仓库缓存索引。") from exc
+
+
+def fetch_comparison(path: Path, repo: Repository, branches: list[str]) -> None:
+    from .repositories import fetch_comparison_branches
+
+    if git_snapshot(path) != repo:
+        raise CacheConflict("快照已变化，请重新选择仓库。")
+    if not fetch_comparison_branches(repo, path, branches):
+        return
+    # 统计新增的对象，不改变当前快照排序。网络请求与目录遍历均在写事务之外。
+    try:
+        size = _size(path)
+        with _index(path.parent, write=True) as db:
+            db.execute("UPDATE snapshots SET size=? WHERE name=?", (size, path.name))
+    except (OSError, sqlite3.Error) as exc:
+        raise CacheConflict("仓库快照已变化，请刷新后重试。") from exc
+
+
 def sync_snapshot(snapshot_id: str, ref: str | None = None, *, url: str | None = None) -> ImportedRepository:
     if url is not None:
         # 旧 ZIP 的目录名只含仓库标识，用户补填的地址必须属于同一个项目。

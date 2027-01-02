@@ -48,7 +48,7 @@ _MAX_OUTPUT_BYTES = 8 * 1024 * 1024
 _MAX_LINE_BYTES = 64 * 1024
 _MAX_BLOB_BYTES = 5 * 1024 * 1024
 
-_REF = re.compile(r"^[\w./~^@{}+-]{1,200}$")
+_REF = re.compile(r"^(?:refs/remotes/origin/)?[\w./~^@{}+-]{1,200}$")
 _RELATIVE = re.compile(r"^\d+\s+(?:second|minute|hour|day|week|month|year)s?\s+ago$", re.IGNORECASE)
 _RS, _US = "\x1e", "\x1f"
 # LC_ALL=C 下 git --shortstat 的输出：` 3 files changed, 10 insertions(+), 2 deletions(-)`

@@ -432,6 +432,14 @@ export interface Project {
   log_skills: string[]
 }
 
+export interface GitRevisions {
+  current?: string
+  snapshot_id?: string | null
+  refs: string[]
+  commits: string[]
+  truncated: boolean
+}
+
 export interface ComparisonInput {
   base: string
   head: string
@@ -439,6 +447,7 @@ export interface ComparisonInput {
 }
 
 export interface Comparison extends ComparisonInput {
+  current?: string
   base_sha: string
   head_sha: string
   original_base_sha: string

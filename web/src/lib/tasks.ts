@@ -11,6 +11,14 @@ export function comparisonOf(settings?: Record<string, unknown>) {
   return settings?.comparison as Comparison | undefined
 }
 
+export function revisionLabel(ref: string, current = '当前版本') {
+  if (ref === 'HEAD') return current
+  if (ref === 'HEAD~1') return current + ' 的上一次提交'
+  return ref
+}
+
 export function rangeLabel(c: Comparison) {
-  return `${c.merge_base ? '共同祖先' : c.base} (${c.base_sha.slice(0, 8)}) → ${c.head} (${c.head_sha.slice(0, 8)})`
+  const base = revisionLabel(c.base, c.current)
+  const start = c.merge_base ? '与 ' + base + ' 的共同祖先' : base
+  return `${start} (${c.base_sha.slice(0, 8)}) → ${revisionLabel(c.head, c.current)} (${c.head_sha.slice(0, 8)})`
 }

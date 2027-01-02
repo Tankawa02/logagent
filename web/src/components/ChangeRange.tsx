@@ -3,6 +3,7 @@ import { ArrowRightLeft, GitCompare, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { rangeLabel } from '../lib/tasks'
+import { RevisionPicker } from './RevisionPicker'
 import type { Comparison, ComparisonInput } from '../lib/types'
 import { Button, inputClass, Spinner } from './ui'
 
@@ -20,10 +21,23 @@ export function useChangeRange(path: string, range: ComparisonInput) {
     retry: false,
     staleTime: 30_000,
   })
-  const ready = !!(path && range.base.trim() && range.head.trim() && stable === key && refs.data)
+  const snapshot = refs.data?.snapshot_id
+  const branches = useQuery({
+    queryKey: ['remote-branches', snapshot],
+    queryFn: () => api.repositoryBranches(snapshot!),
+    enabled: !!snapshot,
+    retry: false,
+    staleTime: 30_000,
+  })
+  // 选择远端分支才拉取历史。远端不可用时仍能对比已缓存的引用。
+  const wantsRemote = !!snapshot && [range.base, range.head].some((ref) => ref.startsWith('origin/'))
+  const fetchRemote = wantsRemote && !branches.error
+  const ready = !!(path && range.base.trim() && range.head.trim() && stable === key && refs.data && !(wantsRemote && branches.isPending))
+  const request = fetchRemote ? { ...range, fetch_remote: true } : range
   const preview = useQuery({
-    queryKey: ['compare', path, range],
-    queryFn: ({ signal }) => api.compare(path, range, signal),
+    queryKey: ['compare', path, request],
+    queryFn: ({ signal }) => api.compare(path, request, signal),
+    refetchOnWindowFocus: false,
     enabled: ready,
     retry: false,
     staleTime: 30_000,
@@ -31,10 +45,15 @@ export function useChangeRange(path: string, range: ComparisonInput) {
   const error = refs.error ?? preview.error
   return {
     refs: refs.data,
+    branches: branches.data?.branches ?? [],
+    loadingBranches: branches.isFetching,
+    offline: !!branches.error,
+    fetchingBranch: fetchRemote && preview.isFetching,
     comparison: ready && !error && !preview.isFetching ? preview.data : undefined,
     error: error?.message,
     refresh: () => {
       void refs.refetch()
+      if (snapshot) void branches.refetch()
       if (ready) void preview.refetch()
     },
   }
@@ -73,18 +92,16 @@ export function ChangeRange({
 }) {
   function input(side: 'base' | 'head') {
     return (
-      <label className="min-w-0 flex-1 space-y-1 text-xs text-muted-foreground">
-        <span>{side === 'base' ? '基准版本' : '目标版本'}</span>
-        <input
-          className={inputClass('sm', 'w-full font-mono')}
-          list="git-revisions"
-          id={'git-' + side}
-          value={value[side]}
-          placeholder="分支、标签或提交号"
-          autoComplete="off"
-          onChange={(e) => change({ ...value, [side]: e.target.value })}
-        />
-      </label>
+      <RevisionPicker
+        id={'git-' + side}
+        label={side === 'base' ? '基准版本' : '目标版本'}
+        value={value[side]}
+        onChange={(ref) => change({ ...value, [side]: ref })}
+        revisions={preview.refs}
+        branches={preview.branches}
+        loading={preview.loadingBranches}
+        offline={preview.offline}
+      />
     )
   }
   return (
@@ -101,7 +118,7 @@ export function ChangeRange({
           </select>
         </label>
       )}
-      <div className="flex items-end gap-2">
+      <div className="grid grid-cols-[1fr_auto] items-end gap-2 sm:grid-cols-[1fr_auto_1fr_auto]">
         {input('base')}
         <Button
           type="button"
@@ -111,7 +128,7 @@ export function ChangeRange({
           title="交换版本"
           onClick={() => change({ ...value, base: value.head, head: value.base })}
         >
-          <ArrowRightLeft className="size-4" aria-hidden />
+          <ArrowRightLeft className="size-4 rotate-90 sm:rotate-0" aria-hidden />
         </Button>
         {input('head')}
         <Button
@@ -126,16 +143,11 @@ export function ChangeRange({
           <RefreshCw className="size-4" aria-hidden />
         </Button>
       </div>
-      <datalist id="git-revisions">
-        {[...new Set(['HEAD~1', 'HEAD', ...(preview.refs?.refs ?? [])])].map((r) => (
-          <option key={r} value={r} />
-        ))}
-        {preview.refs?.commits.map((sha) => (
-          <option key={sha} value={sha}>
-            {sha.slice(0, 10)}
-          </option>
-        ))}
-      </datalist>
+      {preview.refs?.snapshot_id && (
+        <p className="text-xs text-muted-foreground">
+          {preview.offline ? '暂时无法获取远程分支，仍可对比本地已有版本。' : '选择远程分支时会拉取对应历史，当前快照保持不变。'}
+        </p>
+      )}
       <label className="flex items-center gap-2 text-xs text-muted-foreground">
         <input
           type="checkbox"
@@ -151,13 +163,24 @@ export function ChangeRange({
         ) : !value.base.trim() || !value.head.trim() ? (
           '请填写两个版本'
         ) : preview.error ? (
-          <span className="text-red-700 dark:text-red-300">{preview.error}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-red-700 dark:text-red-300">{preview.error}</span>
+            {preview.refs && (value.base !== 'HEAD~1' || value.head !== 'HEAD' || value.merge_base) && (
+              <button
+                type="button"
+                className="text-brand-strong underline underline-offset-2"
+                onClick={() => change({ base: 'HEAD~1', head: 'HEAD', merge_base: false })}
+              >
+                恢复最近一次提交
+              </button>
+            )}
+          </div>
         ) : preview.comparison ? (
           <ChangeStats value={preview.comparison} />
         ) : (
           <span className="inline-flex items-center gap-2">
             <Spinner />
-            正在核对版本…
+            {preview.fetchingBranch ? '正在拉取对比分支…' : '正在核对版本…'}
           </span>
         )}
       </div>

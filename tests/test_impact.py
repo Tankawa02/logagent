@@ -171,6 +171,7 @@ def test_projects_and_pinned_impact_in_web(repo, model, sample_log, tmp_path):
     readonly = TestClient(
         create_app(WebConfig(db_path=config.db_path, token=None)), headers={"X-Log-Agent-Request": "1"}
     )
+    assert readonly.post("/api/git/compare", json={**params, "fetch_remote": True}).status_code == 403
     assert readonly.post(projects, json=project).status_code == 403
     assert readonly.delete(projects + "/" + key).status_code == 403
 
@@ -232,3 +233,65 @@ def test_cli_project_preserves_named_sources_only(tmp_path, monkeypatch):
     with project_store(db) as store:
         second = store.get(first["id"])
     assert second["code"] == [str(tmp_path.resolve())] and not second["mcp"] and not second["log_skills"]
+
+
+def test_managed_snapshot_compares_remote_branches_without_checkout(repo, monkeypatch, tmp_path):
+    import subprocess
+
+    from log_agent import repositories, repository_cache
+
+    _git(repo, "checkout", "main")
+    url = "https://github.com/team/orders"
+    run = subprocess.run
+    downloads = []
+
+    def local(cmd, **kwargs):
+        if url + ".git" in cmd:
+            if "fetch" in cmd:
+                assert kwargs["cwd"] != path
+                assert kwargs["env"]["GIT_ALLOW_PROTOCOL"] == "https"
+                downloads.append(cmd[cmd.index(url + ".git") + 1:])
+            cmd = [repo.as_uri() if word == url + ".git" else word for word in cmd]
+            kwargs["env"] = {**kwargs["env"], "GIT_ALLOW_PROTOCOL": "file"}
+        return run(cmd, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", local)
+    path = repositories.import_repository(url).path
+    info = impact.revisions(str(path))
+    assert info["current"] == "main" and info["snapshot_id"] == path.name
+    assert "origin/feature/payment" not in info["refs"] and "origin" not in info["refs"]
+    assert "feature/payment" in repositories.remote_branches(repository_cache.origin(path.name))
+    head = _git(path, "rev-parse", "HEAD")
+    (path / "old.py").write_text("local edit")
+    remote = "origin/feature/payment"
+    result = impact.compare(str(path), "HEAD", remote, fetch_remote=True)
+    assert result["base_sha"] == head and result["head_sha"] == _git(repo, "rev-parse", "v2")
+    assert "main (" in impact.describe(result) and "HEAD" not in impact.describe(result)
+    assert "return 2" in read_revision(str(path), result["head_sha"], "app/pay.py")
+    assert impact.compare(str(path), "HEAD", remote) == result
+    assert impact.compare(str(path), "HEAD", remote, fetch_remote=True) == result
+    assert len(downloads) == 1 and remote in impact.revisions(str(path))["refs"]
+    _git(repo, "checkout", "feature/payment")
+    _commit(repo, {"app/pay.py": "return 3\n"}, "v3", "2026-01-03T00:00:00Z")
+    newer = impact.compare(str(path), "origin/main", remote, fetch_remote=True)
+    assert newer["head_sha"] != result["head_sha"]
+    assert "return 2" in read_revision(str(path), result["head_sha"], "app/pay.py")
+    assert _git(path, "rev-parse", "HEAD") == head and _git(path, "branch", "--show-current") == "main"
+    assert (path / "old.py").read_text() == "local edit"
+    assert len(downloads) == 2
+    with pytest.raises(ValueError):
+        impact.compare(str(path), "HEAD", "origin/../bad", fetch_remote=True)
+    with pytest.raises(ValueError):
+        impact.compare(str(repo), "HEAD", remote, fetch_remote=True)
+    assert len(downloads) == 2
+    assert repository_cache.list_snapshots()[0].size == repository_cache._size(path)
+
+
+def test_revision_labels_and_detached_head(repo):
+    path = str(repo)
+    c = impact.compare(path, "HEAD~1", "HEAD")
+    assert c["current"] == "feature/payment"
+    assert "feature/payment 的上一次提交" in impact.describe(c)
+    _git(repo, "checkout", "--detach", "v2")
+    assert impact.revisions(path)["current"] == "提交 " + _git(repo, "rev-parse", "--short", "HEAD")
+    assert "feature/payment" in impact.describe(c)

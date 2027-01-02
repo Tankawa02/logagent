@@ -62,7 +62,10 @@ log-agent chat --mode code -c ./gateway -c ./orders
 log-agent analyze --mode impact -c ./orders
 log-agent analyze --mode impact -c ./orders --base main --head feature/refund --merge-base -q "退款接口要怎么回归？"
 log-agent analyze --mode impact -c https://github.com/owner/repo/pull/123
+log-agent analyze --mode impact -c https://github.com/owner/repo --base origin/main --head origin/feature/refund
 ```
+
+用 Git 导入的仓库支持用 `origin/分支名` 按需拉取对比分支。可以复用已有的快照路径，拉取只更新缓存里的远端跟踪引用，不切换当前分支。普通本地目录只使用本地已有的引用。
 
 默认直接比较两个版本的文件内容。`--merge-base` 从两个版本的共同祖先开始，适合查看目标分支引入的改动。GitHub PR 地址会拉取 GitHub 生成的临时合并提交，默认比较合并前后的结果。PR 需要可访问的合并引用，存在冲突、已关闭或无访问权限时可改用本地分支。
 

@@ -389,7 +389,8 @@ def _comparison(paths, base, head, merge_base, saved=None):
         if saved:
             compare(paths[0], saved["base_sha"], saved["head_sha"])
             return saved
-        return compare(paths[0], "HEAD~1" if base is None else base, "HEAD" if head is None else head, merge_base)
+        return compare(paths[0], "HEAD~1" if base is None else base, "HEAD" if head is None else head,
+                       merge_base, fetch_remote=True)
     except ValueError as exc:
         _fail(str(exc))
 
