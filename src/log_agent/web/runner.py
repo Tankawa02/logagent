@@ -461,6 +461,7 @@ def run_turn(
     base_url: str | None,
     thread_id: str,
     run_id: str,
+    google_base_url: str | None = None,
     redact_owner: bool = True,
     memory_path: Path | None = None,
     memory_mode: str = "suggest",
@@ -606,6 +607,9 @@ def run_turn(
                 "memory": memory,
                 "experience": experience,
             }
+            eff_google_url = settings.get("google_base_url") or google_base_url
+            if eff_google_url is not None:
+                factory_kwargs["google_base_url"] = eff_google_url
             if mcp_session is not None:
                 factory_kwargs["mcp"] = mcp_session
             if skill_session is not None:

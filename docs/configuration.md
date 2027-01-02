@@ -96,7 +96,21 @@ export OPENAI_BASE_URL="https://your-gateway.com/v1"
 log-agent analyze -l app.log --base-url https://your-gateway.com/v1
 ```
 
-命令行参数 `--base-url` 优先级高于环境变量。`analyze` 和 `chat` 两个命令都支持。
+命令行参数 `--base-url` 优先级高于环境变量。`analyze`、`chat`、`watch` 和 `serve` 都支持。
+
+### Google Gemini 模型（可选）
+
+内置支持 Google Gemini 原生协议（基于 `langchain-google-genai`），与 OpenAI 保持一致，同样支持单独配置 API Key 与自定义代理地址，且支持和 OpenAI 混搭分层（例如主模型用 Gemini、子代理/收尾用 OpenAI，或反过来）：
+
+- **模型写法**：`google_genai:<model>`（例如 `google_genai:gemini-2.5-pro`、`google_genai:gemini-2.5-flash`；也兼容 `google:` / `gemini:` 简写与裸 `gemini-*` 模型名）。
+- **API Key**：在网页「设置 → 模型与连接 → 连接凭证」切到 **Google Gemini** 标签填写（写入 `~/.log-agent/credentials.toml`，权限 0600），或通过环境变量 `GOOGLE_API_KEY`（回退 `GEMINI_API_KEY`）提供。
+- **自定义接口地址**：在网页设置页填写「Google 接口地址」，或在配置文件写 `google_base_url`，或设置环境变量 `GOOGLE_BASE_URL`，或传入命令行 `--google-base-url`（支持自动识别尾部 `/v1` / `/v1beta` / `/v1alpha`）。
+
+```bash
+export GOOGLE_API_KEY="AIza..."
+export GOOGLE_BASE_URL="https://your-gemini-gateway.example.com/v1beta"  # 可选
+log-agent analyze -l app.log -m google_genai:gemini-2.5-pro
+```
 
 ### 配置文件（可选）
 
@@ -126,12 +140,12 @@ verbose = true
 - 查找顺序：用户级 `~/.log-agent/config.toml` → 项目级 `.log-agent.toml`（从当前目录逐级向上找最近的一个，覆盖用户级）；
   也可以用环境变量 `LOG_AGENT_CONFIG` 直接指定文件。
 - 优先级：命令行参数 > 环境变量（`LOG_AGENT_MODEL`、`OPENAI_BASE_URL` 等）> 配置文件 > 内置默认值。
-- 支持的键：`model`、`base_url`、`code`、`encoding`、`timezone`、`no_redact`、`max_steps`、`verbose`、`timeout`、`max_retries`、
+- 支持的键：`model`、`base_url`、`google_base_url`、`code`、`encoding`、`timezone`、`no_redact`、`max_steps`、`verbose`、`timeout`、`max_retries`、
   `memory`、`skills`、`[mcp]` / `[mcp.servers.<name>]`（见 [MCP 扩展](mcp.md)）、模型分层的 `subagent_model` / `post_model` / `fallback_models`（见下文）、排查经验的 `experience` / `experience_reflection`，
   以及 analyze / chat 使用的 `db`、analyze 专用的 `no_save`。写错的键会给出提示并忽略。
 - 排查经验（见[长期记忆与 Skills](memory-and-skills.md#排查经验自我进化)）：`experience = false` 关闭经验注入，
   `experience_reflection = true` 开启每轮结束后的在线复盘（默认关闭，网页设置页也能切换）。
-- **API key 不支持写进配置文件**，仍然用 `OPENAI_API_KEY` 环境变量，避免 key 跟着项目文件被提交。
+- **API key 不支持写进配置文件**，仍然用 `OPENAI_API_KEY` / `GOOGLE_API_KEY`（或 `GEMINI_API_KEY`）环境变量，避免 key 跟着项目文件被提交。
 
 ### 模型分层
 

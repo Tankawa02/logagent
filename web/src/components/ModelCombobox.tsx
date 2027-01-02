@@ -3,10 +3,30 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSPrope
 import { createPortal } from 'react-dom'
 import { Presence, usePresenceProps } from './Presence'
 
-/** 和服务端一致：不带 provider 前缀的按 openai 处理 */
-function normalizeModel(value: string) {
+const GOOGLE_PREFIXES = new Set(['google_genai', 'google', 'gemini'])
+
+/** 和服务端 providers.normalize_model_id 一致：兼容 google:/gemini: 简写与裸 gemini-*，其余缺省按 openai 处理 */
+export function normalizeModel(value: string): string {
   const v = value.trim()
-  return v.includes(':') ? v : `openai:${v}`
+  if (!v) return ''
+  const idx = v.indexOf(':')
+  if (idx !== -1) {
+    const head = v.slice(0, idx).trim().toLowerCase()
+    let rest = v.slice(idx + 1).trim()
+    if (GOOGLE_PREFIXES.has(head)) {
+      if (rest.startsWith('models/')) rest = rest.slice('models/'.length)
+      return `google_genai:${rest}`
+    }
+    return `${v.slice(0, idx).trim()}:${rest}`
+  }
+  const lower = v.toLowerCase()
+  if (lower.startsWith('models/gemini')) return `google_genai:${v.slice('models/'.length)}`
+  if (lower.startsWith('gemini')) return `google_genai:${v}`
+  return `openai:${v}`
+}
+
+export function isGoogleModel(value: string): boolean {
+  return normalizeModel(value).startsWith('google_genai:')
 }
 
 /**
@@ -227,6 +247,10 @@ function ModelMenu({
   onHover: (index: number) => void
 }) {
   const presence = usePresenceProps()
+  const hasMultipleProviders = useMemo(() => {
+    const providers = new Set(filtered.map((m) => (m.includes(':') ? m.split(':', 1)[0] : 'openai')))
+    return providers.size > 1
+  }, [filtered])
   return createPortal(
     <ul
       {...presence}
@@ -241,6 +265,7 @@ function ModelMenu({
     >
       {filtered.map((m, i) => {
         const selected = m === value
+        const google = m.startsWith('google_genai:')
         return (
           <li
             key={m}
@@ -259,6 +284,15 @@ function ModelMenu({
           >
             <span className="truncate">{m}</span>
             <span className="flex shrink-0 items-center gap-1.5">
+              {google ? (
+                <span className="rounded bg-blue-500/10 px-1.5 py-px font-sans text-[10px] font-medium text-blue-700 dark:text-blue-300">
+                  Google
+                </span>
+              ) : (
+                hasMultipleProviders && (
+                  <span className="rounded bg-muted px-1.5 py-px font-sans text-[10px] font-medium text-muted-foreground">OpenAI</span>
+                )
+              )}
               {m === defaultModel && <span className="font-sans text-xs text-muted-foreground">默认</span>}
               {selected && <Check className="size-3.5" aria-hidden />}
             </span>

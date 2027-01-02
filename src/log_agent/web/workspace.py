@@ -24,7 +24,7 @@ from ..task_mode import TaskMode
 
 MAX_ENTRIES = 2000
 _MODELS_TTL = 300.0
-_models_cache: dict[str | None, tuple[float, list[str]]] = {}
+_models_cache: dict[tuple[str | None, str | None, bool, bool], tuple[float, list[str]]] = {}
 _models_lock = threading.Lock()
 
 
@@ -225,21 +225,44 @@ def places(conn: sqlite3.Connection | None) -> list[dict[str, str]]:
     return result
 
 
-def list_models(base_url: str | None, default: str) -> dict[str, Any]:
+def list_models(base_url: str | None, default: str, *, google_base_url: str | None = None) -> dict[str, Any]:
+    from ..probe import list_google_models
     from ..probe import list_models as probe_models
+    from ..providers import (
+        GOOGLE_PROVIDER,
+        google_api_key_from_env,
+        google_base_url_from_env,
+        openai_api_key_from_env,
+    )
+
+    eff_google_url = google_base_url if google_base_url is not None else google_base_url_from_env()
+    has_openai = bool(openai_api_key_from_env())
+    has_google = bool(google_api_key_from_env())
+    cache_key = (base_url, eff_google_url, has_openai, has_google)
 
     now = time.monotonic()
     with _models_lock:
-        cached = _models_cache.get(base_url)
+        cached = _models_cache.get(cache_key)
     if cached and now - cached[0] < _MODELS_TTL:
         models = cached[1]
     else:
-        try:
-            models = [m if ":" in m else f"openai:{m}" for m in probe_models(base_url, timeout=8.0)]
-        except Exception:  # noqa: BLE001 — 拿不到列表时前端退回手动输入
-            models = []
+        models: list[str] = []
+        if has_openai or not has_google:
+            try:
+                models.extend(m if ":" in m else f"openai:{m}" for m in probe_models(base_url, timeout=8.0))
+            except Exception:  # noqa: BLE001 — 拿不到列表时前端退回手动输入
+                pass
+        if has_google:
+            try:
+                models.extend(
+                    m if ":" in m else f"{GOOGLE_PROVIDER}:{m}"
+                    for m in list_google_models(eff_google_url, timeout=8.0)
+                )
+            except Exception:  # noqa: BLE001 — 拿不到列表时前端退回手动输入
+                pass
+        models = list(dict.fromkeys(models))
         with _models_lock:
-            _models_cache[base_url] = (now, models)
+            _models_cache[cache_key] = (now, models)
     return {"default": default, "models": models}
 
 

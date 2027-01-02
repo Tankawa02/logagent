@@ -15,7 +15,9 @@
 | `--view` | | 导出用途：`brief` 速览、`detailed` 详细分析（默认）、`ticket` 工单（analyze） |
 | `--output` / `--format` | `-o` / `-f` | 导出报告到文件，`markdown` 或 `json`（analyze） |
 | `--since` / `--until` | | 只分析该时间窗口内的日志，支持 `2026-06-09 14:00`、`2026-06-09T14:00:30`、`2026-06-09`、`14:00`；agent 需要对比时仍可显式查窗口外 |
-| `--model` | `-m` | 模型，`provider:model` 格式，默认读 `LOG_AGENT_MODEL`，否则 `openai:gpt-4.1` |
+| `--model` | `-m` | 模型，`provider:model` 格式（支持 `openai:` 与 `google_genai:`），默认读 `LOG_AGENT_MODEL`，否则 `openai:gpt-4.1` |
+| `--base-url` | | 自定义 OpenAI 兼容接口地址，默认读 `OPENAI_BASE_URL` |
+| `--google-base-url` | | 自定义 Google Gemini 接口地址，默认读 `GOOGLE_BASE_URL` |
 | `--encoding` | | 强制日志编码，默认自动探测（也可设 `LOG_AGENT_ENCODING`） |
 | `--timezone` | | 无偏移日志及时间边界的时区，默认 `UTC`；支持 `+08:00` 等固定偏移及 `Asia/Shanghai` 等 IANA 名称，也可设 `LOG_AGENT_TIMEZONE` 或配置文件的 `timezone` |
 | `--no-redact` | | 关闭敏感信息脱敏 |

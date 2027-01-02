@@ -219,6 +219,22 @@ def print_key_hints(indent: str = "  ") -> None:
     console.print(Text(indent + key_hint_note(), style="muted"))
 
 
+def google_key_hints() -> list[tuple[str, str]]:
+    if IS_WINDOWS:
+        return [
+            ("PowerShell", '$env:GOOGLE_API_KEY="AIza..."'),
+            ("CMD", "set GOOGLE_API_KEY=AIza..."),
+            ("永久生效", 'setx GOOGLE_API_KEY "AIza..."'),
+        ]
+    return [("Shell", 'export GOOGLE_API_KEY="AIza..."')]
+
+
+def print_google_key_hints(indent: str = "  ") -> None:
+    for label, command in google_key_hints():
+        console.print(Text.assemble((indent, ""), (f"{label}: ", "muted"), (command, "accent")))
+    console.print(Text(indent + key_hint_note(), style="muted"))
+
+
 def _check_key(ask: bool) -> bool:
     from .probe import api_key, mask_key
 
@@ -288,8 +304,9 @@ def _model_options(current: str, listed: list[str] | None) -> list[str]:
 
 
 def _normalize_model(name: str) -> str:
-    name = name.strip()
-    return name if ":" in name else f"openai:{name}"
+    from .providers import normalize_model_id
+
+    return normalize_model_id(name)
 
 
 def _print_model_table(options: list[str], current: str) -> None:
