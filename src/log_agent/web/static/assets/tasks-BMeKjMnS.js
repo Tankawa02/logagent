@@ -1,0 +1,1 @@
+var e={diagnose:`问题排查`,code:`源码问答`,impact:`变更分析`};function t(e){let t=e?.mode;return t===`code`||t===`impact`?t:`diagnose`}function n(e){return e?.comparison}function r(e){return`${e.merge_base?`共同祖先`:e.base} (${e.base_sha.slice(0,8)}) → ${e.head} (${e.head_sha.slice(0,8)})`}export{t as i,n,r,e as t};
